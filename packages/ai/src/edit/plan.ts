@@ -2,11 +2,14 @@ import {
   applyChangeSet,
   parseDiagramId,
   planRemoval,
+  PROVISIONAL_CODE_PREFIX,
   type Activity,
   type BusinessModel,
   type ChangeSet,
   type Element,
+  type GainEstimate,
   type ModelOp,
+  type Optimisation,
   type Provenance,
   type SequenceFlow,
 } from '@processia/model';
@@ -14,6 +17,7 @@ import { normalizeForMatch } from '../extraction/text.js';
 import type {
   EditAction,
   EditInput,
+  EditOptimisation,
   EditPlan,
   EditScope,
   EditScopeNode,
@@ -72,6 +76,33 @@ export interface BuildEditInputArgs {
   /** Diagramme affiché (`L0`, `L1:<id>`…) ; `L0` par défaut. */
   diagram?: string;
   selectedId?: string | null;
+  /** Phase de transformation (thread `transformation`) : joint les optimisations de la mission. */
+  withOptimisations?: boolean;
+}
+
+const MAX_OPTIMISATIONS = 40;
+
+function optimisationsOf(model: BusinessModel): EditOptimisation[] {
+  return Object.values(model.elements)
+    .filter((e): e is Optimisation => e.kind === 'optimisation')
+    .sort(byCode)
+    .slice(0, MAX_OPTIMISATIONS)
+    .map((o) => ({
+      code: o.code,
+      label: o.label,
+      status: o.status.value,
+      gainScore: o.gain.score,
+      effortScore: o.effort.score,
+      dependsOn: o.dependsOn.flatMap((id) => {
+        const dep = model.elements[id];
+        return dep === undefined ? [] : [dep.code];
+      }),
+      assumptions: o.gain.assumptions.map((a) => ({
+        label: a.label,
+        value: a.value,
+        unit: a.unit,
+      })),
+    }));
 }
 
 function scopeOf(model: BusinessModel, container: Activity): EditScope {
@@ -215,6 +246,7 @@ export function buildEditInput(args: BuildEditInputArgs): EditInput {
         }),
     })),
     ...(scope === undefined ? {} : { scope }),
+    ...(args.withOptimisations === true ? { optimisations: optimisationsOf(model) } : {}),
   };
 }
 
@@ -242,6 +274,27 @@ export interface BuildEditArgs {
   aiCallId: string | null;
   /** Instant des provenances (ISO). */
   at: string;
+  /**
+   * `ai_proposal` : les modifications sont celles d'une optimisation proposée par l'IA (WP-22) :
+   * éléments créés en `hypothesis` d'origine `ai_knowledge`, aucun élément existant confirmé, cause
+   * `optimisation`. Par défaut, ce sont celles d'un consultant (`dialogue_edit`, `confirmed`).
+   */
+  as?: 'consultant' | 'ai_proposal';
+  /** Résumé du ChangeSet d'une proposition (`ai_proposal`). */
+  summary?: string;
+  /**
+   * Recalcul d'une estimation de gain après la correction d'une hypothèse (code déterministe du
+   * paquet diagnostic, injecté par l'appelant : ce paquet ne l'importe pas). Lève une erreur au
+   * message lisible si la valeur est refusée.
+   */
+  patchGain?: (
+    gain: GainEstimate,
+    patch: {
+      parameter: 'volume' | 'duration' | 'share' | 'error_rate' | 'hourly_cost';
+      low: number;
+      high?: number;
+    },
+  ) => GainEstimate;
 }
 
 export interface EditBuild {
@@ -284,23 +337,38 @@ export function buildEditChangeSet(args: BuildEditArgs): EditBuild {
     return id;
   };
 
-  const rationale = `Consigne : « ${args.instruction.trim().slice(0, 400)} »`;
-  const provenance = (): Provenance => ({
-    origin: 'consultant',
-    refs: [],
-    rationale,
-    ...(args.aiCallId === null ? {} : { aiCallId: args.aiCallId }),
-    author: { type: 'user', ...(args.userId === null ? {} : { userId: args.userId }) },
-    at,
-  });
+  const proposal = args.as === 'ai_proposal';
+  const rationale = proposal
+    ? args.instruction.trim().slice(0, 600)
+    : `Consigne : « ${args.instruction.trim().slice(0, 400)} »`;
+  const provenance = (): Provenance =>
+    proposal
+      ? {
+          origin: 'ai_knowledge',
+          refs: [],
+          rationale,
+          ...(args.aiCallId === null ? {} : { aiCallId: args.aiCallId }),
+          author: { type: 'ai' },
+          at,
+        }
+      : {
+          origin: 'consultant',
+          refs: [],
+          rationale,
+          ...(args.aiCallId === null ? {} : { aiCallId: args.aiCallId }),
+          author: { type: 'user', ...(args.userId === null ? {} : { userId: args.userId }) },
+          at,
+        };
   const common = () => ({
     code: '',
     provenance: provenance(),
-    status: {
-      value: 'confirmed' as const,
-      ...(args.userId === null ? {} : { decidedBy: args.userId }),
-      decidedAt: at,
-    },
+    status: proposal
+      ? { value: 'hypothesis' as const }
+      : {
+          value: 'confirmed' as const,
+          ...(args.userId === null ? {} : { decidedBy: args.userId }),
+          decidedAt: at,
+        },
     meta: { createdInVersion: 0, updatedInVersion: 0 },
   });
 
@@ -341,6 +409,8 @@ export function buildEditChangeSet(args: BuildEditArgs): EditBuild {
   };
   /** Correction par le consultant : l'élément décidé passe à `confirmed` avec l'ancienne valeur. */
   const confirm = (el: Element, previous: Record<string, unknown>): void => {
+    // Une proposition d'optimisation ne confirme rien ; une optimisation se confirme à part (graphe vérifié).
+    if (proposal || el.kind === 'optimisation') return;
     if (el.status.value === 'hypothesis' || el.status.value === 'extracted') {
       ops.push({ op: 'set_status', id: el.id, status: 'confirmed', correction: previous });
     }
@@ -365,6 +435,13 @@ export function buildEditChangeSet(args: BuildEditArgs): EditBuild {
       );
     }
     return container;
+  };
+  const optimisationTarget = (code: string, path: string): Optimisation => {
+    const e = find(code, path);
+    if (e.kind !== 'optimisation') {
+      return fail('EDIT_UNSUPPORTED', path, `« ${e.code} » n'est pas une optimisation.`);
+    }
+    return e;
   };
   const isNode = (el: Element): boolean =>
     (el.kind === 'activity' && (el.level === 'task' || el.level === 'step')) ||
@@ -587,6 +664,69 @@ export function buildEditChangeSet(args: BuildEditArgs): EditBuild {
         touched.add(target.id);
         return;
       }
+      case 'set_effort': {
+        const target = optimisationTarget(action.target, `${path}.target`);
+        update(
+          target.id,
+          {
+            effort: {
+              score: action.score,
+              justification: action.justification ?? target.effort.justification,
+              drivers: target.effort.drivers,
+            },
+          },
+          path,
+        );
+        return;
+      }
+      case 'set_gain_assumption': {
+        const target = optimisationTarget(action.target, `${path}.target`);
+        if (args.patchGain === undefined) {
+          fail('EDIT_UNSUPPORTED', path, 'Le calcul des gains n’est pas disponible ici.');
+          return;
+        }
+        let gain: GainEstimate;
+        try {
+          gain = args.patchGain(target.gain, {
+            parameter: action.parameter,
+            low: action.low,
+            ...(action.high === undefined ? {} : { high: action.high }),
+          });
+        } catch (error) {
+          fail('EDIT_INVALID', path, error instanceof Error ? error.message : 'Valeur refusée.');
+          return;
+        }
+        update(target.id, { gain }, path);
+        return;
+      }
+      case 'set_dependency': {
+        const target = optimisationTarget(action.target, `${path}.target`);
+        const dependency = optimisationTarget(action.dependsOn, `${path}.dependsOn`);
+        if (dependency.id === target.id) {
+          fail('EDIT_INVALID', path, `« ${target.code} » ne peut pas dépendre d'elle-même.`);
+        }
+        const present = target.dependsOn.includes(dependency.id);
+        if (action.mode === 'add') {
+          if (present) {
+            fail('EDIT_INVALID', path, `« ${target.code} » dépend déjà de « ${dependency.code} ».`);
+          }
+          update(target.id, { dependsOn: [...target.dependsOn, dependency.id] }, path);
+        } else {
+          if (!present) {
+            fail(
+              'EDIT_INVALID',
+              path,
+              `« ${target.code} » ne dépend pas de « ${dependency.code} ».`,
+            );
+          }
+          update(
+            target.id,
+            { dependsOn: target.dependsOn.filter((id) => id !== dependency.id) },
+            path,
+          );
+        }
+        return;
+      }
       case 'set_indicator': {
         const target = find(action.target, `${path}.target`);
         const value =
@@ -646,6 +786,15 @@ export function buildEditChangeSet(args: BuildEditArgs): EditBuild {
     }
   });
 
+  if (proposal) {
+    // Les éléments d'une optimisation sont validés par le schéma (code non vide) : leur code
+    // provisoire (« ~n ») est remplacé par le prochain code libre à l'application.
+    for (const op of ops) {
+      if (op.op === 'add' && op.element.code === '') {
+        (op.element as { code: string }).code = `${PROVISIONAL_CODE_PREFIX}${op.element.id.slice(4)}`;
+      }
+    }
+  }
   for (const [id, added] of pendingRuleIds) {
     const activity = model.elements[id] as Activity;
     update(id, { ruleIds: [...activity.ruleIds, ...added] }, 'actions');
@@ -654,10 +803,12 @@ export function buildEditChangeSet(args: BuildEditArgs): EditBuild {
   const changeSet: ChangeSet = {
     baseVersion: model.version,
     ops,
-    cause: 'dialogue_edit',
-    summary: `Dialogue : ${args.instruction.trim().replace(/\s+/g, ' ').slice(0, SUMMARY_MAX)}`,
+    cause: proposal ? 'optimisation' : 'dialogue_edit',
+    summary: proposal
+      ? (args.summary ?? args.instruction.trim().slice(0, SUMMARY_MAX))
+      : `Dialogue : ${args.instruction.trim().replace(/\s+/g, ' ').slice(0, SUMMARY_MAX)}`,
   };
-  const applied = applyChangeSet(model, changeSet, { at, actor: 'consultant' });
+  const applied = applyChangeSet(model, changeSet, { at, actor: proposal ? 'ai' : 'consultant' });
   if (!applied.ok) {
     throw new EditPlanError(
       'EDIT_INVALID',

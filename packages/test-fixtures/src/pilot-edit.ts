@@ -40,6 +40,8 @@ interface EditData {
     nodes: { code: string; kind: string; label: string; actor?: string; container: string }[];
     indicators: { code: string; label: string; unit: string }[];
   };
+  /** Présent en phase de transformation (WP-22) : les optimisations modifiables. */
+  optimisations?: { code: string; label: string; dependsOn: string[] }[];
 }
 
 type Action = Record<string, unknown>;
@@ -82,6 +84,11 @@ const HELP =
   'Je n’ai pas compris cette consigne. Je sais ajouter une étape après ou avant une tâche, ' +
   'confier une tâche à un autre acteur, renommer ou supprimer une étape, ajouter une exception ' +
   'de relance ou changer la valeur d’un indicateur.';
+
+const HELP_OPTIMISATION =
+  'Je n’ai pas compris cette consigne. Je sais changer l’effort d’une optimisation (« l’effort de OPT-02 est de 3 »), ' +
+  'corriger une hypothèse de son gain (« le volume annuel de OPT-02 est de 600 ») ou ajouter ou retirer une dépendance ' +
+  '(« OPT-03 dépend de OPT-01 »).';
 
 /** Tâches et étapes que la consigne peut viser : le détail du processus affiché, sinon la liste compacte. */
 function candidates(data: EditData): Node[] {
@@ -388,9 +395,91 @@ function planIndicator(data: EditData, text: string): Plan | null {
   };
 }
 
+const OPT_CODE = /\b(opt-?\d+)\b/gi;
+const normOptCode = (raw: string): string => {
+  const digits = /\d+/.exec(raw)?.[0] ?? '';
+  return `OPT-${digits.padStart(2, '0')}`;
+};
+
+const PARAMETER_WORDS: [RegExp, string][] = [
+  [/volume/, 'volume'],
+  [/dur[ée]e/, 'duration'],
+  [/part/, 'share'],
+  [/taux d['’]erreur/, 'error_rate'],
+  [/co[uû]t horaire/, 'hourly_cost'],
+];
+
+/**
+ * Consignes de la phase de transformation (WP-22) : dépendance, effort, hypothèse de gain d'une
+ * optimisation désignée par son code (« OPT-02 »).
+ */
+function planOptimisation(data: EditData, text: string): Plan | null {
+  const known = new Map((data.optimisations ?? []).map((o) => [o.code, o]));
+  const codes = [...text.matchAll(OPT_CODE)].map((m) => normOptCode(m[1] as string));
+  const unknown = codes.find((c) => !known.has(c));
+  const lower = canon(text);
+
+  const noMore = /ne depend plus de|retire (?:la )?dependance|supprime (?:la )?dependance/.test(lower);
+  const depends =
+    /\bdepend(?:ent|ra)? de\b|fais dependre|faire dependre|ajoute (?:la )?dependance/.test(lower);
+  if ((noMore || depends) && codes.length >= 2) {
+    if (unknown !== undefined) return clarify(`Je ne connais pas l’optimisation « ${unknown} ».`);
+    const [target, dependency] = codes as [string, string];
+    return {
+      explanation: noMore
+        ? `${target} ne dépend plus de ${dependency}.`
+        : `${target} dépend désormais de ${dependency}.`,
+      actions: [
+        {
+          action: 'set_dependency',
+          target,
+          dependsOn: dependency,
+          mode: noMore ? 'remove' : 'add',
+        },
+      ],
+      touched: [target, dependency],
+    };
+  }
+  if (/effort/.test(lower) && codes.length === 1) {
+    const score = /\b([1-5])\b/.exec(lower.replace(OPT_CODE, ' '))?.[1];
+    if (unknown !== undefined) return clarify(`Je ne connais pas l’optimisation « ${unknown} ».`);
+    if (score === undefined) return clarify('Quelle note d’effort, de 1 à 5 ?');
+    const target = codes[0] as string;
+    const because = /\b(?:parce que|car)\s+(.+)$/i.exec(text)?.[1]?.trim();
+    return {
+      explanation: `Fixe l’effort de ${target} à ${score} sur 5.`,
+      actions: [
+        {
+          action: 'set_effort',
+          target,
+          score: Number(score),
+          ...(because === undefined ? {} : { justification: because }),
+        },
+      ],
+      touched: [target],
+    };
+  }
+  const word = PARAMETER_WORDS.find(([re]) => re.test(lower));
+  if (word !== undefined && codes.length === 1) {
+    if (unknown !== undefined) return clarify(`Je ne connais pas l’optimisation « ${unknown} ».`);
+    const value = /(\d+(?:[.,]\d+)?)\s*(%)?/.exec(lower.replace(OPT_CODE, ' '));
+    if (value === null) return clarify('Quelle valeur voulez-vous retenir pour cette hypothèse ?');
+    let low = Number((value[1] as string).replace(',', '.'));
+    if (value[2] === '%') low /= 100;
+    const target = codes[0] as string;
+    return {
+      explanation: `Retient ${low} pour l’hypothèse « ${word[1]} » de ${target} et recalcule le gain.`,
+      actions: [{ action: 'set_gain_assumption', target, parameter: word[1], low }],
+      touched: [target],
+    };
+  }
+  return null;
+}
+
 /** Une consigne peut compléter la précédente (réponse à une question de clarification). */
 function plansFor(data: EditData, text: string): Plan | null {
   const clean = text.trim().replace(/[.!]+$/, '');
+  if (data.optimisations !== undefined) return planOptimisation(data, clean);
   return (
     planInsert(data, clean) ??
     planReassign(data, clean) ??
@@ -406,6 +495,7 @@ export function pilotModelEditScenario(req: ScenarioRequest): unknown {
   const m = DONNEES_RE.exec(content);
   if (m === null) return clarify(HELP);
   const data = JSON.parse(m[1] as string) as EditData;
+  if (data.optimisations !== undefined) return plansFor(data, data.instruction) ?? clarify(HELP_OPTIMISATION);
   const alone = plansFor(data, data.instruction);
   const previous = [...data.history].reverse().find((h) => h.role === 'user');
   // Une réponse à une question de clarification s'ajoute à la consigne d'origine.

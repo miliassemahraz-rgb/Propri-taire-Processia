@@ -34,6 +34,9 @@ const NON_CONTENT = new Set(['fieldProvenance', 'tags']);
 type Obj = Record<string, unknown>;
 
 /** Identifiants déterministes (UUID v7 bien formés) : empreinte FNV-1a de la mission et du rang. */
+/** Préfixe des codes provisoires des éléments qu'une optimisation ajoute : remplacés à l'application. */
+export const PROVISIONAL_CODE_PREFIX = '~';
+
 function deterministicIds(seed: string): () => string {
   let counter = 0;
   return () => {
@@ -200,7 +203,9 @@ export function applyChangeSet(
             return;
           }
         }
-        if (!el.code || codes.has(el.code)) {
+        // Un code provisoire (« ~3 », élément ajouté par une optimisation : le schéma exige un code non
+        // vide) ou déjà pris est remplacé par le prochain code libre.
+        if (!el.code || el.code.startsWith(PROVISIONAL_CODE_PREFIX) || codes.has(el.code)) {
           const parentId = el.kind === 'activity' ? el.parentId : undefined;
           const parentCode = parentId ? elements[parentId]?.code : undefined;
           (el as { code: string }).code = nextCode(el, codes, parentCode);
