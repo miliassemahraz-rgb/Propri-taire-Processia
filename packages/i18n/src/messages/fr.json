@@ -85,7 +85,10 @@
     "NOTHING_TO_BUILD": "Il n’y a rien à construire : les enchaînements demandés existent déjà.",
     "NOTHING_TO_DECIDE": "Il n’y a plus d’hypothèse à décider ici.",
     "DIAGNOSTIC_IN_PROGRESS": "Le diagnostic est déjà en cours pour la mission. Patientez jusqu’à sa fin.",
-    "NOTHING_TO_DIAGNOSE": "Il n’y a rien à diagnostiquer : l’AS-IS ne contient encore aucune tâche confirmée."
+    "NOTHING_TO_DIAGNOSE": "Il n’y a rien à diagnostiquer : l’AS-IS ne contient encore aucune tâche confirmée.",
+    "OPTIMISATIONS_IN_PROGRESS": "La proposition d’optimisations est déjà en cours pour la mission. Patientez jusqu’à sa fin.",
+    "NOTHING_TO_OPTIMISE": "Il n’y a rien à optimiser : confirmez d’abord des constats du diagnostic qui n’ont pas encore d’optimisation.",
+    "DEPENDENCY_CYCLE": "Cette optimisation est prise dans un cycle de dépendances : corrigez les dépendances avant de la confirmer."
   },
   "warnings": {
     "CAPABILITY_MISSING": {

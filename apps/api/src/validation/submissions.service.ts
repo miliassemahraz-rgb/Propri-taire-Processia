@@ -46,7 +46,7 @@ import { StorageService } from '../storage/storage.service.js';
 import {
   deliveredElements,
   deliveredModel,
-  excludedHypotheses,
+  submissionScope,
   PHASE_AFTER_VALIDATION,
   phaseRank,
   submissionBlocker,
@@ -126,19 +126,20 @@ export class SubmissionsService {
           and(eq(validationSubmissions.kind, kind), eq(validationSubmissions.status, 'submitted')),
         )
         .limit(1);
-      const delivered = deliveredElements(model);
+      const scope = submissionScope(kind, model);
       return {
         kind,
         modelVersion: head,
-        includedCount: delivered.length,
-        excludedHypotheses: excludedHypotheses(model).map(toExcluded),
+        includedCount: scope.includedCount,
+        excludedHypotheses: scope.excluded.map(toExcluded),
         replaces: open === undefined ? null : { id: open.id, round: open.round },
         blocker: submissionBlocker({
           kind,
           phase: ctx.phase,
           head,
-          deliveredCount: delivered.length,
+          deliveredCount: scope.includedCount,
           alreadyValidated: validated !== undefined,
+          toBe: scope.toBe,
         }),
       };
     });
@@ -273,13 +274,14 @@ export class SubmissionsService {
           ),
         )
         .limit(1);
-      const delivered = deliveredElements(model);
+      const scope = submissionScope(request.kind, model);
       const blocker = submissionBlocker({
         kind: request.kind,
         phase: phaseRow?.phase ?? ctx.phase,
         head,
-        deliveredCount: delivered.length,
+        deliveredCount: scope.includedCount,
         alreadyValidated: validated !== undefined,
+        toBe: scope.toBe,
       });
       if (blocker !== null) throw new AuthError('CONFLICT', { reason: blocker });
 
@@ -305,7 +307,7 @@ export class SubmissionsService {
           kind: request.kind,
           round,
           modelVersion: head,
-          excludedHypothesisIds: excludedHypotheses(model).map((element) => element.id),
+          excludedHypothesisIds: scope.excluded.map((element) => element.id),
           status: 'submitted',
           submittedBy: user.id,
           submittedAt: this.clock.now(),

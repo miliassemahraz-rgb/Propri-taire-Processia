@@ -7,6 +7,7 @@ import { ClientsModule } from './clients/clients.module.js';
 import { CollabModule } from './collab/collab.module.js';
 import { DbModule } from './db/db.module.js';
 import { DiagnosticModule } from './diagnostic/diagnostic.module.js';
+import { OptimisationsModule } from './optimisations/optimisations.module.js';
 import { DialogueModule } from './dialogue/dialogue.module.js';
 import { ExportsModule } from './exports/exports.module.js';
 import { JobsModule } from './jobs/jobs.module.js';
@@ -41,6 +42,7 @@ import { ValidationModule } from './validation/validation.module.js';
     CartographyModule,
     DialogueModule,
     DiagnosticModule,
+    OptimisationsModule,
     HealthModule,
   ],
 })

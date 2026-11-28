@@ -1,6 +1,12 @@
 import type { SubmissionBlocker, SubmissionKind } from '@processia/contracts';
 import { MISSION_PHASES, type MissionPhase } from '@processia/contracts';
-import { deliverableView, type BusinessModel, type Element } from '@processia/model';
+import {
+  deliverableView,
+  toBeIssues,
+  type BusinessModel,
+  type Element,
+  type ToBeIssues,
+} from '@processia/model';
 
 /**
  * Éléments qui ne sont jamais « validés » par le client : écarts, constats et optimisations
@@ -59,6 +65,33 @@ const MIN_PHASE_TO_SUBMIT: Record<SubmissionKind, MissionPhase> = {
 
 export const phaseRank = (phase: string): number => MISSION_PHASES.indexOf(phase as MissionPhase);
 
+/**
+ * Ce qu'une soumission contient : pour l'AS-IS et le dossier, les éléments livrés et les
+ * hypothèses exclues ; pour le TO-BE (WP-22), les optimisations confirmées et, exclues, celles qui
+ * attendent encore la décision du consultant, avec les contrôles du graphe (cycle, conflits).
+ */
+export interface SubmissionScope {
+  includedCount: number;
+  excluded: Element[];
+  toBe: ToBeIssues | null;
+}
+
+export function submissionScope(kind: SubmissionKind, model: BusinessModel): SubmissionScope {
+  if (kind !== 'to_be') {
+    return {
+      includedCount: deliveredElements(model).length,
+      excluded: excludedHypotheses(model),
+      toBe: null,
+    };
+  }
+  const toBe = toBeIssues(model);
+  return {
+    includedCount: toBe.confirmedCount,
+    excluded: excludedHypotheses(model).filter((element) => element.kind === 'optimisation'),
+    toBe,
+  };
+}
+
 /** Raison d'impossibilité de soumettre, ou `null`. */
 export function submissionBlocker(input: {
   kind: SubmissionKind;
@@ -66,9 +99,16 @@ export function submissionBlocker(input: {
   head: number;
   deliveredCount: number;
   alreadyValidated: boolean;
+  /** Contrôles du TO-BE (soumission `to_be`). */
+  toBe?: ToBeIssues | null;
 }): SubmissionBlocker | null {
   if (input.alreadyValidated) return 'ALREADY_VALIDATED';
   if (phaseRank(input.phase) < phaseRank(MIN_PHASE_TO_SUBMIT[input.kind])) return 'WRONG_PHASE';
-  if (input.head === 0 || input.deliveredCount === 0) return 'EMPTY_MODEL';
+  if (input.head === 0 || (input.kind !== 'to_be' && input.deliveredCount === 0)) {
+    return 'EMPTY_MODEL';
+  }
+  if (input.kind === 'to_be') {
+    return input.toBe?.blockers[0] ?? null;
+  }
   return null;
 }

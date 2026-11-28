@@ -83,7 +83,7 @@ export interface ToBeIssues {
   conflicts: OptimisationConflict[];
   /** Optimisation confirmée dont une dépendance n'est pas confirmée. */
   unconfirmedDependencies: { optimisationId: string; dependencyIds: string[] }[];
-  /** Raisons qui bloquent la soumission, dans l'ordre de gravité ; vide : soumission possible. */
+  /** Raisons qui bloquent la soumission, la plus utile à lire d'abord ; vide : soumission possible. */
   blockers: ToBeIssueCode[];
 }
 
@@ -107,10 +107,10 @@ export function toBeIssues(model: BusinessModel): ToBeIssues {
     return missing.length === 0 ? [] : [{ optimisationId: o.id, dependencyIds: missing }];
   });
   const blockers: ToBeIssueCode[] = [];
-  if (confirmed.length === 0) blockers.push('NO_OPTIMISATION');
   if (cycle !== null) blockers.push('DEPENDENCY_CYCLE');
   if (conflicts.length > 0) blockers.push('OPTIMISATION_CONFLICT');
   if (unconfirmedDependencies.length > 0) blockers.push('DEPENDENCY_NOT_CONFIRMED');
+  if (confirmed.length === 0) blockers.push('NO_OPTIMISATION');
   return {
     confirmedCount: confirmed.length,
     pendingCount: all.length - confirmed.length,

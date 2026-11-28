@@ -12,3 +12,4 @@ export * from './flow/index.js';
 export * from './cartography/index.js';
 export * from './dialogue/index.js';
 export * from './diagnostic/index.js';
+export * from './optimisations/index.js';
