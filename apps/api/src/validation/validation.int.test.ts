@@ -15,7 +15,12 @@ import type {
   ValidateSubmissionResult,
 } from '@processia/contracts';
 import { resetTestDatabase, resolveDbUrls, SEED_IDS, seedDevelopment } from '@processia/db';
-import type { BusinessModel, Element } from '@processia/model';
+import {
+  buildFinding,
+  buildOptimisation,
+  type BusinessModel,
+  type Element,
+} from '@processia/model';
 import {
   PILOT_DESCRIPTION,
   PILOT_HYPOTHESES,
@@ -28,6 +33,7 @@ import { AppModule } from '../app.module.js';
 import { RATE_LIMIT_OPTIONS } from '../auth/guards.js';
 import { ENV } from '../env.js';
 import { JobsService } from '../jobs/jobs.service.js';
+import { ModelService } from '../model/model.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { TestClient } from '../testing/http-client.js';
 
@@ -757,6 +763,57 @@ describe('WP-16 : circuit de validation, portail du validateur, commentaires, si
     expect(res.body.phase).toBe('transformation');
     const back = await manager.call('PATCH', `/missions/${MISSION}`, { phase: 'mapping' });
     expect(back.body.code).toBe('PHASE_REGRESSION');
+    // TO-BE : sans optimisation confirmée, la soumission est bloquée (WP-22).
+    const empty = await consultantA.call('POST', `${base}/submissions`, { kind: 'to_be' });
+    expect(empty.status).toBe(409);
+    expect(empty.body.details).toMatchObject({ reason: 'NO_OPTIMISATION' });
+    const models = app.get(ModelService);
+    const current = (await consultantA.call('GET', `${base}/model`)).body as {
+      model: BusinessModel;
+    };
+    const anchor = Object.values(current.model.elements).find((e) => e.kind === 'activity');
+    const author = { userId: SEED_IDS.consultantA, actor: 'consultant' as const };
+    const finding = buildFinding({
+      id: 'tmp:1',
+      code: '',
+      location: [anchor?.id as string],
+      status: { value: 'confirmed' },
+    });
+    await models.commit(
+      MISSION,
+      {
+        baseVersion: current.model.version,
+        cause: 'diagnostic',
+        summary: 'Constat de test',
+        ops: [{ op: 'add', element: finding }],
+      },
+      author,
+    );
+    const afterFinding = (await consultantA.call('GET', `${base}/model`)).body as {
+      model: BusinessModel;
+    };
+    const findingId = Object.values(afterFinding.model.elements).find((e) => e.kind === 'finding')
+      ?.id as string;
+    await models.commit(
+      MISSION,
+      {
+        baseVersion: afterFinding.model.version,
+        cause: 'optimisation',
+        summary: 'Optimisation de test',
+        ops: [
+          {
+            op: 'add',
+            element: buildOptimisation({
+              id: 'tmp:1',
+              code: '',
+              findingIds: [findingId],
+              status: { value: 'confirmed' },
+            }),
+          },
+        ],
+      },
+      author,
+    );
     // TO-BE : la validation se fait élément par élément (WP-23), pas en bloc.
     const toBe = await submit('to_be');
     const refused = await validator.call('POST', `${base}/submissions/${toBe.id}/validate`, {});

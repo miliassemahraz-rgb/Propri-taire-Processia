@@ -68,16 +68,18 @@ function IssuesNotice({ model }: { model: BusinessModel }) {
   }
   if (lines.length === 0) return null;
   return (
-    <Notice tone="warning" role="alert" data-testid="optimisation-issues">
-      <p className="strong">{t('optimisations.issues.heading')}</p>
-      <ul className="plain">
-        {lines.map((line) => (
-          <li key={line} data-testid="optimisation-issue">
-            {line}
-          </li>
-        ))}
-      </ul>
-    </Notice>
+    <div data-testid="optimisation-issues">
+      <Notice tone="warning" role="alert">
+        <p className="strong">{t('optimisations.issues.heading')}</p>
+        <ul className="plain">
+          {lines.map((line) => (
+            <li key={line} data-testid="optimisation-issue">
+              {line}
+            </li>
+          ))}
+        </ul>
+      </Notice>
+    </div>
   );
 }
 
@@ -291,12 +293,14 @@ export function OptimisationsPage() {
       ) : null}
 
       {overview !== null && findingCount === 0 && optimisations.length === 0 ? (
-        <Notice tone="info" role="status" data-testid="optimisations-need-findings">
-          {t('optimisations.needFindings')}{' '}
-          <Link href={`/missions/${missionId}/diagnostic`}>
-            {t('optimisations.needFindingsLink')}
-          </Link>
-        </Notice>
+        <div data-testid="optimisations-need-findings">
+          <Notice tone="info" role="status">
+            {t('optimisations.needFindings')}{' '}
+            <Link href={`/missions/${missionId}/diagnostic`}>
+              {t('optimisations.needFindingsLink')}
+            </Link>
+          </Notice>
+        </div>
       ) : null}
       {overview !== null && findingCount > 0 && untreated === 0 && optimisations.length === 0 ? (
         <Notice tone="info" role="status">

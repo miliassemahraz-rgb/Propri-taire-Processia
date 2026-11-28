@@ -103,9 +103,9 @@ export function OptimisationCard({
         </span>
         <span className="row">
           {quick ? (
-            <StatusBadge tone="success" data-testid="quick-win-badge">
-              {t('optimisations.card.quickWin')}
-            </StatusBadge>
+            <span data-testid="quick-win-badge">
+              <StatusBadge tone="success">{t('optimisations.card.quickWin')}</StatusBadge>
+            </span>
           ) : null}
           <ElementStatusBadge status={o.status.value} />
         </span>
