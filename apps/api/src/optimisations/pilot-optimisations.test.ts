@@ -57,7 +57,7 @@ const caller: PipelineCaller = {
 
 let confirmed: BusinessModel;
 let proposed: BusinessModel;
-let candidates: OptimisationCandidate[] = [];
+const candidates: OptimisationCandidate[] = [];
 
 beforeAll(async () => {
   confirmed = confirmFindings(await diagnosePilot(await buildPilotAsIs()));
@@ -208,13 +208,18 @@ describe('ajustements par dialogue (model.edit étendu aux optimisations)', () =
       at: PILOT_AT,
       patchGain: applyGainPatch,
     });
-    const applied = applyChangeSet(proposed, built.changeSet, { at: PILOT_AT, actor: 'consultant' });
+    const applied = applyChangeSet(proposed, built.changeSet, {
+      at: PILOT_AT,
+      actor: 'consultant',
+    });
     if (!applied.ok) throw new Error(JSON.stringify(applied.errors));
     return { plan, built, model: applied.model };
   }
 
   it('change l’effort d’une optimisation, sans la confirmer', async () => {
-    const { model, built } = await edit(`l’effort de ${code(2)} est de 4 parce que l’intégration est lourde`);
+    const { model, built } = await edit(
+      `l’effort de ${code(2)} est de 4 parce que l’intégration est lourde`,
+    );
     expect(built?.changeSet.cause).toBe('dialogue_edit');
     const after = model?.elements[byCode(code(2)).id] as Optimisation;
     expect(after.effort.score).toBe(4);
@@ -251,7 +256,12 @@ describe('ajustements par dialogue (model.edit étendu aux optimisations)', () =
       .map((e) => ({ op: 'set_status', id: e.id, status: 'confirmed' }) as ModelOp);
     const confirmedAll = applyPilot(
       model as BusinessModel,
-      { baseVersion: (model as BusinessModel).version, ops, cause: 'hypothesis_decision', summary: 'c' },
+      {
+        baseVersion: (model as BusinessModel).version,
+        ops,
+        cause: 'hypothesis_decision',
+        summary: 'c',
+      },
       'consultant',
     );
     expect(toBeIssues(confirmedAll).blockers).toContain('DEPENDENCY_CYCLE');

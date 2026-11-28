@@ -8,10 +8,11 @@ import { Button, Notice, StatusBadge, TextField, showToast } from '@processia/ui
 import { ApiRequestError } from '../../lib/api';
 import { useMissionEvents } from '../../lib/collab';
 import { buildPreview, type ChangeEntry, type DialoguePreview } from '../../lib/dialogue';
-import { endpoints } from '../../lib/endpoints';
+import { endpoints, type DialogueThread } from '../../lib/endpoints';
 import { errorMessage } from '../../lib/errors';
 
 const KNOWN_KINDS = [
+  'optimisation',
   'activity',
   'event',
   'gateway',
@@ -23,6 +24,9 @@ const KNOWN_KINDS = [
   'information_flow',
 ] as const;
 const KNOWN_FIELDS = [
+  'effort',
+  'gain',
+  'dependsOn',
   'label',
   'description',
   'responsibleActorId',
@@ -252,6 +256,8 @@ function ProposalCard({
   );
 }
 
+const noPreview = (): void => {};
+
 interface Props {
   missionId: string;
   model: BusinessModel;
@@ -261,7 +267,9 @@ interface Props {
   canEdit: boolean;
   selfId: string;
   /** Aperçu avant/après de la proposition choisie (`null` : aucun). */
-  onPreview: (preview: DialoguePreview | null) => void;
+  onPreview?: (preview: DialoguePreview | null) => void;
+  /** Fil du dialogue : la cartographie (défaut) ou les optimisations du TO-BE (WP-22). */
+  thread?: DialogueThread;
 }
 
 type Loaded =
@@ -282,8 +290,10 @@ export function DialoguePanel({
   selectedId,
   canEdit,
   selfId,
-  onPreview,
+  onPreview = noPreview,
+  thread = 'mapping',
 }: Props) {
+  const transformation = thread === 'transformation';
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
@@ -294,7 +304,7 @@ export function DialoguePanel({
 
   const load = useCallback(async () => {
     try {
-      const dto = await endpoints.dialogue(missionId);
+      const dto = await endpoints.dialogue(missionId, thread);
       // Les propositions en attente sont relues une à une : l'API les rebase sur la tête ou les
       // déclare périmées (`stale`).
       const refreshed = await Promise.all(
@@ -310,7 +320,7 @@ export function DialoguePanel({
     } catch {
       setLoaded((previous) => (previous.status === 'ready' ? previous : { status: 'error' }));
     }
-  }, [missionId]);
+  }, [missionId, thread]);
 
   useEffect(() => {
     void load();
@@ -352,10 +362,14 @@ export function DialoguePanel({
     setSending(true);
     setAnnouncement(t('dialogue.composer.sending'));
     try {
-      const result = await endpoints.sendDialogue(missionId, {
-        text: value,
-        focus: { diagram, ...(selectedId === null ? {} : { selectedId }) },
-      });
+      const result = await endpoints.sendDialogue(
+        missionId,
+        {
+          text: value,
+          focus: { diagram, ...(selectedId === null ? {} : { selectedId }) },
+        },
+        thread,
+      );
       setText('');
       setAnnouncement(result.messages[result.messages.length - 1]?.content ?? '');
       if (result.proposal !== null) setPreviewId(result.proposal.id);
@@ -405,9 +419,12 @@ export function DialoguePanel({
   async function regenerate(proposal: ProposalDto): Promise<void> {
     setBusyId(proposal.id);
     try {
-      const result = await endpoints.regenerateProposal(missionId, proposal.id, {
-        focus: { diagram, ...(selectedId === null ? {} : { selectedId }) },
-      });
+      const result = await endpoints.regenerateProposal(
+        missionId,
+        proposal.id,
+        { focus: { diagram, ...(selectedId === null ? {} : { selectedId }) } },
+        thread,
+      );
       if (result.proposal !== null) {
         setPreviewId(result.proposal.id);
         setAnnouncement(t('dialogue.proposal.regenerated', { version: model.version }));
@@ -463,9 +480,11 @@ export function DialoguePanel({
       data-testid="dialogue-panel"
     >
       <h3 id="dialogue-title" className="h3">
-        {t('dialogue.heading')}
+        {transformation ? t('dialogue.transformation.heading') : t('dialogue.heading')}
       </h3>
-      <p className="muted small">{t('dialogue.intro')}</p>
+      <p className="muted small">
+        {transformation ? t('dialogue.transformation.intro') : t('dialogue.intro')}
+      </p>
       {loaded.status === 'loading' ? <p role="status">{t('dialogue.loading')}</p> : null}
       {loaded.status === 'error' ? (
         <Notice tone="danger" role="alert">
@@ -474,7 +493,7 @@ export function DialoguePanel({
       ) : null}
       {messages !== null && messages.length === 0 ? (
         <p className="muted small" data-testid="dialogue-empty">
-          {t('dialogue.empty')}
+          {transformation ? t('dialogue.transformation.empty') : t('dialogue.empty')}
         </p>
       ) : null}
       {messages !== null && messages.length > 0 && proposals !== null ? (
@@ -535,8 +554,14 @@ export function DialoguePanel({
         <div className="stack-sm" onKeyDown={onKeyDown}>
           <TextField
             label={t('dialogue.composer.label')}
-            description={t('dialogue.composer.help')}
-            placeholder={t('dialogue.composer.placeholder')}
+            description={
+              transformation ? t('dialogue.transformation.help') : t('dialogue.composer.help')
+            }
+            placeholder={
+              transformation
+                ? t('dialogue.transformation.placeholder')
+                : t('dialogue.composer.placeholder')
+            }
             multiline
             value={text}
             onChange={setText}
@@ -554,7 +579,9 @@ export function DialoguePanel({
           </div>
         </div>
       ) : (
-        <Notice tone="info">{t('dialogue.composer.readOnly')}</Notice>
+        <Notice tone="info">
+          {transformation ? t('dialogue.transformation.readOnly') : t('dialogue.composer.readOnly')}
+        </Notice>
       )}
     </aside>
   );

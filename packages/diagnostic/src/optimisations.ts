@@ -44,18 +44,11 @@ export interface OptimisationsBuild {
 }
 
 const norm = (s: string): string =>
-  s
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
+  s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
 
 /** Clé de rapprochement : mêmes constats et même libellé. */
-export const optimisationKey = (o: {
-  label: string;
-  findingIds: readonly string[];
-}): string => `${[...o.findingIds].sort().join(',')}|${norm(o.label)}`;
+export const optimisationKey = (o: { label: string; findingIds: readonly string[] }): string =>
+  `${[...o.findingIds].sort().join(',')}|${norm(o.label)}`;
 
 /** Constats déjà traités par une optimisation (quel que soit son statut). */
 export function coveredFindingIds(model: BusinessModel): Set<string> {

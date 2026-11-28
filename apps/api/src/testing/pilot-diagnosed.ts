@@ -207,7 +207,12 @@ export function confirmFindings(model: BusinessModel): BusinessModel {
     .map((e) => ({ op: 'set_status', id: e.id, status: 'confirmed' }) as ModelOp);
   return applyPilot(
     model,
-    { baseVersion: model.version, ops, cause: 'hypothesis_decision', summary: 'Constats confirmés' },
+    {
+      baseVersion: model.version,
+      ops,
+      cause: 'hypothesis_decision',
+      summary: 'Constats confirmés',
+    },
     'consultant',
   );
 }

@@ -14,7 +14,12 @@ import { DEFAULT_HOURLY_COST_EUR, getRatio, RATIOS } from './ratios.js';
 const params = (over: Partial<GainParameters> = {}): GainParameters => ({
   volume: { low: 240, high: 480, origin: 'standard_ratio', ref: 'default_volume_per_year' },
   duration: { low: 8, high: 15, origin: 'standard_ratio', ref: 'manual_minutes_reminder' },
-  share: { low: 0.5, high: 0.8, origin: 'standard_ratio', ref: 'avoided_share_rules_notifications' },
+  share: {
+    low: 0.5,
+    high: 0.8,
+    origin: 'standard_ratio',
+    ref: 'avoided_share_rules_notifications',
+  },
   hourlyCost: { low: 45, high: 45, origin: 'standard_ratio', ref: 'hourly_cost_eur' },
   ...over,
 });
@@ -60,7 +65,9 @@ describe('computeGain', () => {
 
   it('compte les erreurs évitées quand un taux d’erreur est donné', () => {
     const gain = computeGain(
-      params({ errorRate: { low: 0.01, high: 0.04, origin: 'standard_ratio', ref: 'rekey_error_rate' } }),
+      params({
+        errorRate: { low: 0.01, high: 0.04, origin: 'standard_ratio', ref: 'rekey_error_rate' },
+      }),
     );
     // bas : 240 × 0,5 × 0,01 = 1,2 ; haut : 480 × 0,8 × 0,04 = 15,4
     expect(gain.errorsAvoidedPerYear).toEqual({ low: 1.2, high: 15.4, unit: 'erreurs/an' });
@@ -130,7 +137,11 @@ describe('effort', () => {
   });
 
   it('construit une estimation avec facteurs dédoublonnés et justification', () => {
-    const effort = buildEffort(['integration', 'integration'], ['connector:accounting'], 'Connecteur');
+    const effort = buildEffort(
+      ['integration', 'integration'],
+      ['connector:accounting'],
+      'Connecteur',
+    );
     expect(effort.drivers).toEqual(['integration']);
     expect(effort.justification).toBe('Connecteur');
     expect(effort.score).toBeGreaterThanOrEqual(3);

@@ -419,7 +419,9 @@ function planOptimisation(data: EditData, text: string): Plan | null {
   const unknown = codes.find((c) => !known.has(c));
   const lower = canon(text);
 
-  const noMore = /ne depend plus de|retire (?:la )?dependance|supprime (?:la )?dependance/.test(lower);
+  const noMore = /ne depend plus de|retire (?:la )?dependance|supprime (?:la )?dependance/.test(
+    lower,
+  );
   const depends =
     /\bdepend(?:ent|ra)? de\b|fais dependre|faire dependre|ajoute (?:la )?dependance/.test(lower);
   if ((noMore || depends) && codes.length >= 2) {
@@ -495,7 +497,8 @@ export function pilotModelEditScenario(req: ScenarioRequest): unknown {
   const m = DONNEES_RE.exec(content);
   if (m === null) return clarify(HELP);
   const data = JSON.parse(m[1] as string) as EditData;
-  if (data.optimisations !== undefined) return plansFor(data, data.instruction) ?? clarify(HELP_OPTIMISATION);
+  if (data.optimisations !== undefined)
+    return plansFor(data, data.instruction) ?? clarify(HELP_OPTIMISATION);
   const alone = plansFor(data, data.instruction);
   const previous = [...data.history].reverse().find((h) => h.role === 'user');
   // Une réponse à une question de clarification s'ajoute à la consigne d'origine.

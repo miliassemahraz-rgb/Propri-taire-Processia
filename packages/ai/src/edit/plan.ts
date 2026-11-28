@@ -791,7 +791,8 @@ export function buildEditChangeSet(args: BuildEditArgs): EditBuild {
     // provisoire (« ~n ») est remplacé par le prochain code libre à l'application.
     for (const op of ops) {
       if (op.op === 'add' && op.element.code === '') {
-        (op.element as { code: string }).code = `${PROVISIONAL_CODE_PREFIX}${op.element.id.slice(4)}`;
+        (op.element as { code: string }).code =
+          `${PROVISIONAL_CODE_PREFIX}${op.element.id.slice(4)}`;
       }
     }
   }

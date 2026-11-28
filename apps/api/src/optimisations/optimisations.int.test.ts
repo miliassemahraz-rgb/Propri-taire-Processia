@@ -318,7 +318,11 @@ describe('WP-22 : optimisations, gains, effort, dépendances', () => {
     await applyProposal((answer.proposal as { id: string }).id);
     const model = await head();
     const root = optimisationsOf(model).find((o) => o.code === rootCode) as Optimisation;
-    const confirmRoot = await consultantA.call('POST', `${base}/optimisations/${root.id}/confirm`, {});
+    const confirmRoot = await consultantA.call(
+      'POST',
+      `${base}/optimisations/${root.id}/confirm`,
+      {},
+    );
     expect(confirmRoot.status).toBe(409);
     expect(confirmRoot.body.details).toMatchObject({ reason: 'DEPENDENCY_CYCLE' });
     // On confirme tout ce qui n'est pas dans le cycle ; le cycle se lit dans le contrôle partagé.

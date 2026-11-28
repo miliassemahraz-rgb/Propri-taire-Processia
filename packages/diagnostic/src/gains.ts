@@ -90,7 +90,9 @@ function check(name: GainParameterName, p: GainParameter, max?: number): void {
     throw new GainError(`« ${label} » n'est pas un nombre.`);
   }
   if (p.low < 0 || p.high < p.low) {
-    throw new GainError(`« ${label} » : la borne basse doit être positive et inférieure à la haute.`);
+    throw new GainError(
+      `« ${label} » : la borne basse doit être positive et inférieure à la haute.`,
+    );
   }
   if (max !== undefined && p.high > max) {
     throw new GainError(`« ${label} » ne peut pas dépasser ${max}.`);
@@ -149,7 +151,12 @@ export function parseAssumptions(assumptions: readonly CalcAssumption[]): GainPa
   const duration = read('duration');
   const share = read('share');
   const hourlyCost = read('hourly_cost');
-  if (volume === undefined || duration === undefined || share === undefined || hourlyCost === undefined) {
+  if (
+    volume === undefined ||
+    duration === undefined ||
+    share === undefined ||
+    hourlyCost === undefined
+  ) {
     return null;
   }
   const errorRate = read('error_rate');
@@ -212,7 +219,9 @@ export interface GainPatch {
 export function applyGainPatch(gain: GainEstimate, patch: GainPatch): GainEstimate {
   const parameters = parseAssumptions(gain.assumptions);
   if (parameters === null) {
-    throw new GainError('Cette estimation n’a pas d’hypothèses exploitables : elle ne se recalcule pas.');
+    throw new GainError(
+      'Cette estimation n’a pas d’hypothèses exploitables : elle ne se recalcule pas.',
+    );
   }
   if (patch.low === undefined && patch.high === undefined) {
     throw new GainError('Une valeur est nécessaire.');

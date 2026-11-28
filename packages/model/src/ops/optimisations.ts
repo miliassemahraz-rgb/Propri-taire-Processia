@@ -39,25 +39,21 @@ const byCode = (a: { code: string }, b: { code: string }): number =>
  */
 export function buildMatrix(optimisations: readonly Optimisation[]): MatrixPoint[] {
   return optimisations
-    .map(
-      (o): MatrixPoint => ({
-        id: o.id,
-        code: o.code,
-        label: o.label,
-        gain: o.gain.score,
-        effort: o.effort.score,
-        quickWin: isQuickWin(o.gain.score, o.effort.score),
-      }),
-    )
+    .map((o): MatrixPoint => ({
+      id: o.id,
+      code: o.code,
+      label: o.label,
+      gain: o.gain.score,
+      effort: o.effort.score,
+      quickWin: isQuickWin(o.gain.score, o.effort.score),
+    }))
     .sort((a, b) => b.gain - a.gain || a.effort - b.effort || byCode(a, b));
 }
 
 /** Optimisations retenues pour une soumission : celles que le consultant a confirmées. */
 export const confirmedOptimisations = (model: BusinessModel): Optimisation[] =>
   Object.values(model.elements)
-    .filter(
-      (e): e is Optimisation => e.kind === 'optimisation' && e.status.value === 'confirmed',
-    )
+    .filter((e): e is Optimisation => e.kind === 'optimisation' && e.status.value === 'confirmed')
     .sort(byCode);
 
 /** Optimisations à examiner (non rejetées) : proposées par l'outil ou confirmées. */
@@ -67,10 +63,7 @@ export const liveOptimisations = (model: BusinessModel): Optimisation[] =>
     .sort(byCode);
 
 export type ToBeIssueCode =
-  | 'NO_OPTIMISATION'
-  | 'DEPENDENCY_CYCLE'
-  | 'OPTIMISATION_CONFLICT'
-  | 'DEPENDENCY_NOT_CONFIRMED';
+  'NO_OPTIMISATION' | 'DEPENDENCY_CYCLE' | 'OPTIMISATION_CONFLICT' | 'DEPENDENCY_NOT_CONFIRMED';
 
 export interface ToBeIssues {
   /** Nombre d'optimisations confirmées, qui seront soumises. */

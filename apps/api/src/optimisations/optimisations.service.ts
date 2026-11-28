@@ -193,7 +193,13 @@ export class OptimisationsService implements OnModuleInit {
       const macros = listOptimisationMacros(await this.head(missionId));
       for (const [index, macro] of macros.entries()) {
         try {
-          const written = await this.optimiseMacro(missionId, userId, macro.id, macro.code, failures);
+          const written = await this.optimiseMacro(
+            missionId,
+            userId,
+            macro.id,
+            macro.code,
+            failures,
+          );
           if (written !== null) lastVersion = written;
         } catch (error) {
           const message = this.describe(error);
@@ -257,7 +263,10 @@ export class OptimisationsService implements OnModuleInit {
       this.clock.now().toISOString(),
     );
     for (const skipped of proposal.skipped) {
-      failures.push({ code: macroCode, error: `Optimisation « ${skipped.key} » écartée : ${skipped.reason}` });
+      failures.push({
+        code: macroCode,
+        error: `Optimisation « ${skipped.key} » écartée : ${skipped.reason}`,
+      });
     }
     if (proposal.candidates.length === 0) return null;
     for (let attempt = 1; attempt <= MAX_COMMIT_ATTEMPTS; attempt += 1) {

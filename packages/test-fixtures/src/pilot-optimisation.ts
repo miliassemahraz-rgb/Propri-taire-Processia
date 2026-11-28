@@ -49,7 +49,8 @@ type Action = Record<string, unknown>;
 interface Template {
   label: string;
   description: string;
-  automationType: 'rules_notifications' | 'documents' | 'integration' | 'ai_agent' | 'organisational';
+  automationType:
+    'rules_notifications' | 'documents' | 'integration' | 'ai_agent' | 'organisational';
   capabilities: string[];
   drivers: string[];
   justification: string;
@@ -138,7 +139,8 @@ const TEMPLATES: Record<string, Template> = {
     capabilities: ['ocr_extraction'],
     drivers: ['new_extension', 'integration'],
     justification: 'Une lecture OCR à brancher sur le dépôt des pièces : un nouveau composant.',
-    rationale: 'Les mêmes champs sont ressaisis par plusieurs acteurs : une lecture automatique évite la ressaisie.',
+    rationale:
+      'Les mêmes champs sont ressaisis par plusieurs acteurs : une lecture automatique évite la ressaisie.',
     changes: (task) => [
       {
         action: 'insert_task',
@@ -156,7 +158,8 @@ const TEMPLATES: Record<string, Template> = {
     capabilities: ['assign_auto'],
     drivers: ['organisational_change'],
     justification: 'Un changement d’organisation : la règle d’affectation suit.',
-    rationale: 'Le même acteur prépare et révise : la séparation des rôles attendue n’est pas assurée.',
+    rationale:
+      'Le même acteur prépare et révise : la séparation des rôles attendue n’est pas assurée.',
     changes: (task, data) => {
       const other = data.actors.find((a) => a.label !== task.actor);
       return other === undefined
@@ -174,7 +177,9 @@ const TEMPLATES: Record<string, Template> = {
     rationale: 'La tâche n’a pas de responsable : une règle d’affectation en désigne un.',
     changes: (task, data) => {
       const first = data.actors[0];
-      return first === undefined ? [] : [{ action: 'reassign', target: task.code, actor: first.label }];
+      return first === undefined
+        ? []
+        : [{ action: 'reassign', target: task.code, actor: first.label }];
     },
   },
   bottleneck: {
@@ -222,7 +227,12 @@ const FALLBACK: Template = {
   justification: 'Une règle de contrôle : du paramétrage du moteur.',
   rationale: 'Le constat se traite par un contrôle automatique qui alerte le responsable.',
   changes: (task) => [
-    exception(task, 'Alerte de contrôle', 'alert', 'Alerter le responsable quand le contrôle échoue.'),
+    exception(
+      task,
+      'Alerte de contrôle',
+      'alert',
+      'Alerter le responsable quand le contrôle échoue.',
+    ),
   ],
 };
 
@@ -282,7 +292,8 @@ export function pilotOptimisationScenario(req: ScenarioRequest): unknown {
   for (const f of data.findings) {
     if (f.severity >= 2) byType.set(f.type, [...(byType.get(f.type) ?? []), f]);
   }
-  if (byType.size === 0) return { optimisations: [], rationale: 'Constats mineurs : rien à proposer.' };
+  if (byType.size === 0)
+    return { optimisations: [], rationale: 'Constats mineurs : rien à proposer.' };
   const types = [...byType.keys()].sort((a, b) => {
     const ia = ORDER.indexOf(a);
     const ib = ORDER.indexOf(b);
@@ -320,7 +331,8 @@ export function pilotOptimisationScenario(req: ScenarioRequest): unknown {
     keyOfType.set(type, key);
     keyOfAnchor.set(anchor.code, key);
     // Les trois optimisations de la collecte gardent leur titre ; les autres portent leur macroprocessus.
-    const chained = type === 'paper_or_email_transfer' || type === 'waiting_time' || type === 'repetitive_task';
+    const chained =
+      type === 'paper_or_email_transfer' || type === 'waiting_time' || type === 'repetitive_task';
     out.push({
       key,
       label: chained ? base.label : `${base.label} (${data.macro.code})`,

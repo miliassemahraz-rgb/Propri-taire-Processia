@@ -88,7 +88,10 @@ export function checkGainParameters(
   for (const [name, p, max] of entries) {
     if (p === undefined) continue;
     if (p.high < p.low) {
-      issues.push({ path: `${name}`, message: `La borne haute de « ${name} » est inférieure à la basse.` });
+      issues.push({
+        path: `${name}`,
+        message: `La borne haute de « ${name} » est inférieure à la basse.`,
+      });
     }
     if (max !== null && p.high > max) {
       issues.push({ path: `${name}`, message: `« ${name} » ne peut pas dépasser ${max}.` });

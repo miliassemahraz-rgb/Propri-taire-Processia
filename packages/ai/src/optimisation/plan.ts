@@ -10,7 +10,12 @@ import {
 } from '@processia/model';
 import { buildEditChangeSet, EditPlanError } from '../edit/plan.js';
 import { buildDiagnosticInput } from '../diagnostic/plan.js';
-import type { GainInput, GainOutput, GainParameterDraft, GainRatioInput } from '../pipelines/gain.js';
+import type {
+  GainInput,
+  GainOutput,
+  GainParameterDraft,
+  GainRatioInput,
+} from '../pipelines/gain.js';
 import type { ChangeAction } from '../pipelines/model-edit.js';
 import type { OptimisationInput, OptimisationOutput } from '../pipelines/optimisation.js';
 
