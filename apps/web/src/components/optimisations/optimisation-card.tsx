@@ -113,6 +113,13 @@ export function OptimisationCard({
       <h3 id={headingId} tabIndex={-1} className="h4">
         {o.label}
       </h3>
+      {o.alternativeOf === undefined ? null : (
+        <p className="small strong" data-testid="optimisation-alternative-of">
+          {t('optimisations.card.alternativeOf', {
+            code: model.elements[o.alternativeOf]?.code ?? '',
+          })}
+        </p>
+      )}
       {o.description === undefined ? null : <p className="small">{o.description}</p>}
 
       <dl className="opt-dl">

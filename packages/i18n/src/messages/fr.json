@@ -1162,8 +1162,7 @@
     },
     "panel": {
       "soon": "La validation de ce livrable arrivera avec les étapes suivantes du produit.",
-      "asIs": "La validation de l’AS-IS (processus tels qu’ils existent) s’ouvre après la cartographie.",
-      "toBe": "La validation du TO-BE, optimisation par optimisation, s’ouvre après le diagnostic."
+      "asIs": "La validation de l’AS-IS (processus tels qu’ils existent) s’ouvre après la cartographie."
     },
     "elements": {
       "intro": "Éléments de la version figée. Vous pouvez commenter chacun d’eux.",
@@ -1367,7 +1366,8 @@
         "accepted": "Acceptée",
         "reserved": "Acceptée sous réserve de {dependencies}",
         "rejected": "Refusée",
-        "cascade": "Refusée en cascade (dépend de {code})"
+        "cascade": "Refusée en cascade (dépend de {code})",
+        "reservedShort": "Acceptée sous réserve"
       },
       "decision": {
         "accept": "Accepter",
@@ -1926,7 +1926,8 @@
       "hideBeforeAfter": "Masquer l’avant / après",
       "confirmed": "{code} confirmée.",
       "rejected": "{code} rejetée.",
-      "rationale": "Pourquoi"
+      "rationale": "Pourquoi",
+      "alternativeOf": "Alternative à {code}, refusée par le validateur"
     },
     "origin": {
       "standard_ratio": "ratio standard",

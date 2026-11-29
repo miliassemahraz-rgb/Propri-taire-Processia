@@ -1178,3 +1178,44 @@ p {
     grid-template-columns: 1fr;
   }
 }
+
+/* Validation du TO-BE (WP-23) : une carte par optimisation, l'état se lit aussi dans le texte. */
+.tobe-list {
+  margin: 0;
+  padding: 0;
+}
+.tobe-status {
+  gap: 16px;
+  align-items: center;
+}
+.tobe-status > button {
+  margin-left: auto;
+}
+.tobe-card {
+  border-left: 4px solid var(--pr-border);
+}
+.tobe-card--success {
+  border-left-color: var(--pr-success);
+}
+.tobe-card--warning {
+  border-left-color: var(--pr-warning);
+}
+.tobe-card--danger {
+  border-left-color: var(--pr-danger);
+}
+.tobe-note {
+  color: #5c3300;
+}
+.tobe-state--success {
+  color: var(--pr-success);
+}
+.tobe-state--warning {
+  color: var(--pr-warning);
+}
+.tobe-state--danger {
+  color: var(--pr-danger);
+}
+.tobe-card .pr-button[aria-pressed='true'] {
+  outline: 2px solid var(--pr-text);
+  outline-offset: 1px;
+}

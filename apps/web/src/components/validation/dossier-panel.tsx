@@ -195,6 +195,49 @@ function ElementsTab({
   );
 }
 
+function DocumentTab({
+  missionId,
+  submission,
+  comments,
+  canComment,
+  onChanged,
+}: Pick<PanelProps, 'missionId' | 'submission' | 'comments' | 'canComment' | 'onChanged'>) {
+  const document = useFrozen<DeliverablesPreviewDto>(
+    submission.id,
+    () => endpoints.submissionDocument(missionId, submission.id),
+    [missionId],
+  );
+  return (
+    <Loading state={document}>
+      {(preview: DeliverablesPreviewDto) => (
+        <DocumentView
+          document={preview.document}
+          sectionExtra={(section) => (
+            <details className="comment-details">
+              <summary>
+                {t('validation.comments.toggleLabel', {
+                  name: section.title,
+                  count: commentCount(comments, submission.id, DELIVERABLE, section.id),
+                })}
+              </summary>
+              <CommentThread
+                missionId={missionId}
+                submission={submission}
+                targetKind={DELIVERABLE}
+                targetId={section.id}
+                title={t('validation.comments.forDeliverable', { title: section.title })}
+                comments={comments}
+                canComment={canComment}
+                onChanged={onChanged}
+              />
+            </details>
+          )}
+        />
+      )}
+    </Loading>
+  );
+}
+
 function ExportsTab({
   missionId,
   submission,
@@ -348,7 +391,8 @@ function TeamActions({
   missionId,
   submission,
   onChanged,
-}: Pick<PanelProps, 'missionId' | 'submission' | 'onChanged'>) {
+  perElementDecision,
+}: Pick<PanelProps, 'missionId' | 'submission' | 'onChanged'> & { perElementDecision: boolean }) {
   const [busy, setBusy] = useState(false);
   async function withdraw(): Promise<void> {
     setBusy(true);
@@ -370,8 +414,11 @@ function TeamActions({
             {t('validation.team.withdraw')}
           </Button>
         ) : null}
-        <Link href={`/missions/${missionId}/analyse`} className="pr-button pr-button--secondary">
-          {t('validation.team.goAnalysis')}
+        <Link
+          href={`/missions/${missionId}/${perElementDecision ? 'to-be' : 'analyse'}`}
+          className="pr-button pr-button--secondary"
+        >
+          {perElementDecision ? t('validation.toBe.team.goToBe') : t('validation.team.goAnalysis')}
         </Link>
       </div>
       {submission.status === 'submitted' ? (
@@ -386,9 +433,19 @@ function TeamActions({
  * fichiers joints, discussion, et la décision du validateur. Le panneau de l'AS-IS (WP-21) la reprend
  * avec un onglet « Cartographie » en tête ; celui du TO-BE (WP-23) se branche de la même façon.
  */
-export function DossierPanel(props: PanelProps & { leadingTabs?: TabItem[] }) {
+export function DossierPanel(
+  props: PanelProps & {
+    leadingTabs?: TabItem[];
+    /** TO-BE (WP-23) : pas de validation en bloc ; la décision se prend optimisation par optimisation. */
+    perElementDecision?: boolean;
+    /** Onglets du dossier à ne pas montrer (le TO-BE n'en a pas l'usage). */
+    hiddenTabs?: ('document' | 'elements')[];
+  },
+) {
   const {
     leadingTabs = [],
+    perElementDecision = false,
+    hiddenTabs = [],
     missionId,
     submission,
     comments,
@@ -398,12 +455,6 @@ export function DossierPanel(props: PanelProps & { leadingTabs?: TabItem[] }) {
     latestId,
     onSelect,
   } = props;
-  const document = useFrozen<DeliverablesPreviewDto>(
-    submission.id,
-    () => endpoints.submissionDocument(missionId, submission.id),
-    [missionId],
-  );
-
   return (
     <div className="stack-lg" data-testid="dossier-panel" data-status={submission.status}>
       <section className="stack-sm" aria-labelledby="submission-title">
@@ -417,7 +468,9 @@ export function DossierPanel(props: PanelProps & { leadingTabs?: TabItem[] }) {
             name: submission.submittedBy.name,
           })}
         </p>
-        {submission.comment !== null && submission.status !== 'validated' ? (
+        {submission.comment !== null &&
+        submission.status !== 'validated' &&
+        submission.status !== 'closed' ? (
           <p className="small">{t('validation.submissions.note', { note: submission.comment })}</p>
         ) : null}
         <div data-testid="frozen-notice">
@@ -450,7 +503,7 @@ export function DossierPanel(props: PanelProps & { leadingTabs?: TabItem[] }) {
             </Notice>
           </div>
         ) : null}
-        {isValidator && submission.status === 'submitted' ? (
+        {isValidator && submission.status === 'submitted' && !perElementDecision ? (
           <div className="stack-sm">
             <div className="row">
               <ValidateAction missionId={missionId} submission={submission} onChanged={onChanged} />
@@ -459,7 +512,12 @@ export function DossierPanel(props: PanelProps & { leadingTabs?: TabItem[] }) {
           </div>
         ) : null}
         {!isValidator ? (
-          <TeamActions missionId={missionId} submission={submission} onChanged={onChanged} />
+          <TeamActions
+            missionId={missionId}
+            submission={submission}
+            onChanged={onChanged}
+            perElementDecision={perElementDecision}
+          />
         ) : null}
       </section>
 
@@ -489,52 +547,40 @@ export function DossierPanel(props: PanelProps & { leadingTabs?: TabItem[] }) {
         label={t('validation.tabs.label')}
         items={[
           ...leadingTabs,
-          {
-            id: TAB.document,
-            label: t('validation.tabs.document'),
-            content: (
-              <Loading state={document}>
-                {(preview: DeliverablesPreviewDto) => (
-                  <DocumentView
-                    document={preview.document}
-                    sectionExtra={(section) => (
-                      <details className="comment-details">
-                        <summary>
-                          {t('validation.comments.toggleLabel', {
-                            name: section.title,
-                            count: commentCount(comments, submission.id, DELIVERABLE, section.id),
-                          })}
-                        </summary>
-                        <CommentThread
-                          missionId={missionId}
-                          submission={submission}
-                          targetKind={DELIVERABLE}
-                          targetId={section.id}
-                          title={t('validation.comments.forDeliverable', { title: section.title })}
-                          comments={comments}
-                          canComment={canComment}
-                          onChanged={onChanged}
-                        />
-                      </details>
-                    )}
-                  />
-                )}
-              </Loading>
-            ),
-          },
-          {
-            id: TAB.elements,
-            label: t('validation.tabs.elements'),
-            content: (
-              <ElementsTab
-                missionId={missionId}
-                submission={submission}
-                comments={comments}
-                canComment={canComment}
-                onChanged={onChanged}
-              />
-            ),
-          },
+          ...(hiddenTabs.includes('document')
+            ? []
+            : [
+                {
+                  id: TAB.document,
+                  label: t('validation.tabs.document'),
+                  content: (
+                    <DocumentTab
+                      missionId={missionId}
+                      submission={submission}
+                      comments={comments}
+                      canComment={canComment}
+                      onChanged={onChanged}
+                    />
+                  ),
+                },
+              ]),
+          ...(hiddenTabs.includes('elements')
+            ? []
+            : [
+                {
+                  id: TAB.elements,
+                  label: t('validation.tabs.elements'),
+                  content: (
+                    <ElementsTab
+                      missionId={missionId}
+                      submission={submission}
+                      comments={comments}
+                      canComment={canComment}
+                      onChanged={onChanged}
+                    />
+                  ),
+                },
+              ]),
           {
             id: TAB.exports,
             label: t('validation.tabs.exports'),

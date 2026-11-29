@@ -31,6 +31,21 @@ export const ERROR_MESSAGE_KEYS: Record<ClientErrorCode, MessageKey> = {
   UNKNOWN: 'errors.UNKNOWN',
 };
 
+/** Raisons de conflit de la validation du TO-BE (WP-23) : un message précis pour chacune. */
+const TOBE_REASON_KEYS = {
+  CASCADE_CHANGED: 'errors.CASCADE_CHANGED',
+  DEPENDENCY_REJECTED: 'errors.DEPENDENCY_REJECTED',
+  ALTERNATIVE_EXCLUSIVE: 'errors.ALTERNATIVE_EXCLUSIVE',
+  CLOSURE_BLOCKED: 'errors.CLOSURE_BLOCKED',
+  TOBE_CLOSED: 'errors.TOBE_CLOSED',
+  NOT_REJECTED_DIRECTLY: 'errors.NOT_REJECTED_DIRECTLY',
+  ALTERNATIVE_EXISTS: 'errors.ALTERNATIVE_EXISTS',
+  COMPOSITION_FAILED: 'errors.COMPOSITION_FAILED',
+  ALTERNATIVE_IN_PROGRESS: 'errors.ALTERNATIVE_IN_PROGRESS',
+  NOT_SUBMITTED: 'errors.NOT_SUBMITTED',
+  SUBMISSION_CLOSED: 'errors.SUBMISSION_CLOSED',
+} as const satisfies Record<string, MessageKey>;
+
 /** Message affichable pour une erreur quelconque (jamais le texte brut du serveur). */
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiRequestError) {
@@ -71,6 +86,9 @@ export function errorMessage(error: unknown): string {
     }
     if (error.code === 'CONFLICT' && reason === 'NOTHING_TO_DECIDE') {
       return t('errors.NOTHING_TO_DECIDE');
+    }
+    if (error.code === 'CONFLICT' && typeof reason === 'string' && reason in TOBE_REASON_KEYS) {
+      return t(TOBE_REASON_KEYS[reason as keyof typeof TOBE_REASON_KEYS]);
     }
     return t(ERROR_MESSAGE_KEYS[error.code]);
   }

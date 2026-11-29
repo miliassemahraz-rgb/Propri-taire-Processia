@@ -10,6 +10,7 @@ import { errorMessage } from '../lib/errors';
 import { defaultSubmission, latestOf, validationSteps } from '../lib/validation';
 import { useMission } from './mission-frame';
 import { AsIsPanel } from './validation/as-is-panel';
+import { ToBePanel } from './validation/to-be-panel';
 import { DossierPanel, type PanelProps } from './validation/dossier-panel';
 import { NoticesPanel } from './validation/notices-panel';
 import { ValidationStepper } from './validation/stepper';
@@ -17,18 +18,14 @@ import { ValidationStepper } from './validation/stepper';
 const POLL_MS = 5000;
 
 /**
- * Panneau par type de soumission. Le dossier d'analyse et l'AS-IS (WP-21, avec la cartographie de
- * la version figée) sont complets ; le TO-BE (WP-23, décision optimisation par optimisation)
- * branchera ici son propre panneau, avec le même contrat `PanelProps`, sans toucher au portail.
+ * Panneau par type de soumission, avec le même contrat `PanelProps` : le dossier d'analyse, l'AS-IS
+ * (WP-21, avec la cartographie de la version figée) et le TO-BE (WP-23, décision optimisation par
+ * optimisation, cascade, clôture).
  */
-function PendingPanel() {
-  return <Notice tone="info">{t('validation.panel.toBe')}</Notice>;
-}
-
 export const PANELS: Record<SubmissionKind, ComponentType<PanelProps>> = {
   analysis_dossier: DossierPanel,
   as_is: AsIsPanel,
-  to_be: PendingPanel,
+  to_be: ToBePanel,
 };
 
 type Loaded =
@@ -98,7 +95,13 @@ export function ValidationPage() {
     );
   }, [submissions, selectedId]);
 
-  const heading = isValidator ? t('validation.validatorHeading') : t('validation.heading');
+  const toBe = selected?.kind === 'to_be';
+  const heading = isValidator
+    ? t(toBe ? 'validation.validatorHeadingToBe' : 'validation.validatorHeading')
+    : t('validation.heading');
+  const intro = isValidator
+    ? t(toBe ? 'validation.introValidatorToBe' : 'validation.introValidator')
+    : t(toBe ? 'validation.introTeamToBe' : 'validation.introTeam');
   const visible = (submissions ?? []).filter((s) => s.status !== 'withdrawn');
   const Panel = selected === null ? null : PANELS[selected.kind];
   const latestId =
@@ -109,9 +112,7 @@ export function ValidationPage() {
       <div className="stack-sm">
         {isValidator ? <p className="portal-kicker">{t('validation.portalBrand')}</p> : null}
         <h1>{heading}</h1>
-        <p className="muted">
-          {isValidator ? t('validation.introValidator') : t('validation.introTeam')}
-        </p>
+        <p className="muted">{intro}</p>
       </div>
 
       <ValidationStepper steps={steps} />
