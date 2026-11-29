@@ -89,7 +89,7 @@ export class ToBeService {
   async review(ctx: MissionContext, viewer: Viewer, submissionId: string): Promise<ToBeReviewDto> {
     return ctx.run(async (tx) => {
       const row = await this.toBeSubmission(tx, viewer, submissionId);
-      return this.buildReview(tx, ctx.missionId, row);
+      return this.buildReview(tx, ctx.missionId, row, viewer);
     });
   }
 
@@ -261,7 +261,7 @@ export class ToBeService {
       await this.broadcast(tx, ctx.missionId, row.id, 'submitted');
       return {
         cascaded: applied.cascaded.map((id) => ref(frozen.elements[id] as Optimisation)),
-        review: await this.buildReview(tx, ctx.missionId, row),
+        review: await this.buildReview(tx, ctx.missionId, row, viewer),
       };
     });
   }
@@ -439,8 +439,18 @@ export class ToBeService {
     tx: MissionTx,
     missionId: string,
     row: SubmissionRow,
+    viewer: Viewer,
   ): Promise<ToBeReviewDto> {
     const frozen = await this.models.loadModel(tx, missionId, row.modelVersion);
+    // Alternatives déjà proposées dans le travail en cours : l'équipe seulement, jamais le validateur.
+    const proposed = new Set<string>();
+    if (!viewer.isValidator) {
+      const head = await this.models.getModel(tx, missionId);
+      for (const e of Object.values(head.model.elements)) {
+        if (e.kind === 'optimisation' && e.alternativeOf !== undefined)
+          proposed.add(e.alternativeOf);
+      }
+    }
     const decisions = await loadDecisions(tx);
     const graph = decisionGraph(frozen);
     const inScope = new Set(graph.map((n) => n.id));
@@ -528,6 +538,7 @@ export class ToBeService {
         addedCount: o.changeSet.ops.filter((op) => op.op === 'add').length,
         alternativeOf: o.alternativeOf === undefined ? null : refOf(o.alternativeOf),
         alternatives: alternativesOf.get(o.id) ?? [],
+        alternativeProposed: proposed.has(o.id),
         state: states[o.id] as ToBeState,
         decision,
       };

@@ -32,6 +32,7 @@ function item(
     addedCount: 0,
     alternativeOf: null,
     alternatives: [],
+    alternativeProposed: false,
     state,
     decision: null,
     ...extra,
@@ -135,6 +136,14 @@ describe('needsAlternative', () => {
   it('propose une alternative aux seuls refus directs sans alternative', () => {
     const r = review([refused, cascaded, replaced, item('OPT-05', 'accepted')]);
     expect(needsAlternative(r).map((o) => o.code)).toEqual(['OPT-01']);
+  });
+
+  it('pas de seconde alternative tant que la première attend sa soumission', () => {
+    const waiting = item('OPT-01', 'rejected', {
+      decision: decision('direct'),
+      alternativeProposed: true,
+    });
+    expect(needsAlternative(review([waiting]))).toEqual([]);
   });
 
   it('plus rien à proposer une fois la validation close', () => {

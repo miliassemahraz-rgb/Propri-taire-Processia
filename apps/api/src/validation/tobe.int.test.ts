@@ -438,6 +438,13 @@ describe('WP-23 : validation du TO-BE élément par élément', () => {
       optimisationsOf(model).find((o) => o.id === chain.a.id),
     );
 
+    // L'équipe sait qu'une alternative attend ; le validateur ne lit que la version figée.
+    expect(entry(await review(consultantA, round1), chain.a).alternativeProposed).toBe(true);
+    expect(entry(await review(validator, round1), chain.a)).toMatchObject({
+      alternativeProposed: false,
+      alternatives: [],
+    });
+
     const again = await consultantA.call(
       'POST',
       `${base}/optimisations/${chain.a.id}/alternative`,

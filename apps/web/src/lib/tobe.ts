@@ -105,7 +105,8 @@ export function needsAlternative(
       o.state === 'rejected' &&
       o.decision?.cause === 'direct' &&
       !o.decision.locked &&
-      o.alternatives.length === 0,
+      o.alternatives.length === 0 &&
+      !o.alternativeProposed,
   );
 }
 

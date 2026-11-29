@@ -88,8 +88,13 @@ export interface ToBeOptimisationDto {
   addedCount: number;
   /** Optimisation remplacée par celle-ci (alternative), ou `null`. */
   alternativeOf: ToBeRefDto | null;
-  /** Alternatives proposées pour celle-ci après un refus. */
+  /** Alternatives de la version figée (celles que le validateur voit). */
   alternatives: ToBeRefDto[];
+  /**
+   * Une alternative existe dans le travail en cours des consultants (pas encore soumise) : pour ne
+   * pas en proposer une seconde. Toujours `false` pour le validateur, qui ne lit que la version figée.
+   */
+  alternativeProposed: boolean;
   state: ToBeState;
   decision: ToBeDecisionDto | null;
 }
