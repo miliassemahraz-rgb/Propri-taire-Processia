@@ -85,10 +85,15 @@ export interface ToBeIssues {
  * optimisation confirmée, graphe de dépendances acyclique, aucun conflit non déclaré (mêmes
  * éléments touchés sans dépendance), et chaque dépendance d'une optimisation confirmée est
  * elle-même confirmée (sinon le validateur ne la verrait pas). Pur : le serveur et la page
- * appliquent la même règle.
+ * appliquent la même règle. `ignoreIds` écarte les optimisations déjà refusées par le validateur
+ * (nouvelle manche : elles ne seront pas recomposées, leurs conflits n'ont plus d'objet).
  */
-export function toBeIssues(model: BusinessModel): ToBeIssues {
-  const all = liveOptimisations(model);
+export function toBeIssues(
+  model: BusinessModel,
+  options: { ignoreIds?: ReadonlySet<string> } = {},
+): ToBeIssues {
+  const ignored = options.ignoreIds;
+  const all = liveOptimisations(model).filter((o) => ignored?.has(o.id) !== true);
   const confirmed = all.filter((o) => o.status.value === 'confirmed');
   const confirmedIds = new Set(confirmed.map((o) => o.id));
   const cycle = findDependencyCycle(

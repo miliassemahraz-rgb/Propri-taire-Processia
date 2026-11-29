@@ -15,3 +15,4 @@ export * from './reject.js';
 export * from './outline.js';
 export * from './removal.js';
 export * from './optimisations.js';
+export * from './tobe.js';
