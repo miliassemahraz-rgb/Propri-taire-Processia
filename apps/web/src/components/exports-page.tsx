@@ -166,9 +166,11 @@ export function ExportsPage() {
       ) : null}
 
       {block !== null ? (
-        <Notice tone="info" role="status" data-testid="exports-blocked">
-          {t(BLOCK_KEYS[block])}
-        </Notice>
+        <div data-testid="exports-blocked">
+          <Notice tone="info" role="status">
+            {t(BLOCK_KEYS[block])}
+          </Notice>
+        </div>
       ) : null}
 
       {overview !== null && block === null ? (

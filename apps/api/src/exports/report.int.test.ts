@@ -147,7 +147,9 @@ async function reportAs(
   expect(done, JSON.stringify(done)).toMatchObject({ kind: 'export', status: 'succeeded' });
   const reports = (await consultantA.call('GET', `${base}/exports/report`))
     .body as ExportArtifactDto[];
-  const artifact = reports.find((a) => a.format === format && a.modelVersion === start.modelVersion);
+  const artifact = reports.find(
+    (a) => a.format === format && a.modelVersion === start.modelVersion,
+  );
   if (artifact === undefined) throw new Error('Rapport absent de la liste.');
   const url = (await consultantA.call('GET', `${base}/exports/${artifact.id}/download-url`))
     .body as PresignedUrlDto;
@@ -222,9 +224,9 @@ describe('WP-24 : rapport de mission et export BPMN', () => {
     const early = await consultantA.download(`${base}/exports/bpmn.zip?scope=as_is`);
     expect(early.status).toBe(409);
     expect(early.body.details).toMatchObject({ reason: 'AS_IS_NOT_VALIDATED' });
-    expect((await consultantA.call('POST', `${base}/exports/report`, { format: 'xlsx' })).status).toBe(
-      409,
-    );
+    expect(
+      (await consultantA.call('POST', `${base}/exports/report`, { format: 'xlsx' })).status,
+    ).toBe(409);
 
     const flows = await consultantA.call('POST', `${base}/mapping/flows`, {});
     expect((await waitRun(flows.body.runId)).status).toBe('succeeded');
@@ -377,7 +379,10 @@ describe('WP-24 : rapport de mission et export BPMN', () => {
     for (const title of PART_TITLES) expect(level1).toContain(title);
     const figures = headings.filter((h) => h.level === 3 && /^Niveau [012] :/.test(h.text));
     for (const level of ['0', '1', '2']) {
-      expect(figures.some((f) => f.text.startsWith(`Niveau ${level} :`)), level).toBe(true);
+      expect(
+        figures.some((f) => f.text.startsWith(`Niveau ${level} :`)),
+        level,
+      ).toBe(true);
     }
     const zip = await JSZip.loadAsync(bytes);
     const document = (await zip.file('word/document.xml')?.async('string')) ?? '';
@@ -386,7 +391,11 @@ describe('WP-24 : rapport de mission et export BPMN', () => {
     expect(media.length).toBeGreaterThanOrEqual(3);
     for (const name of media.slice(0, 3)) {
       const png = await zip.file(name)?.async('uint8array');
-      expect(Buffer.from(png ?? []).subarray(1, 4).toString('latin1')).toBe('PNG');
+      expect(
+        Buffer.from(png ?? [])
+          .subarray(1, 4)
+          .toString('latin1'),
+      ).toBe('PNG');
     }
     // Les décisions du validateur et la cascade figurent dans le rapport.
     const text = (await mammoth.extractRawText({ buffer: bytes })).value;
@@ -485,7 +494,12 @@ async function checkBpmnZip(bytes: Buffer, label: string): Promise<void> {
     const svgs = await renderSvgs(items, { executablePath });
     expect(svgs.size).toBe(items.length);
     const combined = await renderSvgs(
-      [{ id: 'combined', xml: (await zip.file('cartographie-complete.bpmn')?.async('string')) ?? '' }],
+      [
+        {
+          id: 'combined',
+          xml: (await zip.file('cartographie-complete.bpmn')?.async('string')) ?? '',
+        },
+      ],
       { executablePath },
     );
     expect(combined.size).toBe(1);
