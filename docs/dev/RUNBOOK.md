@@ -127,6 +127,13 @@ La double authentification est obligatoire et n'est pas pré-enrôlée : à la p
 - Pour tester à la main : suivre la section WP-21 jusqu'au diagnostic, confirmer des constats, puis lancer la proposition. Consignes du fournisseur factice : « l'effort de OPT-02 est de 3 parce que… », « le volume annuel de OPT-02 est de 600 », « OPT-03 dépend de OPT-01 », « OPT-03 ne dépend plus de OPT-01 ».
 - Tests : `packages/diagnostic/src/gains.test.ts` et `optimisations.test.ts`, `packages/model/src/ops/optimisations.test.ts`, `apps/api/src/optimisations/pilot-optimisations.test.ts` (sans base), `apps/api/src/optimisations/optimisations.int.test.ts` (PostgreSQL, MinIO, Mailpit, Chromium), `apps/web/src/lib/optimisations.test.ts`, `e2e/tests/z-optimisations.spec.ts` (`E2E_SCREENSHOT=1` régénère `docs/wp/WP-22-optimisations.png`).
 
+## Validation du TO-BE (WP-23)
+
+- Le validateur ouvre `/missions/<id>/validation` : la soumission `to_be` affiche une carte par optimisation (dépendances, optimisations refusées en cascade, gain, effort), « Accepter » / « Refuser » avec commentaire facultatif, une boîte annonçant la cascade avant tout refus qui en entraîne d'autres, « Acceptée sous réserve de … », puis « Clore la validation du TO-BE ». Le consultant lit la même vue et, après un refus direct, « Proposer une alternative » ; il la confirme sur la page TO-BE (préparation) puis soumet la manche suivante (les décisions déjà prises restent).
+- Routes (sous `/missions/:id`) : `GET submissions/:sid/to-be` (vue et blocages de clôture), `GET submissions/:sid/to-be/optimisations/:oid/cascade`, `POST submissions/:sid/to-be/optimisations/:oid/decision` (`{ value, comment?, cascadeIds? }`), `POST submissions/:sid/to-be/close` (validateur, `submission.decide`) ; consultant : `POST optimisations/:oid/alternative` (`@RequiresPhase('transformation')`). Raisons de 409 : `CASCADE_CHANGED`, `DEPENDENCY_REJECTED`, `ALTERNATIVE_EXCLUSIVE`, `CLOSURE_BLOCKED`, `TOBE_CLOSED`, `NOT_REJECTED_DIRECTLY`, `ALTERNATIVE_EXISTS`, `COMPOSITION_FAILED`.
+- Après la clôture, la tête est le TO-BE (version de cause `to_be_composition`) ; ses diagrammes se lisent par `GET bpmn/L0?version=<v>`.
+- Tests : `packages/model/src/ops/tobe.test.ts`, `apps/api/src/optimisations/pilot-tobe.test.ts` (sans base, XSD par `xmllint`), `apps/api/src/validation/tobe.int.test.ts` (PostgreSQL, MinIO, Mailpit, Chromium), `apps/web/src/lib/tobe.test.ts`, `e2e/tests/z-validation-tobe.spec.ts` (`E2E_SCREENSHOT=1` régénère `docs/wp/WP-23-validation-tobe.png`).
+
 ## Réinitialiser
 
 ```bash
