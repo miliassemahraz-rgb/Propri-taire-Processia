@@ -26,7 +26,7 @@ export {
   toBeDiagramModel,
 } from './report/build.js';
 export type { ReportDecision, ReportFigure, ReportInput, ReportResult } from './report/build.js';
-export { renderFigureImages, renderSvgs, svgToPng } from './report/images.js';
+export { renderFigureImages, renderSvgs, svgToPng, unquoteUrls } from './report/images.js';
 export type { DiagramImage, ImageOptions } from './report/images.js';
 
 /** Type MIME et extension de chaque format d'export. */

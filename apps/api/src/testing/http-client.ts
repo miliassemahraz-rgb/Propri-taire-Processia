@@ -34,6 +34,18 @@ export class TestClient {
     return { status: res.status, body: parsed };
   }
 
+  /** Téléchargement binaire (ZIP, WP-24) : statut, en-têtes et octets ; un corps JSON d'erreur est lu. */
+  async download(
+    path: string,
+  ): Promise<{ status: number; headers: Headers; bytes: Buffer; body: any }> { // eslint-disable-line @typescript-eslint/no-explicit-any
+    const headers: Record<string, string> = {};
+    if (this.cookie !== undefined) headers['cookie'] = this.cookie;
+    const res = await fetch(`${this.base()}${path}`, { headers });
+    const bytes = Buffer.from(await res.arrayBuffer());
+    const isJson = (res.headers.get('content-type') ?? '').includes('json');
+    return { status: res.status, headers: res.headers, bytes, body: isJson ? JSON.parse(bytes.toString('utf8')) : {} };
+  }
+
   /** Dépôt multipart d'un fichier (champ `file`). */
   async upload(path: string, filename: string, content: Uint8Array): Promise<Reply> {
     const headers: Record<string, string> = {};

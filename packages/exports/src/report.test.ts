@@ -19,6 +19,7 @@ import {
   renderDossierHtml,
   renderXlsx,
   svgToPng,
+  unquoteUrls,
   type DiagramImage,
   type ReportInput,
 } from './index.js';
@@ -210,6 +211,23 @@ function fakeImage(): DiagramImage {
     '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="120"><rect width="300" height="120" fill="#d0e0ff" stroke="#003"/><text x="10" y="60" font-size="20">Test</text></svg>',
   );
 }
+
+describe('images des diagrammes', () => {
+  it('les pointes de flèche de bpmn-js sont lisibles par resvg (guillemets retirés)', () => {
+    const svg = `<path style="stroke: #000; marker-end: url('#m1');" d="M0,0L9,9"/>`;
+    expect(unquoteUrls(svg)).toBe(
+      `<path style="stroke: #000; marker-end: url(#m1);" d="M0,0L9,9"/>`,
+    );
+  });
+
+  it('une flèche change l’image : le marqueur est dessiné', () => {
+    const body = (marker: string): string =>
+      `<svg xmlns="http://www.w3.org/2000/svg" width="60" height="40"><defs><marker id="m" viewBox="0 0 20 20" refX="11" refY="10" markerWidth="10" markerHeight="10" orient="auto"><path d="M 1 5 L 11 10 L 1 15 Z" fill="#000"/></marker></defs><path d="M5,20L50,20" stroke="#000" stroke-width="2" ${marker}/></svg>`;
+    const withArrow = svgToPng(body(`style="marker-end: url('#m');"`));
+    const without = svgToPng(body(''));
+    expect(Buffer.from(withArrow.png).equals(Buffer.from(without.png))).toBe(false);
+  });
+});
 
 describe('rapport de mission : restitution', () => {
   const report = buildReport(input);

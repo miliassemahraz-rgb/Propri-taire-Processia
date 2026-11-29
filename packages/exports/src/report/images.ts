@@ -87,8 +87,15 @@ export async function renderSvgs(
   }
 }
 
+/**
+ * `bpmn-js` écrit ses pointes de flèche en `marker-end: url('#id')` : `resvg` ne les reconnaît que
+ * sans guillemets. Sans ce nettoyage, les flux s'afficheraient sans flèche.
+ */
+export const unquoteUrls = (svg: string): string => svg.replace(/url\('(#[^']+)'\)/g, 'url($1)');
+
 /** PNG d'un SVG (`@resvg/resvg-js`), fond blanc, largeur bornée. Pur : même SVG, mêmes octets. */
-export function svgToPng(svg: string, options: ImageOptions = {}): DiagramImage {
+export function svgToPng(source: string, options: ImageOptions = {}): DiagramImage {
+  const svg = unquoteUrls(source);
   const maxWidth = options.maxWidth ?? DEFAULT_MAX_WIDTH;
   const natural = new Resvg(svg, { font: { loadSystemFonts: true } });
   const fitTo =
