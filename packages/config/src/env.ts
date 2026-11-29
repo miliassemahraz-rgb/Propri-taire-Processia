@@ -25,6 +25,11 @@ export const envSchema = z.object({
   S3_REGION: z.string().min(1).default('us-east-1'),
   S3_ACCESS_KEY: z.string().min(1),
   S3_SECRET_KEY: z.string().min(1),
+  /**
+   * Point d'accès S3 vu du navigateur, pour les URL présignées de téléchargement (WP-25). Absent :
+   * `S3_ENDPOINT`. À renseigner quand l'API joint S3 par un nom interne (réseau docker).
+   */
+  S3_PUBLIC_ENDPOINT: z.string().url().optional(),
   S3_FORCE_PATH_STYLE: envBoolean.default(true),
   S3_BUCKET_SOURCES: z.string().min(1).default('processia-sources'),
   S3_BUCKET_ARTIFACTS: z.string().min(1).default('processia-artifacts'),
@@ -66,6 +71,12 @@ export const envSchema = z.object({
   /** Table de prix JSON (euros par million de jetons) pour l'estimation du coût. */
   AI_PRICE_TABLE: z.string().min(2).optional(),
 
+  /**
+   * Autorise les secrets de démonstration en production (`docker-compose.prod.yml`, WP-25). Sans
+   * lui, un secret qui contient « dev-only » ou « demo-only » arrête le démarrage en production.
+   */
+  ALLOW_DEMO_SECRETS: envBoolean.default(false),
+
   // Journalisation pino (WP-25) : niveau minimal des messages écrits sur la sortie standard.
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 
@@ -74,6 +85,15 @@ export const envSchema = z.object({
 });
 
 export type Env = z.infer<typeof envSchema>;
+
+/** Variables qui portent un secret : jamais de valeur de démonstration en production. */
+const SECRET_VARIABLES = [
+  'SESSION_SECRET',
+  'COLLAB_JWT_SECRET',
+  'MASTER_KEY',
+  'S3_SECRET_KEY',
+] as const;
+const DEMO_MARKER = /dev-only|demo-only|change-me|processia-dev-secret/i;
 
 /**
  * Valide et retourne l'environnement. Lève une erreur lisible (variables en cause)
@@ -87,5 +107,15 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
       .join('\n');
     throw new Error(`Variables d'environnement invalides :\n${details}`);
   }
-  return result.data;
+  const env = result.data;
+  if (env.NODE_ENV === 'production' && !env.ALLOW_DEMO_SECRETS) {
+    const weak = SECRET_VARIABLES.filter((name) => DEMO_MARKER.test(env[name]));
+    if (weak.length > 0) {
+      throw new Error(
+        `Secrets de démonstration refusés en production : ${weak.join(', ')}. ` +
+          'Définir des valeurs aléatoires (voir docs/dev/RUNBOOK.md, « Images de production »).',
+      );
+    }
+  }
+  return env;
 }

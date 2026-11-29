@@ -16,7 +16,7 @@ import type { ModelDiff, StatusActor } from '@processia/model';
 import { z } from 'zod';
 import { CurrentAuth, ZodPipe } from '../auth/http.js';
 import type { AuthContext } from '../auth/sessions.service.js';
-import { Can, CurrentMission } from '../policy/decorators.js';
+import { Can, CurrentMission, RequiresPhase } from '../policy/decorators.js';
 import { MissionContext } from '../policy/mission-context.js';
 import { ModelService, type CommitAuthor } from './model.service.js';
 import { ProposalsService } from './proposals.service.js';
@@ -116,7 +116,9 @@ export class ModelController {
     return ctx.run((tx) => this.proposals.preview(tx, ctx.missionId, proposalId));
   }
 
+  // Les propositions naissent du dialogue de cartographie : mêmes verrous de phase que lui (WP-25).
   @Can('model.edit')
+  @RequiresPhase('mapping')
   @Post('proposals/:proposalId/apply')
   async apply(
     @CurrentMission() ctx: MissionContext,
@@ -132,6 +134,7 @@ export class ModelController {
   }
 
   @Can('model.edit')
+  @RequiresPhase('mapping')
   @Post('proposals/:proposalId/discard')
   discard(
     @CurrentMission() ctx: MissionContext,

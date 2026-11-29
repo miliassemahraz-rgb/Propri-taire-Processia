@@ -1,0 +1,213 @@
+# Démonstration de Processia avec les images de production (WP-25, ADR 0034).
+#
+#   docker compose -f docker-compose.prod.yml up --build --wait
+#   -> http://localhost:3000   (comptes de démonstration : docs/dev/RUNBOOK.md)
+#
+# DÉMONSTRATION UNIQUEMENT. Les secrets ci-dessous sont des valeurs de démonstration publiques
+# (`ALLOW_DEMO_SECRETS=1` les autorise en production) et les comptes du seed partagent un mot de
+# passe public. Pour autre chose qu'une démonstration locale : définir SESSION_SECRET,
+# COLLAB_JWT_SECRET, MASTER_KEY, S3_SECRET_KEY et les mots de passe des rôles PostgreSQL
+# (valeurs aléatoires d'au moins 32 caractères), retirer ALLOW_DEMO_SECRETS et DEMO_SEED, placer un
+# proxy TLS devant le web et le serveur de coédition. Le fournisseur IA est le factice (aucune clé).
+#
+# Projet distinct de docker-compose.yml (volumes propres) : `docker compose -f docker-compose.prod.yml
+# down -v` ne touche pas aux services de développement. Ports : PROCESSIA_WEB_PORT (3000),
+# PROCESSIA_COLLAB_PORT (3002), PROCESSIA_S3_PORT (9000), PROCESSIA_MAIL_PORT (8025).
+name: processia-prod
+
+x-app-env: &app-env
+  NODE_ENV: production
+  ALLOW_DEMO_SECRETS: '1'
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  DATABASE_URL: postgres://processia:${POSTGRES_PASSWORD:-demo-only-postgres}@postgres:5432/processia
+  DATABASE_OWNER_URL: postgres://processia_owner:${DB_OWNER_PASSWORD:-demo-only-owner}@postgres:5432/processia
+  DATABASE_APP_URL: postgres://processia_app:${DB_APP_PASSWORD:-demo-only-app}@postgres:5432/processia
+  S3_ENDPOINT: http://minio:9000
+  S3_PUBLIC_ENDPOINT: http://localhost:${PROCESSIA_S3_PORT:-9000}
+  S3_ACCESS_KEY: ${S3_ACCESS_KEY:-processia}
+  S3_SECRET_KEY: ${S3_SECRET_KEY:-demo-only-minio-secret}
+  S3_BUCKET_SOURCES: processia-sources
+  S3_BUCKET_ARTIFACTS: processia-artifacts
+  SMTP_HOST: mailpit
+  SMTP_PORT: '1025'
+  WEB_ORIGIN: http://localhost:${PROCESSIA_WEB_PORT:-3000}
+  COLLAB_PUBLIC_URL: ws://localhost:${PROCESSIA_COLLAB_PORT:-3002}
+  SESSION_SECRET: ${SESSION_SECRET:-demo-only-session-secret-0123456789abcdef}
+  COLLAB_JWT_SECRET: ${COLLAB_JWT_SECRET:-demo-only-collab-secret-0123456789abcdef}
+  MASTER_KEY: ${MASTER_KEY:-demo-only-master-key-0123456789abcdef}
+  # Fournisseur IA factice : aucun appel réel, aucune clé.
+  AI_PROVIDER: fake
+  AI_PROVIDER_OVERRIDE: fake
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: processia
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-demo-only-postgres}
+      POSTGRES_DB: processia
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U processia -d processia']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  minio:
+    image: ${MINIO_IMAGE:-pgsty/minio:RELEASE.2026-08-04T00-00-00Z}
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-processia}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-demo-only-minio-secret}
+    ports:
+      - '${PROCESSIA_S3_PORT:-9000}:9000'
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ['CMD', 'mc', 'ready', 'local']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Buckets privés ; reste en vie pour être déclaré « sain » (`up --wait`).
+  minio-init:
+    image: ${MINIO_IMAGE:-pgsty/minio:RELEASE.2026-08-04T00-00-00Z}
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-processia}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-demo-only-minio-secret}
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - |
+        set -e
+        mc alias set local http://minio:9000 "$$S3_ACCESS_KEY" "$$S3_SECRET_KEY"
+        for bucket in processia-sources processia-artifacts; do
+          mc mb --ignore-existing "local/$$bucket"
+          mc anonymous set none "local/$$bucket"
+        done
+        touch /tmp/buckets-ready
+        exec sleep infinity
+    healthcheck:
+      test: ['CMD', 'test', '-f', '/tmp/buckets-ready']
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  # Boîte de courrier de démonstration : les invitations et notifications y arrivent.
+  mailpit:
+    image: axllent/mailpit:v1.34.0
+    ports:
+      - '${PROCESSIA_MAIL_PORT:-8025}:8025'
+    healthcheck:
+      test: ['CMD', '/mailpit', 'readyz']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Tâche unique : rôles PostgreSQL, migrations (RLS comprise) et, en démonstration, les comptes.
+  migrate:
+    image: processia-api:prod
+    build:
+      context: .
+      target: api
+    environment: *app-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        node node_modules/@processia/db/scripts/migrate.mjs
+        if [ "$${DEMO_SEED:-1}" = "1" ]; then
+          NODE_ENV=development node node_modules/@processia/db/scripts/seed.mjs
+        fi
+
+  api:
+    image: processia-api:prod
+    environment: *app-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      minio-init:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:3001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  worker:
+    image: processia-worker:prod
+    build:
+      context: .
+      target: worker
+    environment: *app-env
+    # Chromium (rendu PDF, images des diagrammes) a besoin de mémoire partagée.
+    shm_size: 512mb
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      minio-init:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+
+  collab:
+    image: processia-collab:prod
+    build:
+      context: .
+      target: collab
+    environment: *app-env
+    ports:
+      - '${PROCESSIA_COLLAB_PORT:-3002}:3002'
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:3002/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  web:
+    image: processia-web:prod
+    build:
+      context: .
+      target: web
+      args:
+        API_URL: http://api:3001
+    environment:
+      NODE_ENV: production
+      COLLAB_PUBLIC_URL: ws://localhost:${PROCESSIA_COLLAB_PORT:-3002}
+    ports:
+      - '${PROCESSIA_WEB_PORT:-3000}:3000'
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:3000/connexion').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  postgres-data:
+  minio-data:

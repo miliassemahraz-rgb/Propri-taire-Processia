@@ -4,11 +4,15 @@ import { fileURLToPath } from 'node:url';
 /** Variables d'environnement : `.env` à la racine du dépôt, sinon `.env.example`, puis `process.env`. */
 export function loadRootEnv() {
   const root = fileURLToPath(new URL('../../../', import.meta.url));
-  let text;
-  try {
-    text = readFileSync(`${root}.env`, 'utf8');
-  } catch {
-    text = readFileSync(`${root}.env.example`, 'utf8');
+  let text = '';
+  // Dans une image de production (WP-25), aucun fichier : tout vient de l'environnement du processus.
+  for (const name of ['.env', '.env.example']) {
+    try {
+      text = readFileSync(`${root}${name}`, 'utf8');
+      break;
+    } catch {
+      // fichier absent : on essaie le suivant
+    }
   }
   const env = {};
   for (const line of text.split('\n')) {

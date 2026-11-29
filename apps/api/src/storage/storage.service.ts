@@ -40,16 +40,22 @@ export function artifactKey(missionId: string, artifactId: string, filename: str
 @Injectable()
 export class StorageService implements OnModuleDestroy {
   private readonly client: S3Client;
+  /** Client dont le point d'accès est celui du navigateur : signe les URL de téléchargement. */
+  private readonly signingClient: S3Client;
   private readonly sourcesBucket: string;
   private readonly artifactsBucket: string;
 
   constructor(@Inject(ENV) env: Env) {
-    this.client = new S3Client({
-      endpoint: env.S3_ENDPOINT,
+    const config = {
       region: env.S3_REGION,
       forcePathStyle: env.S3_FORCE_PATH_STYLE,
       credentials: { accessKeyId: env.S3_ACCESS_KEY, secretAccessKey: env.S3_SECRET_KEY },
-    });
+    };
+    this.client = new S3Client({ ...config, endpoint: env.S3_ENDPOINT });
+    this.signingClient =
+      env.S3_PUBLIC_ENDPOINT === undefined
+        ? this.client
+        : new S3Client({ ...config, endpoint: env.S3_PUBLIC_ENDPOINT });
     this.sourcesBucket = env.S3_BUCKET_SOURCES;
     this.artifactsBucket = env.S3_BUCKET_ARTIFACTS;
   }
@@ -84,7 +90,7 @@ export class StorageService implements OnModuleDestroy {
     expiresInSeconds: number = PRESIGNED_URL_TTL_SECONDS,
   ): Promise<string> {
     return getSignedUrl(
-      this.client,
+      this.signingClient,
       new GetObjectCommand({
         Bucket: this.sourcesBucket,
         Key: key,
@@ -122,7 +128,7 @@ export class StorageService implements OnModuleDestroy {
     expiresInSeconds: number = PRESIGNED_URL_TTL_SECONDS,
   ): Promise<string> {
     return getSignedUrl(
-      this.client,
+      this.signingClient,
       new GetObjectCommand({
         Bucket: this.artifactsBucket,
         Key: key,
@@ -190,5 +196,6 @@ export class StorageService implements OnModuleDestroy {
 
   onModuleDestroy(): void {
     this.client.destroy();
+    if (this.signingClient !== this.client) this.signingClient.destroy();
   }
 }

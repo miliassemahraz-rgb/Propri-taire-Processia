@@ -385,6 +385,14 @@ describe('WP-08 : persistance versionnée du modèle', () => {
 describe('WP-08 : propositions de changement', () => {
   const ids: Record<string, string> = {};
 
+  // WP-25 : appliquer ou écarter une proposition exige la phase de cartographie.
+  beforeAll(async () => {
+    await admin.query(`update missions set phase = 'mapping' where id = $1`, [MISSION]);
+  });
+  afterAll(async () => {
+    await admin.query(`update missions set phase = 'analysis' where id = $1`, [MISSION]);
+  });
+
   const create = async (name: string, baseVersion: number, ops: ChangeSet['ops']) => {
     const p = await withMission(db, MISSION, (tx) =>
       proposals.create(tx, MISSION, {

@@ -27,4 +27,18 @@ describe('loadEnv', () => {
     const { DATABASE_URL: _omitted, ...rest } = valid;
     expect(() => loadEnv(rest)).toThrow(/DATABASE_URL/);
   });
+
+  it('refuse les secrets de démonstration en production, sauf autorisation explicite', () => {
+    const production = {
+      ...valid,
+      NODE_ENV: 'production',
+      DATABASE_OWNER_URL: 'postgres://o:o@db:5432/processia',
+      SESSION_SECRET: 'dev-only-session-secret-change-me-0000',
+    };
+    expect(() => loadEnv(production)).toThrow(/SESSION_SECRET/);
+    expect(() => loadEnv({ ...production, ALLOW_DEMO_SECRETS: 'true' })).not.toThrow();
+    // Hors production, les valeurs de développement restent permises.
+    expect(() => loadEnv({ ...production, NODE_ENV: 'development' })).not.toThrow();
+    expect(() => loadEnv({ ...production, SESSION_SECRET: 'z'.repeat(40) })).not.toThrow();
+  });
 });
