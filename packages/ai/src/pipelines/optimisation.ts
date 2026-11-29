@@ -156,3 +156,61 @@ export const optimisationProposePipeline: PipelineDef<OptimisationInput, Optimis
   }),
   semanticCheck: (output, input) => checkOptimisations(output, input),
 };
+
+// ------------------------------------------------------------------ alternative après un refus
+
+/**
+ * Entrée de `optimisation.alternative` (spécification 4.4) : l'optimisation que le validateur a
+ * refusée directement, son commentaire, les constats qu'elle traitait, et le contexte de
+ * `optimisation.propose` ; `existing` ne contient ni l'optimisation refusée ni celles qui en
+ * dépendent (refusées avec elle) : l'alternative ne peut pas en dépendre.
+ */
+export interface OptimisationAlternativeInput extends OptimisationInput {
+  rejected: {
+    code: string;
+    label: string;
+    description?: string;
+    rationale?: string;
+    automationType?: string;
+    effortJustification: string;
+    /** Codes des éléments que l'optimisation refusée modifiait. */
+    touched: string[];
+    /** Commentaire du validateur lors du refus (peut être vide). */
+    validatorComment: string;
+  };
+}
+
+/** Sortie : exactement une optimisation, qui traite les mêmes constats autrement. */
+export const optimisationAlternativeOutputSchema = z.object({
+  optimisations: z.array(optimisationDraftSchema).length(1),
+  rationale: text,
+});
+
+/** `optimisation.alternative` : une autre manière de traiter le constat d'une optimisation refusée. */
+export const optimisationAlternativePipeline: PipelineDef<
+  OptimisationAlternativeInput,
+  OptimisationOutput
+> = {
+  name: 'optimisation.alternative',
+  version: '1',
+  schemaName: 'OptimisationAlternative',
+  outputSchema: optimisationAlternativeOutputSchema,
+  buildRequest: (input) => ({
+    system: loadPrompt('optimisation.alternative'),
+    context: `Macroprocessus ${input.macro.code} « ${input.macro.label} » : alternative à l'optimisation refusée ${input.rejected.code} « ${input.rejected.label} ».`,
+    messages: [{ role: 'user', content: donnees(input) }],
+    maxOutputTokens: 6_000,
+    effort: 'medium',
+  }),
+  semanticCheck: (output, input) => {
+    const issues = checkOptimisations(output, input);
+    const first = output.optimisations[0];
+    if (first !== undefined && first.label.trim() === input.rejected.label.trim()) {
+      issues.push({
+        path: 'optimisations.0.label',
+        message: 'L’alternative doit se distinguer de l’optimisation refusée (titre différent).',
+      });
+    }
+    return issues;
+  },
+};

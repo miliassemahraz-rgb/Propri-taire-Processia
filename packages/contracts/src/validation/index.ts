@@ -189,6 +189,8 @@ export const NOTIFICATION_KINDS = {
   withdrawn: 'submission.withdrawn',
   comment: 'comment.created',
   postValidation: 'post_validation_notice',
+  /** Refus direct d'une optimisation par le validateur (WP-23) : le consultant peut proposer une alternative. */
+  optimisationRefused: 'optimisation.refused',
 } as const;
 
 /** Message sans état : un commentaire a été ajouté ou résolu (consultants connectés). */

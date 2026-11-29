@@ -1,12 +1,15 @@
 import {
+  buildAlternativeInput,
   buildGainInput,
   buildOptimisationInput,
   gainParametersPipeline,
+  optimisationAlternativePipeline,
   optimisationProposePipeline,
   resolveGainOutput,
   resolveOptimisationOutput,
   type GainInput,
   type GainOutput,
+  type OptimisationAlternativeInput,
   type OptimisationInput,
   type OptimisationOutput,
   type SkippedOptimisation,
@@ -19,11 +22,14 @@ import {
   type GainParameters,
   type OptimisationCandidate,
 } from '@processia/diagnostic';
-import type { BusinessModel } from '@processia/model';
+import type { BusinessModel, Optimisation } from '@processia/model';
 
 /** Appel d'un pipeline : l'API passe par `AiService.run` (journal, budget), les tests par `runPipeline`. */
 export interface PipelineCaller {
   propose(input: OptimisationInput): Promise<{ output: OptimisationOutput; callId: string | null }>;
+  alternative?(
+    input: OptimisationAlternativeInput,
+  ): Promise<{ output: OptimisationOutput; callId: string | null }>;
   gain(input: GainInput): Promise<{ output: GainOutput; callId: string | null }>;
 }
 
@@ -48,6 +54,37 @@ export async function proposeForMacro(
   const input = buildOptimisationInput(head, macroId);
   if (input.findings.length === 0) return { candidates: [], proposeCallId: null, skipped: [] };
   const proposed = await caller.propose(input);
+  return chargeCandidates(head, macroId, proposed, caller, at, undefined);
+}
+
+/**
+ * Alternative à une optimisation refusée par le validateur (WP-23) : `optimisation.alternative`
+ * (mêmes constats, sans l'optimisation refusée ni ses dépendantes), puis le même chiffrage que
+ * `proposeForMacro`. Le candidat porte `alternativeOf`. Rien n'est écrit.
+ */
+export async function proposeAlternative(
+  head: BusinessModel,
+  rejected: Optimisation,
+  validatorComment: string | undefined,
+  caller: PipelineCaller,
+  at: string,
+): Promise<MacroProposal> {
+  const built = buildAlternativeInput(head, rejected, validatorComment);
+  if (built === null || caller.alternative === undefined) {
+    return { candidates: [], proposeCallId: null, skipped: [] };
+  }
+  const proposed = await caller.alternative(built.input);
+  return chargeCandidates(head, built.macro.id, proposed, caller, at, rejected.id);
+}
+
+async function chargeCandidates(
+  head: BusinessModel,
+  macroId: string,
+  proposed: { output: OptimisationOutput; callId: string | null },
+  caller: PipelineCaller,
+  at: string,
+  alternativeOf: string | undefined,
+): Promise<MacroProposal> {
   const { resolved, skipped } = resolveOptimisationOutput({
     head,
     output: proposed.output,
@@ -65,6 +102,7 @@ export async function proposeForMacro(
         label: r.label,
         ...(r.description === undefined ? {} : { description: r.description }),
         findingIds: r.findingIds,
+        ...(alternativeOf === undefined ? {} : { alternativeOf }),
         ...(r.automationType === undefined ? {} : { automationType: r.automationType }),
         changeSet: r.changeSet,
         touchedElementIds: r.touchedElementIds,
@@ -85,4 +123,4 @@ export async function proposeForMacro(
   return { candidates, proposeCallId: proposed.callId, skipped };
 }
 
-export { optimisationProposePipeline, gainParametersPipeline };
+export { optimisationProposePipeline, optimisationAlternativePipeline, gainParametersPipeline };
