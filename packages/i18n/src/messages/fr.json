@@ -88,7 +88,18 @@
     "NOTHING_TO_DIAGNOSE": "Il n’y a rien à diagnostiquer : l’AS-IS ne contient encore aucune tâche confirmée.",
     "OPTIMISATIONS_IN_PROGRESS": "La proposition d’optimisations est déjà en cours pour la mission. Patientez jusqu’à sa fin.",
     "NOTHING_TO_OPTIMISE": "Il n’y a rien à optimiser : confirmez d’abord des constats du diagnostic qui n’ont pas encore d’optimisation.",
-    "DEPENDENCY_CYCLE": "Cette optimisation est prise dans un cycle de dépendances : corrigez les dépendances avant de la confirmer."
+    "DEPENDENCY_CYCLE": "Cette optimisation est prise dans un cycle de dépendances : corrigez les dépendances avant de la confirmer.",
+    "CASCADE_CHANGED": "La cascade du refus a changé depuis l’aperçu : relisez la liste des optimisations touchées avant de confirmer.",
+    "DEPENDENCY_REJECTED": "Cette optimisation dépend d’une optimisation refusée : elle ne peut pas être acceptée.",
+    "ALTERNATIVE_EXCLUSIVE": "Une alternative et l’optimisation qu’elle remplace ne peuvent pas être acceptées toutes les deux.",
+    "CLOSURE_BLOCKED": "La clôture est impossible : toutes les optimisations doivent être décidées, et les dépendances d’une optimisation acceptée doivent l’être aussi.",
+    "TOBE_CLOSED": "La validation du TO-BE est close : les décisions ne sont plus modifiables.",
+    "NOT_REJECTED_DIRECTLY": "Une alternative ne se propose qu’après un refus direct du validateur.",
+    "ALTERNATIVE_EXISTS": "Une alternative existe déjà pour cette optimisation.",
+    "COMPOSITION_FAILED": "Le TO-BE n’a pas pu être recomposé : une modification d’optimisation ne s’applique plus au modèle. Prévenez le consultant.",
+    "ALTERNATIVE_IN_PROGRESS": "Une alternative est déjà en cours de production pour cette optimisation.",
+    "NOT_SUBMITTED": "Cette soumission n’est plus en attente de décision : une manche plus récente la remplace.",
+    "SUBMISSION_CLOSED": "Cette soumission n’accepte plus de commentaires."
   },
   "warnings": {
     "CAPABILITY_MISSING": {
@@ -210,7 +221,10 @@
           "done": "Export {format} prêt (version {version}).",
           "failed": "Un export a échoué."
         },
-        "other": "Nouvelle notification."
+        "other": "Nouvelle notification.",
+        "optimisation": {
+          "refused": "{name} a refusé {code} « {label} » ({count} optimisation(s) en cascade). Vous pouvez proposer une alternative."
+        }
       }
     },
     "simulatedAi": {
@@ -1143,12 +1157,12 @@
       "elements": "Éléments",
       "exports": "Fichiers",
       "discussion": "Discussion",
-      "mapping": "Cartographie"
+      "mapping": "Cartographie",
+      "optimisations": "Optimisations"
     },
     "panel": {
       "soon": "La validation de ce livrable arrivera avec les étapes suivantes du produit.",
-      "asIs": "La validation de l’AS-IS (processus tels qu’ils existent) s’ouvre après la cartographie.",
-      "toBe": "La validation du TO-BE, optimisation par optimisation, s’ouvre après le diagnostic."
+      "asIs": "La validation de l’AS-IS (processus tels qu’ils existent) s’ouvre après la cartographie."
     },
     "elements": {
       "intro": "Éléments de la version figée. Vous pouvez commenter chacun d’eux.",
@@ -1298,6 +1312,97 @@
       "empty": "Cette version ne contient aucun macroprocessus.",
       "selectHint": "Choisissez une étape pour la commenter.",
       "commentFor": "Commentaires sur {code}"
+    },
+    "validatorHeadingToBe": "Validez les optimisations proposées",
+    "introValidatorToBe": "Acceptez ou refusez chacune. Refuser une optimisation refuse aussi celles qui en dépendent ; ces dépendances sont indiquées avant votre décision. Le TO-BE final ne contiendra que ce que vous acceptez.",
+    "introTeamToBe": "Le validateur décide chaque optimisation. Suivez ses décisions ; après un refus, proposez une alternative pour le même constat.",
+    "toBe": {
+      "compositionSummary": "Recomposition du TO-BE (manche {round}) : {accepted} optimisation(s) acceptée(s), {rejected} refusée(s)",
+      "loading": "Chargement des optimisations…",
+      "empty": "Aucune optimisation dans cette version.",
+      "caption": "Optimisations soumises",
+      "status": "Avancement des décisions",
+      "counts": {
+        "accepted": "{count} acceptée(s)",
+        "reserved": "{count} acceptée(s) sous réserve",
+        "rejected": "{count} refusée(s)",
+        "undecided": "{count} à décider"
+      },
+      "close": {
+        "button": "Clore la validation du TO-BE",
+        "title": "Clore la validation du TO-BE",
+        "body": "Le TO-BE sera recomposé à partir des seules optimisations acceptées ({accepted}). Les {rejected} optimisation(s) refusée(s) n’y figureront pas. Vous ne pourrez plus modifier vos décisions.",
+        "comment": "Commentaire de clôture (facultatif)",
+        "confirm": "Clore et recomposer le TO-BE",
+        "done": "TO-BE recomposé (version {version}) : {accepted} optimisation(s) acceptée(s), {rejected} refusée(s).",
+        "blockedHint": "Pour clore : décidez toutes les optimisations, et acceptez les dépendances de chaque optimisation acceptée.",
+        "blockersHeading": "Ce qui empêche la clôture",
+        "blockerUndecided": "{code} reste à décider.",
+        "blockerDependency": "{code} est acceptée alors que {dependencies} ne le sont pas encore."
+      },
+      "closedBanner": "Validation du TO-BE close le {date} par {name}. Le TO-BE recomposé est la version {version} : il ne contient que les optimisations acceptées.",
+      "closedBannerNoVersion": "Validation du TO-BE close le {date} par {name}.",
+      "closedComment": "Commentaire de clôture : {comment}",
+      "supersededRound": "Cette manche a été remplacée : les décisions déjà prises restent en vigueur dans la manche la plus récente.",
+      "card": {
+        "finding": "Constat : {label}",
+        "findingNone": "Constat : non communiqué",
+        "gainEffort": "Gain {gain}/5 · effort {effort}/5",
+        "quickWin": "Gain rapide",
+        "dependsOn": "Dépend de {list}",
+        "dependents": "Si vous la refusez, seront aussi refusées : {list}",
+        "alternativeOf": "Alternative à {code}",
+        "alternatives": "Alternative proposée : {list}",
+        "touched": "Modifie : {list}",
+        "added": "{count} élément(s) ajouté(s)",
+        "details": "Gain et effort en détail",
+        "cost": "Gain annuel estimé : de {low} à {high} {unit}",
+        "time": "Temps gagné : de {low} à {high} {unit}",
+        "formula": "Calcul : {formula}",
+        "effortWhy": "Effort : {why}"
+      },
+      "state": {
+        "undecided": "À décider",
+        "accepted": "Acceptée",
+        "reserved": "Acceptée sous réserve de {dependencies}",
+        "rejected": "Refusée",
+        "cascade": "Refusée en cascade (dépend de {code})",
+        "reservedShort": "Acceptée sous réserve"
+      },
+      "decision": {
+        "accept": "Accepter",
+        "acceptLabel": "Accepter {code}",
+        "refuse": "Refuser",
+        "refuseLabel": "Refuser {code}",
+        "comment": "Commentaire (facultatif)",
+        "commentLabel": "Commentaire sur {code} (facultatif)",
+        "by": "Décision de {name} le {date} (manche {round})",
+        "withComment": "Commentaire : {comment}",
+        "accepted": "{code} acceptée.",
+        "refused": "{code} refusée.",
+        "refusedCascade": "{code} refusée, ainsi que {count} optimisation(s) qui en dépendent.",
+        "locked": "Décision définitive : la validation est close."
+      },
+      "cascade": {
+        "title": "Refuser {code} ?",
+        "body": "Refuser {code} refuse aussi les optimisations qui en dépendent, directement ou non :",
+        "item": "{code} {label} (actuellement : {state})",
+        "note": "Si vous acceptez {code} plus tard, ces refus ne seront pas annulés : vous devrez les reprendre un par un.",
+        "confirm": "Refuser {count} optimisation(s)",
+        "loadFailed": "La cascade n’a pas pu être calculée."
+      },
+      "team": {
+        "alternativeHelp": "Le validateur a refusé {code}. Vous pouvez proposer une autre manière de traiter le même constat.",
+        "alternative": "Proposer une alternative",
+        "alternativeLabel": "Proposer une alternative à {code}",
+        "alternativeBusy": "Production de l’alternative…",
+        "alternativeDone": "Alternative {code} proposée. Confirmez-la dans le TO-BE (préparation), puis soumettez une nouvelle manche.",
+        "goToBe": "Ouvrir le TO-BE (préparation)",
+        "nextRound": "Après avoir confirmé les alternatives, soumettez de nouveau le TO-BE depuis la page « TO-BE (préparation) » : les décisions déjà prises sont conservées."
+      },
+      "comments": {
+        "forOptimisation": "Commentaires sur {code}"
+      }
     }
   },
   "cartography": {
@@ -1821,7 +1926,13 @@
       "hideBeforeAfter": "Masquer l’avant / après",
       "confirmed": "{code} confirmée.",
       "rejected": "{code} rejetée.",
-      "rationale": "Pourquoi"
+      "rationale": "Pourquoi",
+      "alternativeOf": "Alternative à {code}, refusée par le validateur",
+      "validator": {
+        "accepted": "Acceptée par le validateur",
+        "rejected": "Refusée par le validateur",
+        "cascade": "Refusée en cascade par le validateur"
+      }
     },
     "origin": {
       "standard_ratio": "ratio standard",

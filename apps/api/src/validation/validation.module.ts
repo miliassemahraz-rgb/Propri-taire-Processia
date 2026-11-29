@@ -7,6 +7,8 @@ import { StorageModule } from '../storage/storage.module.js';
 import { CommentsService } from './comments.service.js';
 import { MappingGateController } from './mapping.controller.js';
 import { SubmissionsService } from './submissions.service.js';
+import { ToBeController } from './tobe.controller.js';
+import { ToBeService } from './tobe.service.js';
 import { CommentsController, ValidationController } from './validation.controller.js';
 
 /**
@@ -15,8 +17,8 @@ import { CommentsController, ValidationController } from './validation.controlle
  */
 @Module({
   imports: [AuthModule, ModelModule, ExportsModule, NotificationsModule, StorageModule],
-  controllers: [ValidationController, CommentsController, MappingGateController],
-  providers: [SubmissionsService, CommentsService],
-  exports: [SubmissionsService, CommentsService],
+  controllers: [ValidationController, ToBeController, CommentsController, MappingGateController],
+  providers: [SubmissionsService, CommentsService, ToBeService],
+  exports: [SubmissionsService, CommentsService, ToBeService],
 })
 export class ValidationModule {}

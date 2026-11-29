@@ -24,6 +24,7 @@ import {
 } from '@processia/db';
 import {
   applyChangeSet,
+  checkCoherence,
   CURRENT_SCHEMA_VERSION,
   diffModels,
   parseModel,
@@ -283,6 +284,47 @@ export class ModelService {
     });
   }
 
+  /**
+   * Version `to_be_composition` (WP-23) : le TO-BE recomposé à la clôture de la validation devient
+   * la version N+1. `build` reçoit la tête, lue sous le verrou, et rend le modèle recomposé en
+   * version N+1 (fonction pure de la tête et des décisions : `composeFinalToBe`). Pas de
+   * signalement après validation : le validateur a accepté ces modifications.
+   */
+  async commitComposition<T extends { model: BusinessModel; summary: string }>(
+    tx: MissionTx,
+    missionId: string,
+    build: (head: BusinessModel) => Promise<T>,
+    author: CommitAuthor,
+  ): Promise<{ commit: CommitResult; built: T }> {
+    const headVersion = await this.lockHead(tx, missionId);
+    const head = await this.loadModel(tx, missionId, headVersion);
+    const built = await build(head);
+    if (built.model.version !== headVersion + 1) {
+      throw new Error(`Version de recomposition inattendue : ${built.model.version}.`);
+    }
+    const diff = diffModels(head, built.model);
+    const changeSet: ChangeSet = {
+      baseVersion: headVersion,
+      ops: [],
+      cause: 'to_be_composition',
+      summary: built.summary,
+    };
+    const commit = await this.persist(tx, {
+      missionId,
+      prev: head,
+      next: built.model,
+      diff,
+      warnings: checkCoherence(built.model),
+      changeSet,
+      cause: 'to_be_composition',
+      summary: built.summary,
+      author,
+      rebasedFrom: null,
+      notices: false,
+    });
+    return { commit, built };
+  }
+
   // ------------------------------------------------------------------ interne
 
   /** Verrouille la ligne de la mission (sérialise les commits) et renvoie la tête. */
@@ -363,6 +405,8 @@ export class ModelService {
       summary: string;
       author: CommitAuthor;
       rebasedFrom: number | null;
+      /** Faux : pas de signalement au validateur (recomposition du TO-BE qu'il a accepté). */
+      notices?: boolean;
     },
   ): Promise<CommitResult> {
     const { missionId, prev, next, diff } = input;
@@ -394,7 +438,8 @@ export class ModelService {
 
     await tx.update(missions).set({ headVersion: version }).where(eq(missions.id, missionId));
 
-    const noticed = await this.createNotices(tx, missionId, prev, next, diff);
+    const noticed =
+      input.notices === false ? [] : await this.createNotices(tx, missionId, prev, next, diff);
 
     // Les consommateurs (serveur de coédition) sont prévenus à la validation de la transaction.
     await tx.execute(

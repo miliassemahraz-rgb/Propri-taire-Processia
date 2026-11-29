@@ -73,6 +73,13 @@ function notificationText(item: NotificationDto): string {
         version: text('version'),
         count: payloadCount(item.payload, 'elementIds'),
       });
+    case 'optimisation.refused':
+      return t('shell.notifications.kinds.optimisation.refused', {
+        name: text('validatorName'),
+        code: text('optimisationCode'),
+        label: text('optimisationLabel'),
+        count: text('cascadeCount'),
+      });
     case 'export.done':
       return t('shell.notifications.kinds.export.done', {
         format: text('format'),

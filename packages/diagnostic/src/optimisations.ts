@@ -20,6 +20,8 @@ export interface OptimisationCandidate {
   /** Constats traités (identifiants d'éléments du modèle) : au moins un. */
   findingIds: string[];
   automationType?: NonNullable<Optimisation['automationType']>;
+  /** Optimisation refusée que celle-ci remplace (alternative, WP-23) : un élément du modèle. */
+  alternativeOf?: string;
   /** Modifications de l'AS-IS : ajouts en identifiants temporaires locaux (`tmp:n`). */
   changeSet: ChangeSet;
   touchedElementIds: string[];
@@ -135,6 +137,9 @@ export function buildOptimisationsChangeSet(input: {
       status: { value: 'hypothesis' },
       meta: { createdInVersion: 0, updatedInVersion: 0 },
       findingIds: c.findingIds,
+      ...(c.alternativeOf === undefined || model.elements[c.alternativeOf]?.kind !== 'optimisation'
+        ? {}
+        : { alternativeOf: c.alternativeOf }),
       ...(c.automationType === undefined ? {} : { automationType: c.automationType }),
       changeSet: c.changeSet,
       touchedElementIds: c.touchedElementIds,

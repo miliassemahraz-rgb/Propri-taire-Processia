@@ -32,7 +32,13 @@ import {
   type MissionTx,
 } from '@processia/db';
 import { t, type MessageKey } from '@processia/i18n';
-import { diffModels, type BusinessModel, type ChangeSet, type Element } from '@processia/model';
+import {
+  diffModels,
+  rejectedOptimisationIds,
+  type BusinessModel,
+  type ChangeSet,
+  type Element,
+} from '@processia/model';
 import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { AuthError } from '../auth/errors.js';
 import { CLOCK, type Clock } from '../auth/services.js';
@@ -43,6 +49,7 @@ import { ModelService } from '../model/model.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import type { MissionContext } from '../policy/mission-context.js';
 import { StorageService } from '../storage/storage.service.js';
+import { loadDecisions } from './decisions.js';
 import {
   deliveredElements,
   deliveredModel,
@@ -116,7 +123,10 @@ export class SubmissionsService {
         .select({ id: validationSubmissions.id })
         .from(validationSubmissions)
         .where(
-          and(eq(validationSubmissions.kind, kind), eq(validationSubmissions.status, 'validated')),
+          and(
+            eq(validationSubmissions.kind, kind),
+            inArray(validationSubmissions.status, ['validated', 'closed']),
+          ),
         )
         .limit(1);
       const [open] = await tx
@@ -126,7 +136,9 @@ export class SubmissionsService {
           and(eq(validationSubmissions.kind, kind), eq(validationSubmissions.status, 'submitted')),
         )
         .limit(1);
-      const scope = submissionScope(kind, model);
+      const scope = submissionScope(kind, model, {
+        rejectedIds: await this.rejectedIds(tx, kind),
+      });
       return {
         kind,
         modelVersion: head,
@@ -270,11 +282,13 @@ export class SubmissionsService {
         .where(
           and(
             eq(validationSubmissions.kind, request.kind),
-            eq(validationSubmissions.status, 'validated'),
+            inArray(validationSubmissions.status, ['validated', 'closed']),
           ),
         )
         .limit(1);
-      const scope = submissionScope(request.kind, model);
+      const scope = submissionScope(request.kind, model, {
+        rejectedIds: await this.rejectedIds(tx, request.kind),
+      });
       const blocker = submissionBlocker({
         kind: request.kind,
         phase: phaseRow?.phase ?? ctx.phase,
@@ -532,6 +546,14 @@ export class SubmissionsService {
 
   // ------------------------------------------------------------------ interne
 
+  /**
+   * Optimisations refusées par le validateur (TO-BE, manche suivante) : elles ne sont plus
+   * recomposées, les contrôles de la soumission (conflits, cycles) les ignorent.
+   */
+  private async rejectedIds(tx: MissionTx, kind: SubmissionKind): Promise<Set<string>> {
+    return kind === 'to_be' ? rejectedOptimisationIds(await loadDecisions(tx)) : new Set();
+  }
+
   private async startExports(
     ctx: MissionContext,
     userId: string,
@@ -594,6 +616,16 @@ export class SubmissionsService {
     await tx.execute(
       sql`select pg_notify(${MISSION_MESSAGES_CHANNEL}, ${JSON.stringify(message)})`,
     );
+  }
+
+  /** DTO d'une soumission, dans la transaction de l'appelant. */
+  async toDto(
+    tx: MissionTx,
+    missionId: string,
+    row: SubmissionRow,
+    viewer: Viewer,
+  ): Promise<SubmissionDto> {
+    return (await this.toDtos(tx, missionId, [row], viewer))[0] as SubmissionDto;
   }
 
   private async toDtos(

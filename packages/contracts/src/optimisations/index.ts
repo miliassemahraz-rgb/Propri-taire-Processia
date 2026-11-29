@@ -20,6 +20,12 @@ export interface OptimisationsOverviewDto {
   /** Macroprocessus qui ont des constats à traiter : le périmètre de la prochaine proposition. */
   macroCount: number;
   optimisationCount: number;
+  /** Décisions en vigueur du validateur (WP-23) : pour afficher les refus et ignorer les conflits des optimisations refusées. */
+  validatorDecisions: {
+    optimisationId: string;
+    value: 'accepted' | 'rejected';
+    cause: 'direct' | 'cascade';
+  }[];
   /** Exécution en cours ou la plus récente. */
   lastRun: {
     runId: string;

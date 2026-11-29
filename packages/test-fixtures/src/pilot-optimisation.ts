@@ -352,6 +352,68 @@ export function pilotOptimisationScenario(req: ScenarioRequest): unknown {
   };
 }
 
+// ------------------------------------------------------------------ optimisation.alternative
+
+interface AlternativeData extends OptimisationData {
+  rejected: {
+    code: string;
+    label: string;
+    touched: string[];
+    validatorComment: string;
+  };
+}
+
+/**
+ * `optimisation.alternative` (WP-23) : une version allégée de l'optimisation refusée, sans
+ * dépendance, qui traite les mêmes constats par une alerte de suivi sur la tâche que l'optimisation
+ * refusée modifiait (sinon la tâche du constat). Le titre reprend celui de l'optimisation refusée
+ * et le commentaire du validateur, pour que la relecture montre ce qui a été pris en compte.
+ */
+export function pilotAlternativeScenario(req: ScenarioRequest): unknown {
+  const data = parse<AlternativeData>(req);
+  if (data === null || data.findings.length === 0) {
+    throw new Error('Entrée de optimisation.alternative illisible.');
+  }
+  const first = data.findings[0] as FindingInput;
+  const touchedTask = data.rejected.touched
+    .map((code) => data.activities.find((a) => a.code === code && a.level === 'task'))
+    .find((a): a is Activity => a !== undefined);
+  const anchor = touchedTask ?? anchorOf(data, first);
+  if (anchor === undefined) throw new Error('Aucune tâche à viser pour l’alternative.');
+  const comment = data.rejected.validatorComment.trim();
+  return {
+    optimisations: [
+      {
+        key: 'ALT',
+        label: `Suivi allégé : ${data.rejected.label}`.slice(0, 160),
+        description:
+          'Une alerte de suivi remplace la solution refusée : aucun nouvel outil pour le client.',
+        findings: data.findings.slice(0, 12).map((f) => f.code),
+        automationType: 'rules_notifications',
+        capabilities: ['deadline_alert'],
+        changes: [
+          exception(
+            anchor,
+            'Alerte de suivi',
+            'alert',
+            'Alerter le responsable quand le dossier reste en attente au-delà du délai prévu.',
+          ),
+        ],
+        dependsOn: [],
+        effort: {
+          drivers: ['engine_configuration'],
+          justification:
+            'Une règle d’alerte à paramétrer dans le moteur, sans développement ni intégration.',
+        },
+        rationale:
+          `Alternative à ${data.rejected.code} : traite le même constat par une alerte, sans changer l’outil du client` +
+          (comment === '' ? '.' : ` (commentaire du client : « ${comment} »).`),
+      },
+    ],
+    rationale: `Alternative plus légère à l’optimisation refusée ${data.rejected.code}.`,
+  };
+}
+
 // ------------------------------------------------------------------ gain.parameters
 
 interface GainData {
@@ -436,5 +498,6 @@ export function pilotGainScenario(req: ScenarioRequest): unknown {
 /** Scénarios du pilote par pipeline (à enregistrer auprès du fournisseur factice). */
 export const PILOT_OPTIMISATION_SCENARIOS: Record<string, (req: ScenarioRequest) => unknown> = {
   'optimisation.propose': pilotOptimisationScenario,
+  'optimisation.alternative': pilotAlternativeScenario,
   'gain.parameters': pilotGainScenario,
 };

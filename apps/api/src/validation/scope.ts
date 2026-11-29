@@ -76,7 +76,11 @@ export interface SubmissionScope {
   toBe: ToBeIssues | null;
 }
 
-export function submissionScope(kind: SubmissionKind, model: BusinessModel): SubmissionScope {
+export function submissionScope(
+  kind: SubmissionKind,
+  model: BusinessModel,
+  options: { rejectedIds?: ReadonlySet<string> } = {},
+): SubmissionScope {
   if (kind !== 'to_be') {
     return {
       includedCount: deliveredElements(model).length,
@@ -84,7 +88,10 @@ export function submissionScope(kind: SubmissionKind, model: BusinessModel): Sub
       toBe: null,
     };
   }
-  const toBe = toBeIssues(model);
+  const toBe = toBeIssues(
+    model,
+    options.rejectedIds === undefined ? {} : { ignoreIds: options.rejectedIds },
+  );
   return {
     includedCount: toBe.confirmedCount,
     excluded: excludedHypotheses(model).filter((element) => element.kind === 'optimisation'),

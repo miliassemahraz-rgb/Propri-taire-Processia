@@ -21,6 +21,7 @@ import { CLOCK, type Clock } from '../auth/services.js';
 import { ModelService } from '../model/model.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import type { MissionContext } from '../policy/mission-context.js';
+import { decisionGraph } from '@processia/model';
 import { deliveredElements } from './scope.js';
 import type { Viewer } from './submissions.service.js';
 
@@ -215,9 +216,16 @@ export class CommentsService {
       case 'deliverable':
         if (!/^[a-z_]{1,60}$/.test(request.targetId)) throw invalid('Livrable inconnu.');
         return;
-      case 'optimisation':
-        // Les optimisations sont commentées avec leur décision (WP-23).
+      case 'optimisation': {
+        // Une optimisation de la soumission `to_be`, confirmée dans la version figée (WP-23).
+        if (submission.kind !== 'to_be')
+          throw invalid('Cette soumission ne contient pas d’optimisation.');
+        const model = await this.models.loadModel(tx, missionId, submission.modelVersion);
+        if (!decisionGraph(model).some((n) => n.id === request.targetId)) {
+          throw invalid('Optimisation absente de la version soumise.');
+        }
         return;
+      }
     }
   }
 

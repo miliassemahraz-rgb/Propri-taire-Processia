@@ -4,6 +4,7 @@ import {
   type ConfirmOptimisationResult,
   type DialogueDto,
   type OptimisationsOverviewDto,
+  type ProposeAlternativeResult,
   type RegenerateProposalResult,
   type SendDialogueMessageRequest,
   type SendDialogueResult,
@@ -65,6 +66,18 @@ export class OptimisationsController {
     @Param('optimisationId', idParam) optimisationId: string,
   ): Promise<ConfirmOptimisationResult> {
     return this.optimisations.confirm(ctx, auth.user.id, optimisationId);
+  }
+
+  /** Alternative à une optimisation refusée par le validateur (WP-23) : pipeline `optimisation.alternative`. */
+  @Can('model.edit')
+  @RequiresPhase('transformation')
+  @Post(':optimisationId/alternative')
+  alternative(
+    @CurrentMission() ctx: MissionContext,
+    @CurrentAuth() auth: AuthContext,
+    @Param('optimisationId', idParam) optimisationId: string,
+  ): Promise<ProposeAlternativeResult> {
+    return this.optimisations.proposeAlternative(ctx, auth.user.id, optimisationId);
   }
 
   // ------------------------------------------------------------------ dialogue de la phase

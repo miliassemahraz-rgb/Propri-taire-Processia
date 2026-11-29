@@ -33,7 +33,13 @@ import {
   type DecisionRequest,
   type DecisionResult,
   type DeliverablesPreviewDto,
+  type CascadePreviewDto,
+  type CloseToBeResult,
   type ConfirmOptimisationResult,
+  type DecideOptimisationRequest,
+  type DecideOptimisationResult,
+  type ProposeAlternativeResult,
+  type ToBeReviewDto,
   type DiagnosticOverviewDto,
   type OptimisationsOverviewDto,
   type StartDiagnosticResult,
@@ -350,6 +356,40 @@ export const endpoints = {
       method: 'POST',
       body: {},
       schema: typed<ConfirmOptimisationResult>(),
+    }),
+
+  proposeAlternative: (id: string, optimisationId: string) =>
+    apiRequest(`/missions/${id}/optimisations/${optimisationId}/alternative`, {
+      method: 'POST',
+      body: {},
+      schema: typed<ProposeAlternativeResult>(),
+    }),
+
+  // Validation du TO-BE élément par élément (WP-23)
+  toBeReview: (id: string, submissionId: string) =>
+    apiRequest(`/missions/${id}/submissions/${submissionId}/to-be`, {
+      schema: typed<ToBeReviewDto>(),
+    }),
+  toBeCascade: (id: string, submissionId: string, optimisationId: string) =>
+    apiRequest(
+      `/missions/${id}/submissions/${submissionId}/to-be/optimisations/${optimisationId}/cascade`,
+      { schema: typed<CascadePreviewDto>() },
+    ),
+  decideOptimisation: (
+    id: string,
+    submissionId: string,
+    optimisationId: string,
+    body: DecideOptimisationRequest,
+  ) =>
+    apiRequest(
+      `/missions/${id}/submissions/${submissionId}/to-be/optimisations/${optimisationId}/decision`,
+      { method: 'POST', body, schema: typed<DecideOptimisationResult>() },
+    ),
+  closeToBe: (id: string, submissionId: string, comment?: string) =>
+    apiRequest(`/missions/${id}/submissions/${submissionId}/to-be/close`, {
+      method: 'POST',
+      body: comment === undefined || comment === '' ? {} : { comment },
+      schema: typed<CloseToBeResult>(),
     }),
 
   // Livrables de l'étape 1 et exports du dossier d'analyse (WP-15)

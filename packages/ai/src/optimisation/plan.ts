@@ -1,5 +1,6 @@
 import {
   deliverableView,
+  dependentsOf,
   ENGINE_CAPABILITIES,
   type Activity,
   type BusinessModel,
@@ -17,7 +18,11 @@ import type {
   GainRatioInput,
 } from '../pipelines/gain.js';
 import type { ChangeAction } from '../pipelines/model-edit.js';
-import type { OptimisationInput, OptimisationOutput } from '../pipelines/optimisation.js';
+import type {
+  OptimisationAlternativeInput,
+  OptimisationInput,
+  OptimisationOutput,
+} from '../pipelines/optimisation.js';
 
 const MAX_FINDINGS = 40;
 
@@ -95,11 +100,15 @@ export function listOptimisationMacros(head: BusinessModel): OptimisationMacro[]
  * R-2), constats confirmés encore sans optimisation, catalogue des capacités, optimisations déjà
  * proposées (pour déclarer une dépendance).
  */
-export function buildOptimisationInput(head: BusinessModel, macroId: string): OptimisationInput {
+export function buildOptimisationInput(
+  head: BusinessModel,
+  macroId: string,
+  options: { findingIds?: readonly string[]; excludeOptimisationIds?: ReadonlySet<string> } = {},
+): OptimisationInput {
   const base = deliverableView(head);
   const { known: _known, ...scope } = buildDiagnosticInput(base, macroId, []);
   const macro = listOptimisationMacros(head).find((m) => m.id === macroId);
-  const findings = (macro?.findingIds ?? [])
+  const findings = (options.findingIds ?? macro?.findingIds ?? [])
     .map((id) => head.elements[id])
     .filter((e): e is Finding => e?.kind === 'finding')
     .slice(0, MAX_FINDINGS)
@@ -125,7 +134,10 @@ export function buildOptimisationInput(head: BusinessModel, macroId: string): Op
       .map((a) => ({ label: a.label, category: a.category })),
     capabilities: ENGINE_CAPABILITIES.map((c) => ({ ...c })),
     existing: Object.values(head.elements)
-      .filter((e): e is Optimisation => e.kind === 'optimisation')
+      .filter(
+        (e): e is Optimisation =>
+          e.kind === 'optimisation' && options.excludeOptimisationIds?.has(e.id) !== true,
+      )
       .sort(byCode)
       .map((o) => ({
         code: o.code,
@@ -135,6 +147,66 @@ export function buildOptimisationInput(head: BusinessModel, macroId: string): Op
           return code === undefined ? [] : [code];
         }),
       })),
+  };
+}
+
+/** Macroprocessus qui porte un constat (premier emplacement rattaché à un macroprocessus). */
+export function macroOfFinding(head: BusinessModel, finding: Finding): Activity | undefined {
+  const base = deliverableView(head);
+  for (const id of finding.location) {
+    const macro = macroOfElement(base, id);
+    if (macro !== undefined) return macro;
+  }
+  return undefined;
+}
+
+/**
+ * Entrée de `optimisation.alternative` pour une optimisation refusée : mêmes constats, même
+ * macroprocessus, contexte de `optimisation.propose`, mais sans l'optimisation refusée ni celles qui
+ * en dépendent. `null` si aucun constat de l'optimisation ne se rattache à un macroprocessus.
+ */
+export function buildAlternativeInput(
+  head: BusinessModel,
+  rejected: Optimisation,
+  validatorComment: string | undefined,
+): { macro: Activity; input: OptimisationAlternativeInput } | null {
+  const findings = rejected.findingIds
+    .map((id) => head.elements[id])
+    .filter((e): e is Finding => e?.kind === 'finding');
+  const macro = findings
+    .map((f) => macroOfFinding(head, f))
+    .find((m): m is Activity => m !== undefined);
+  if (macro === undefined) return null;
+  const nodes = Object.values(head.elements)
+    .filter((e): e is Optimisation => e.kind === 'optimisation')
+    .map((o) => ({ id: o.id, dependsOn: o.dependsOn }));
+  const excluded = new Set([rejected.id, ...dependentsOf(nodes, rejected.id)]);
+  const input = buildOptimisationInput(head, macro.id, {
+    findingIds: findings.map((f) => f.id),
+    excludeOptimisationIds: excluded,
+  });
+  return {
+    macro,
+    input: {
+      ...input,
+      rejected: {
+        code: rejected.code,
+        label: rejected.label,
+        ...(rejected.description === undefined ? {} : { description: rejected.description }),
+        ...(rejected.provenance.rationale === undefined
+          ? {}
+          : { rationale: rejected.provenance.rationale }),
+        ...(rejected.automationType === undefined
+          ? {}
+          : { automationType: rejected.automationType }),
+        effortJustification: rejected.effort.justification,
+        touched: rejected.touchedElementIds.flatMap((id) => {
+          const code = head.elements[id]?.code;
+          return code === undefined ? [] : [code];
+        }),
+        validatorComment: validatorComment ?? '',
+      },
+    },
   };
 }
 
