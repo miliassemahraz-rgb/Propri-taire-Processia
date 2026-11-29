@@ -31,7 +31,10 @@ export function PresenceBar() {
 
   return (
     <div className="presence">
-      <StatusBadge tone={STATUS_TONE[status]}>{t(`collab.status.${status}`)}</StatusBadge>
+      {/* Région `status` : les changements de connexion de la coédition sont annoncés (WP-25). */}
+      <span role="status">
+        <StatusBadge tone={STATUS_TONE[status]}>{t(`collab.status.${status}`)}</StatusBadge>
+      </span>
       {status === 'connected' || users.length > 0 ? (
         <ul className="plain presence-list" aria-label={t('collab.presence.label')}>
           {users.map((user) => (

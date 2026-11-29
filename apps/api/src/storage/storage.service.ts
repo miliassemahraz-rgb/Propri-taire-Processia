@@ -1,6 +1,8 @@
 import {
   DeleteObjectCommand,
+  DeleteObjectsCommand,
   GetObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -129,6 +131,61 @@ export class StorageService implements OnModuleDestroy {
       }),
       { expiresIn: expiresInSeconds },
     );
+  }
+
+  /** Préfixe de tous les objets d'une mission, dans les deux buckets (clés `missions/<id>/...`). */
+  static missionPrefix(missionId: string): string {
+    return `missions/${missionId}/`;
+  }
+
+  /** Clés des objets d'une mission dans un bucket (liste paginée). */
+  private async listKeys(bucket: string, prefix: string): Promise<string[]> {
+    const keys: string[] = [];
+    let token: string | undefined;
+    do {
+      const page = await this.client.send(
+        new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: token }),
+      );
+      for (const object of page.Contents ?? []) if (object.Key !== undefined) keys.push(object.Key);
+      token = page.IsTruncated === true ? page.NextContinuationToken : undefined;
+    } while (token !== undefined);
+    return keys;
+  }
+
+  /** Nombre d'objets d'une mission (sources et exports) : sert à vérifier une purge. */
+  async countMissionObjects(missionId: string): Promise<number> {
+    const prefix = StorageService.missionPrefix(missionId);
+    const [sources, artifacts] = await Promise.all([
+      this.listKeys(this.sourcesBucket, prefix),
+      this.listKeys(this.artifactsBucket, prefix),
+    ]);
+    return sources.length + artifacts.length;
+  }
+
+  /**
+   * Supprime tous les objets d'une mission dans les deux buckets, y compris ceux qu'aucune ligne
+   * ne référence plus (WP-25, purge). Idempotent. Retourne le nombre d'objets supprimés.
+   */
+  async deleteMissionObjects(missionId: string): Promise<number> {
+    const prefix = StorageService.missionPrefix(missionId);
+    let deleted = 0;
+    for (const bucket of [this.sourcesBucket, this.artifactsBucket]) {
+      const keys = await this.listKeys(bucket, prefix);
+      for (let i = 0; i < keys.length; i += 1000) {
+        const batch = keys.slice(i, i + 1000);
+        const result = await this.client.send(
+          new DeleteObjectsCommand({
+            Bucket: bucket,
+            Delete: { Objects: batch.map((Key) => ({ Key })), Quiet: true },
+          }),
+        );
+        if ((result.Errors ?? []).length > 0) {
+          throw new Error(`Suppression S3 incomplète dans ${bucket}.`);
+        }
+        deleted += batch.length;
+      }
+    }
+    return deleted;
   }
 
   onModuleDestroy(): void {

@@ -24,6 +24,7 @@ const ADMIN_LINKS: NavItem[] = [
   { href: '/administration/utilisateurs', label: 'shell.nav.adminUsers' },
   { href: '/administration/clients', label: 'shell.nav.adminClients' },
   { href: '/administration/ia', label: 'shell.nav.adminAi' },
+  { href: '/administration/conservation', label: 'shell.nav.adminRetention' },
 ];
 
 const MODE_OPTIONS: { id: DisplayMode; label: MessageKey }[] = [

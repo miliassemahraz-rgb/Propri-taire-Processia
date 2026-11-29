@@ -776,6 +776,7 @@ Choix **[HORS-CDC]** :
 | `export.create` | ✔ | ✔ | ✔ | ✔ (exports de ses soumissions) |
 | `history.rollback` | ✘ | ✔ | ✔ | ✘ |
 | `model.publish_template` | ✔ (incrément 4) | ✘ | ✘ | ✘ |
+| `mission.purge` (échéances de conservation, purge d'une mission, WP-25) | ✔ | ✘ | ✘ | ✘ |
 
 Un responsable de mission voit toutes les missions [PO-22] et a sur chacune, membre ou non, les droits de la colonne « Responsable » [PO-30, droits complets] : `personaFor` lui applique la colonne `manager` partout (il n'y a plus de colonne `observer`). L'administrateur reste en lecture et commentaire seulement (jamais `model.edit`). Le nom, la description et la phase d'une mission sont modifiables par l'administrateur et les responsables de mission (`mission.assign`) ; un retour à une phase déjà validée par le client est refusé en `409 PHASE_REGRESSION` : une soumission `validated` de type `analysis_dossier` interdit `analysis`, `as_is` interdit `mapping` et `analysis`, `to_be` interdit `transformation` et en deçà [PO-31]. Les cellules « (sur ses soumissions) » et « (les siennes) » du validateur exigent `resource.own === true` ; `MissionGuard` le fournit pour un validateur membre de la mission.
 

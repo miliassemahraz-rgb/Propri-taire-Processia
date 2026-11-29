@@ -265,7 +265,7 @@ export function AnalysisPage() {
         <div className="stack-sm">
           <h1>{t('analysis.heading')}</h1>
           <p className="muted">{t('analysis.intro')}</p>
-          <p className="muted small" data-testid="model-version">
+          <p className="muted small" data-testid="model-version" role="status">
             {model === null
               ? t('collab.model.none')
               : t('collab.model.version', { version: model.version })}
@@ -307,6 +307,7 @@ export function AnalysisPage() {
             {active && run !== null ? (
               <div className="stack-sm" data-testid="analysis-progress">
                 <ProgressMeter
+                  announce
                   value={run.progress / 100}
                   label={t('analysis.analyze.progressLabel')}
                   valueText={t('analysis.analyze.progressText', { percent: run.progress })}
