@@ -1,0 +1,118 @@
+{
+  "version": 1,
+  "note": "Ordres de grandeur à valider par le PO (PO-8). Chaque ratio porte sa source ; « estimation Processia » signifie qu'aucune source externe n'a été fournie.",
+  "ratios": [
+    {
+      "id": "hourly_cost_eur",
+      "label": "Coût horaire chargé",
+      "unit": "€/h",
+      "low": 45,
+      "high": 45,
+      "source": "Valeur par défaut du produit (spécification, PO-8) ; à remplacer par le coût réel de la mission"
+    },
+    {
+      "id": "default_volume_per_year",
+      "label": "Volume annuel sans indicateur",
+      "unit": "occurrences/an",
+      "low": 240,
+      "high": 480,
+      "source": "Estimation Processia : une à deux occurrences par jour ouvré"
+    },
+    {
+      "id": "manual_minutes_data_entry",
+      "label": "Durée de saisie ou de ressaisie manuelle",
+      "unit": "min",
+      "low": 4,
+      "high": 10,
+      "source": "Estimation Processia (durées types de saisie)"
+    },
+    {
+      "id": "manual_minutes_reminder",
+      "label": "Durée d'une relance manuelle",
+      "unit": "min",
+      "low": 8,
+      "high": 15,
+      "source": "Estimation Processia (durées types de relance)"
+    },
+    {
+      "id": "manual_minutes_control",
+      "label": "Durée d'un contrôle manuel",
+      "unit": "min",
+      "low": 5,
+      "high": 12,
+      "source": "Estimation Processia (durées types de contrôle)"
+    },
+    {
+      "id": "manual_minutes_transfer",
+      "label": "Durée d'une transmission par courriel ou papier",
+      "unit": "min",
+      "low": 6,
+      "high": 12,
+      "source": "Estimation Processia"
+    },
+    {
+      "id": "manual_minutes_default",
+      "label": "Durée manuelle d'une tâche sans autre indication",
+      "unit": "min",
+      "low": 10,
+      "high": 20,
+      "source": "Estimation Processia"
+    },
+    {
+      "id": "avoided_share_rules_notifications",
+      "label": "Part du temps évitée par des règles et notifications",
+      "unit": "part",
+      "low": 0.5,
+      "high": 0.8,
+      "source": "Estimation Processia"
+    },
+    {
+      "id": "avoided_share_documents",
+      "label": "Part du temps évitée par la génération ou la lecture de documents",
+      "unit": "part",
+      "low": 0.4,
+      "high": 0.7,
+      "source": "Estimation Processia"
+    },
+    {
+      "id": "avoided_share_integration",
+      "label": "Part du temps évitée par une intégration",
+      "unit": "part",
+      "low": 0.6,
+      "high": 0.9,
+      "source": "Estimation Processia"
+    },
+    {
+      "id": "avoided_share_ai_agent",
+      "label": "Part du temps évitée par un agent IA",
+      "unit": "part",
+      "low": 0.3,
+      "high": 0.6,
+      "source": "Estimation Processia"
+    },
+    {
+      "id": "avoided_share_organisational",
+      "label": "Part du temps évitée par un changement d'organisation",
+      "unit": "part",
+      "low": 0.15,
+      "high": 0.35,
+      "source": "Estimation Processia"
+    },
+    {
+      "id": "rekey_error_rate",
+      "label": "Taux d'erreur d'une ressaisie manuelle",
+      "unit": "part",
+      "low": 0.01,
+      "high": 0.04,
+      "source": "Estimation Processia (taux d'erreur de ressaisie)"
+    },
+    {
+      "id": "manual_error_rate",
+      "label": "Taux d'erreur d'une tâche manuelle répétitive",
+      "unit": "part",
+      "low": 0.005,
+      "high": 0.02,
+      "source": "Estimation Processia"
+    }
+  ]
+}

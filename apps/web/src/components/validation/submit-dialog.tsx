@@ -30,6 +30,7 @@ export function SubmitToValidator({
   kind?: SubmissionKind;
 }) {
   const asIs = kind === 'as_is';
+  const toBe = kind === 'to_be';
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
@@ -71,10 +72,20 @@ export function SubmitToValidator({
   return (
     <>
       <Button onPress={() => void show()} data-testid={`submit-${kind}`}>
-        {asIs ? t('validation.submit.buttonAsIs') : t('validation.submit.button')}
+        {asIs
+          ? t('validation.submit.buttonAsIs')
+          : toBe
+            ? t('validation.submit.buttonToBe')
+            : t('validation.submit.button')}
       </Button>
       <Dialog
-        title={asIs ? t('validation.submit.titleAsIs') : t('validation.submit.title')}
+        title={
+          asIs
+            ? t('validation.submit.titleAsIs')
+            : toBe
+              ? t('validation.submit.titleToBe')
+              : t('validation.submit.title')
+        }
         isOpen={open}
         onOpenChange={setOpen}
       >
@@ -92,16 +103,22 @@ export function SubmitToValidator({
               <p>
                 {asIs
                   ? t('validation.submit.introAsIs', { version: preview.modelVersion })
-                  : t('validation.submit.intro', { version: preview.modelVersion })}
+                  : toBe
+                    ? t('validation.submit.introToBe', { version: preview.modelVersion })
+                    : t('validation.submit.intro', { version: preview.modelVersion })}
               </p>
               <p data-testid="submit-included">
-                {t('validation.submit.included', { count: preview.includedCount })}
+                {toBe
+                  ? t('validation.submit.includedToBe', { count: preview.includedCount })
+                  : t('validation.submit.included', { count: preview.includedCount })}
               </p>
               {preview.blocker !== null ? (
                 <Notice tone="warning" role="alert">
                   {asIs
                     ? t(`validation.submit.blockerAsIs.${preview.blocker}`)
-                    : t(`validation.submit.blocker.${preview.blocker}`)}
+                    : toBe
+                      ? t(`validation.submit.blockerToBe.${preview.blocker}`)
+                      : t(`validation.submit.blocker.${preview.blocker}`)}
                 </Notice>
               ) : null}
               <section className="stack-sm" aria-labelledby="submit-excluded">
@@ -117,7 +134,9 @@ export function SubmitToValidator({
                     <p className="muted small">
                       {asIs
                         ? t('validation.submit.excludedHelpAsIs')
-                        : t('validation.submit.excludedHelp')}
+                        : toBe
+                          ? t('validation.submit.excludedHelpToBe')
+                          : t('validation.submit.excludedHelp')}
                     </p>
                     <ul className="stack-sm" aria-label={t('validation.submit.excludedList')}>
                       {preview.excludedHypotheses.slice(0, EXCLUDED_SHOWN).map((hypothesis) => (

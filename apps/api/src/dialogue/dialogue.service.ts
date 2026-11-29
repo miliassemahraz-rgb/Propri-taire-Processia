@@ -16,6 +16,7 @@ import type {
   SendDialogueResult,
 } from '@processia/contracts';
 import { changeProposals, dialogueMessages, type MissionTx } from '@processia/db';
+import { applyGainPatch } from '@processia/diagnostic';
 import type { BusinessModel } from '@processia/model';
 import { PILOT_EDIT_SCENARIOS } from '@processia/test-fixtures';
 import { and, desc, eq } from 'drizzle-orm';
@@ -27,7 +28,9 @@ import { ModelService } from '../model/model.service.js';
 import { ProposalsService } from '../model/proposals.service.js';
 import type { MissionContext } from '../policy/mission-context.js';
 
-const THREAD = 'mapping';
+/** Fil du dialogue : la cartographie (WP-20) ou les optimisations du TO-BE (WP-22). */
+export type DialogueThread = 'mapping' | 'transformation';
+const DEFAULT_THREAD: DialogueThread = 'mapping';
 /** Messages renvoyés par `GET dialogue` : les plus récents. */
 const LIST_LIMIT = 100;
 /** Échanges transmis à l'IA : seulement ceux qui précisent la consigne en cours. */
@@ -78,13 +81,13 @@ export class DialogueService implements OnModuleInit {
   // ------------------------------------------------------------------ lecture
 
   /** Fil du dialogue (messages les plus récents) et propositions qu'il référence. */
-  async list(ctx: MissionContext): Promise<DialogueDto> {
+  async list(ctx: MissionContext, thread: DialogueThread = DEFAULT_THREAD): Promise<DialogueDto> {
     return ctx.run(async (tx) => {
       const rows = await tx
         .select()
         .from(dialogueMessages)
         .where(
-          and(eq(dialogueMessages.missionId, ctx.missionId), eq(dialogueMessages.thread, THREAD)),
+          and(eq(dialogueMessages.missionId, ctx.missionId), eq(dialogueMessages.thread, thread)),
         )
         .orderBy(desc(dialogueMessages.createdAt), desc(dialogueMessages.id))
         .limit(LIST_LIMIT);
@@ -107,10 +110,11 @@ export class DialogueService implements OnModuleInit {
     ctx: MissionContext,
     userId: string,
     request: SendDialogueMessageRequest,
+    thread: DialogueThread = DEFAULT_THREAD,
   ): Promise<SendDialogueResult> {
     const prepared = await ctx.run(async (tx) => {
-      const history = await this.history(tx, ctx.missionId, userId);
-      const user = await this.insertMessage(tx, ctx.missionId, {
+      const history = await this.history(tx, ctx.missionId, userId, thread);
+      const user = await this.insertMessage(tx, ctx.missionId, thread, {
         role: 'user',
         content: request.text,
         authorId: userId,
@@ -118,7 +122,7 @@ export class DialogueService implements OnModuleInit {
       const { model } = await this.models.getModel(tx, ctx.missionId);
       return { user, model, history };
     });
-    const answer = await this.answer(ctx, userId, request.text, request.focus, prepared);
+    const answer = await this.answer(ctx, userId, request.text, request.focus, prepared, thread);
     return { messages: [prepared.user, answer.message], proposal: answer.proposal };
   }
 
@@ -131,6 +135,7 @@ export class DialogueService implements OnModuleInit {
     userId: string,
     proposalId: string,
     focus: SendDialogueMessageRequest['focus'],
+    thread: DialogueThread = DEFAULT_THREAD,
   ): Promise<SendDialogueResult> {
     const prepared = await ctx.run(async (tx) => {
       const [row] = await tx
@@ -145,7 +150,7 @@ export class DialogueService implements OnModuleInit {
       const { model } = await this.models.getModel(tx, ctx.missionId);
       return { instruction: row.instruction, model, history: [] as Prepared['history'] };
     });
-    const answer = await this.answer(ctx, userId, prepared.instruction, focus, prepared);
+    const answer = await this.answer(ctx, userId, prepared.instruction, focus, prepared, thread);
     return { messages: [answer.message], proposal: answer.proposal };
   }
 
@@ -158,8 +163,10 @@ export class DialogueService implements OnModuleInit {
     instruction: string,
     focus: SendDialogueMessageRequest['focus'],
     prepared: Prepared,
+    thread: DialogueThread,
   ): Promise<{ message: DialogueMessageDto; proposal: ProposalDto | null }> {
     const input = buildEditInput({
+      withOptimisations: thread === 'transformation',
       model: prepared.model,
       instruction,
       history: prepared.history,
@@ -178,6 +185,7 @@ export class DialogueService implements OnModuleInit {
       return this.say(
         ctx,
         userId,
+        thread,
         'system',
         `L’assistant n’a pas pu traiter la consigne (${error.code}). Réessayez dans un instant.`,
       );
@@ -187,6 +195,7 @@ export class DialogueService implements OnModuleInit {
       return this.say(
         ctx,
         userId,
+        thread,
         'assistant',
         plan.clarification ?? 'Je n’ai trouvé aucune modification à proposer pour cette consigne.',
       );
@@ -204,11 +213,12 @@ export class DialogueService implements OnModuleInit {
           userId,
           aiCallId,
           at: this.clock.now().toISOString(),
+          patchGain: applyGainPatch,
         });
       } catch (error) {
         if (!(error instanceof EditPlanError)) throw error;
         const reason = error.issues.map((i) => i.message).join(' ');
-        const message = await this.insertMessage(tx, ctx.missionId, {
+        const message = await this.insertMessage(tx, ctx.missionId, thread, {
           role: 'assistant',
           content: `Je ne peux pas traduire cette consigne en modification : ${reason}`,
           authorId: userId,
@@ -223,7 +233,7 @@ export class DialogueService implements OnModuleInit {
         createdBy: userId,
         aiCallId,
       });
-      const message = await this.insertMessage(tx, ctx.missionId, {
+      const message = await this.insertMessage(tx, ctx.missionId, thread, {
         role: 'assistant',
         content: plan.explanation,
         authorId: userId,
@@ -236,11 +246,12 @@ export class DialogueService implements OnModuleInit {
   private async say(
     ctx: MissionContext,
     userId: string,
+    thread: DialogueThread,
     role: 'assistant' | 'system',
     content: string,
   ): Promise<{ message: DialogueMessageDto; proposal: null }> {
     const message = await ctx.run((tx) =>
-      this.insertMessage(tx, ctx.missionId, { role, content, authorId: userId }),
+      this.insertMessage(tx, ctx.missionId, thread, { role, content, authorId: userId }),
     );
     return { message, proposal: null };
   }
@@ -248,6 +259,7 @@ export class DialogueService implements OnModuleInit {
   private async insertMessage(
     tx: MissionTx,
     missionId: string,
+    thread: DialogueThread,
     value: {
       role: 'user' | 'assistant' | 'system';
       content: string;
@@ -259,7 +271,7 @@ export class DialogueService implements OnModuleInit {
       .insert(dialogueMessages)
       .values({
         missionId,
-        thread: THREAD,
+        thread,
         authorId: value.authorId,
         role: value.role,
         content: value.content,
@@ -278,6 +290,7 @@ export class DialogueService implements OnModuleInit {
     tx: MissionTx,
     missionId: string,
     userId: string,
+    thread: DialogueThread,
   ): Promise<Prepared['history']> {
     const rows = await tx
       .select()
@@ -285,7 +298,7 @@ export class DialogueService implements OnModuleInit {
       .where(
         and(
           eq(dialogueMessages.missionId, missionId),
-          eq(dialogueMessages.thread, THREAD),
+          eq(dialogueMessages.thread, thread),
           eq(dialogueMessages.authorId, userId),
         ),
       )

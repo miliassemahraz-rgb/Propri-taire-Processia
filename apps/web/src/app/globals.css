@@ -1086,3 +1086,95 @@ p {
   stroke: #1f4fbf !important;
   stroke-width: 4px !important;
 }
+
+/* TO-BE (préparation) : matrice gain × effort et détail des optimisations (WP-22). */
+.matrix-figure {
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+.matrix-svg {
+  width: 100%;
+  max-width: 680px;
+  height: auto;
+  background: var(--pr-surface);
+  border: 1px solid var(--pr-border);
+  border-radius: var(--pr-radius);
+}
+.matrix-zone {
+  fill: var(--pr-success-bg);
+}
+.matrix-zone-label {
+  fill: var(--pr-success);
+  font: 600 13px var(--pr-font-body);
+}
+.matrix-grid {
+  stroke: var(--pr-border);
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+}
+.matrix-axis {
+  stroke: var(--pr-muted);
+  stroke-width: 1.5;
+}
+.matrix-tick {
+  fill: var(--pr-text-soft);
+  font: 500 12px var(--pr-font-body);
+}
+.matrix-axis-label {
+  fill: var(--pr-text-soft);
+  font: 500 12px var(--pr-font-body);
+}
+.matrix-point {
+  cursor: pointer;
+}
+.matrix-point circle {
+  fill: var(--pr-accent);
+  stroke: var(--pr-surface);
+  stroke-width: 2;
+}
+.matrix-point.is-quick circle {
+  fill: var(--pr-success);
+}
+.matrix-point.is-selected circle {
+  stroke: var(--pr-text);
+  stroke-width: 3;
+}
+.matrix-point text {
+  fill: #ffffff;
+  font: 600 11px var(--pr-font-body);
+  pointer-events: none;
+}
+.opt-dl {
+  display: grid;
+  grid-template-columns: minmax(120px, 160px) 1fr;
+  gap: 8px 16px;
+  margin: 0;
+}
+.opt-dd {
+  margin: 0;
+  min-width: 0;
+}
+.opt-details summary {
+  cursor: pointer;
+  min-height: 24px;
+}
+.card-soft.is-selected {
+  border-color: var(--pr-accent);
+  box-shadow: 0 0 0 2px var(--pr-accent-bg);
+}
+.before-after-pair {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  min-width: 0;
+}
+.before-after-pair > section {
+  min-width: 0;
+  overflow-x: auto;
+}
+@media (max-width: 640px) {
+  .opt-dl {
+    grid-template-columns: 1fr;
+  }
+}

@@ -47,7 +47,16 @@ export interface SubmissionDto {
   excludedHypotheses?: ExcludedHypothesisDto[];
 }
 
-export const SUBMISSION_BLOCKERS = ['EMPTY_MODEL', 'WRONG_PHASE', 'ALREADY_VALIDATED'] as const;
+export const SUBMISSION_BLOCKERS = [
+  'EMPTY_MODEL',
+  'WRONG_PHASE',
+  'ALREADY_VALIDATED',
+  /** TO-BE (WP-22) : aucune optimisation confirmée, cycle de dépendances, conflit non déclaré, dépendance non confirmée. */
+  'NO_OPTIMISATION',
+  'DEPENDENCY_CYCLE',
+  'OPTIMISATION_CONFLICT',
+  'DEPENDENCY_NOT_CONFIRMED',
+] as const;
 export type SubmissionBlocker = (typeof SUBMISSION_BLOCKERS)[number];
 
 /** Aperçu avant soumission : version figée, éléments inclus et hypothèses exclues (CDC 3.4). */

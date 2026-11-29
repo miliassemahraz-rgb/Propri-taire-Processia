@@ -33,8 +33,11 @@ import {
   type DecisionRequest,
   type DecisionResult,
   type DeliverablesPreviewDto,
+  type ConfirmOptimisationResult,
   type DiagnosticOverviewDto,
+  type OptimisationsOverviewDto,
   type StartDiagnosticResult,
+  type StartOptimisationsResult,
   type SubmissionMappingDto,
   type ExportArtifactDto,
   type FlowDecisionRequest,
@@ -76,6 +79,11 @@ import { apiRequest } from './api';
 const typed = <T>() => z.custom<T>(() => true);
 
 /** Client API typé : un appel par route de l'API, validé par les schémas de `@processia/contracts`. */
+/** Fil du dialogue : la cartographie (WP-20) ou les optimisations du TO-BE (WP-22). */
+export type DialogueThread = 'mapping' | 'transformation';
+const dialoguePath = (thread: DialogueThread): string =>
+  thread === 'transformation' ? 'optimisations/dialogue' : 'dialogue';
+
 export const endpoints = {
   // Authentification (WP-05)
   login: (body: { email: string; password: string }) =>
@@ -259,10 +267,14 @@ export const endpoints = {
     }),
 
   // Modification par dialogue (WP-20)
-  dialogue: (id: string) =>
-    apiRequest(`/missions/${id}/dialogue`, { schema: typed<DialogueDto>() }),
-  sendDialogue: (id: string, body: SendDialogueMessageRequest) =>
-    apiRequest(`/missions/${id}/dialogue/messages`, {
+  dialogue: (id: string, thread: DialogueThread = 'mapping') =>
+    apiRequest(`/missions/${id}/${dialoguePath(thread)}`, { schema: typed<DialogueDto>() }),
+  sendDialogue: (
+    id: string,
+    body: SendDialogueMessageRequest,
+    thread: DialogueThread = 'mapping',
+  ) =>
+    apiRequest(`/missions/${id}/${dialoguePath(thread)}/messages`, {
       method: 'POST',
       body,
       schema: typed<SendDialogueResult>(),
@@ -285,8 +297,9 @@ export const endpoints = {
     id: string,
     proposalId: string,
     body: Pick<SendDialogueMessageRequest, 'focus'>,
+    thread: DialogueThread = 'mapping',
   ) =>
-    apiRequest(`/missions/${id}/dialogue/proposals/${proposalId}/regenerate`, {
+    apiRequest(`/missions/${id}/${dialoguePath(thread)}/proposals/${proposalId}/regenerate`, {
       method: 'POST',
       body,
       schema: typed<RegenerateProposalResult>(),
@@ -321,6 +334,22 @@ export const endpoints = {
       method: 'POST',
       body: {},
       schema: typed<StartDiagnosticResult>(),
+    }),
+
+  // Optimisations du TO-BE (WP-22)
+  optimisationsOverview: (id: string) =>
+    apiRequest(`/missions/${id}/optimisations`, { schema: typed<OptimisationsOverviewDto>() }),
+  startOptimisations: (id: string) =>
+    apiRequest(`/missions/${id}/optimisations/runs`, {
+      method: 'POST',
+      body: {},
+      schema: typed<StartOptimisationsResult>(),
+    }),
+  confirmOptimisation: (id: string, optimisationId: string) =>
+    apiRequest(`/missions/${id}/optimisations/${optimisationId}/confirm`, {
+      method: 'POST',
+      body: {},
+      schema: typed<ConfirmOptimisationResult>(),
     }),
 
   // Livrables de l'étape 1 et exports du dossier d'analyse (WP-15)

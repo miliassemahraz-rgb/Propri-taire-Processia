@@ -60,6 +60,20 @@ export interface EditInput {
   }[];
   /** Détail du processus visé (niveau 2 ou 3) : nœuds, flux, règles, indicateurs. */
   scope?: EditScope;
+  /** Optimisations de la mission (phase de transformation, WP-22) : leurs attributs modifiables. */
+  optimisations?: EditOptimisation[];
+}
+
+export interface EditOptimisation {
+  code: string;
+  label: string;
+  status: string;
+  gainScore: number;
+  effortScore: number;
+  /** Codes des optimisations dont elle dépend. */
+  dependsOn: string[];
+  /** Hypothèses du calcul de gain (libellé, valeur, unité). */
+  assumptions: { label: string; value: number; unit: string }[];
 }
 
 // ------------------------------------------------------------------ sortie
@@ -69,7 +83,7 @@ export interface EditInput {
  * que le consultant demande ; le code déterministe (`buildEditChangeSet`) les traduit en
  * opérations, recâble les enchaînements et vérifie le résultat.
  */
-export const editActionSchema = z.discriminatedUnion('action', [
+const structuralActions = [
   z.object({
     action: z.literal('insert_task'),
     /** Libellé de la tâche (niveau 2) ou de l'étape (niveau 3) créée. */
@@ -124,6 +138,45 @@ export const editActionSchema = z.discriminatedUnion('action', [
     max: z.number().optional(),
     unit: text.optional(),
   }),
+] as const;
+
+/**
+ * Actions sur les attributs d'une optimisation (WP-22) : sa note d'effort, une hypothèse de son
+ * calcul de gain, une dépendance. Elles ne s'appliquent qu'à une optimisation (`OPT-nn`) ; le gain
+ * est recalculé par le code, jamais par l'IA.
+ */
+const optimisationActions = [
+  z.object({
+    action: z.literal('set_effort'),
+    /** Code de l'optimisation. */
+    target: text,
+    score: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]),
+    justification: text.optional(),
+  }),
+  z.object({
+    action: z.literal('set_gain_assumption'),
+    target: text,
+    parameter: z.enum(['volume', 'duration', 'share', 'error_rate', 'hourly_cost']),
+    /** Valeur (ou borne basse d'une fourchette). */
+    low: z.number(),
+    high: z.number().optional(),
+  }),
+  z.object({
+    action: z.literal('set_dependency'),
+    target: text,
+    /** Code de l'optimisation dont `target` dépend (ou ne dépend plus). */
+    dependsOn: text,
+    mode: z.enum(['add', 'remove']),
+  }),
+] as const;
+
+/** Modifications de l'AS-IS que peut contenir une optimisation (`optimisation.propose`). */
+export const changeActionSchema = z.discriminatedUnion('action', structuralActions);
+export type ChangeAction = z.infer<typeof changeActionSchema>;
+
+export const editActionSchema = z.discriminatedUnion('action', [
+  ...structuralActions,
+  ...optimisationActions,
 ]);
 export type EditAction = z.infer<typeof editActionSchema>;
 

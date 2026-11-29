@@ -51,6 +51,8 @@ export const GUIDED_RUN_KINDS = [
   'process_flow',
   /** Diagnostic de l'AS-IS validé (WP-21). */
   'diagnostic',
+  /** Proposition des optimisations du TO-BE (WP-22). */
+  'optimisations',
 ] as const;
 export type GuidedRunKind = (typeof GUIDED_RUN_KINDS)[number];
 

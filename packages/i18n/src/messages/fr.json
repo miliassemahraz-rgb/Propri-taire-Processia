@@ -85,7 +85,10 @@
     "NOTHING_TO_BUILD": "Il n’y a rien à construire : les enchaînements demandés existent déjà.",
     "NOTHING_TO_DECIDE": "Il n’y a plus d’hypothèse à décider ici.",
     "DIAGNOSTIC_IN_PROGRESS": "Le diagnostic est déjà en cours pour la mission. Patientez jusqu’à sa fin.",
-    "NOTHING_TO_DIAGNOSE": "Il n’y a rien à diagnostiquer : l’AS-IS ne contient encore aucune tâche confirmée."
+    "NOTHING_TO_DIAGNOSE": "Il n’y a rien à diagnostiquer : l’AS-IS ne contient encore aucune tâche confirmée.",
+    "OPTIMISATIONS_IN_PROGRESS": "La proposition d’optimisations est déjà en cours pour la mission. Patientez jusqu’à sa fin.",
+    "NOTHING_TO_OPTIMISE": "Il n’y a rien à optimiser : confirmez d’abord des constats du diagnostic qui n’ont pas encore d’optimisation.",
+    "DEPENDENCY_CYCLE": "Cette optimisation est prise dans un cycle de dépendances : corrigez les dépendances avant de la confirmer."
   },
   "warnings": {
     "CAPABILITY_MISSING": {
@@ -177,7 +180,8 @@
       "deliverables": "Livrables",
       "validation": "Validation",
       "mapping": "Cartographie",
-      "diagnostic": "Diagnostic"
+      "diagnostic": "Diagnostic",
+      "toBe": "TO-BE (préparation)"
     },
     "mode": {
       "label": "Mode d’affichage",
@@ -228,7 +232,8 @@
     "missionDeliverables": "Livrables de la mission",
     "missionValidation": "Validation de la mission",
     "missionMapping": "Cartographie de la mission",
-    "missionDiagnostic": "Diagnostic de la mission"
+    "missionDiagnostic": "Diagnostic de la mission",
+    "missionToBe": "TO-BE (préparation) de la mission"
   },
   "notFound": {
     "heading": "Page introuvable",
@@ -1248,7 +1253,11 @@
       "blocker": {
         "EMPTY_MODEL": "Le modèle ne contient encore rien à soumettre. Lancez d’abord l’analyse.",
         "WRONG_PHASE": "Cette étape n’est pas encore ouverte.",
-        "ALREADY_VALIDATED": "Le dossier d’analyse est déjà validé. Les modifications ultérieures sont signalées au validateur."
+        "ALREADY_VALIDATED": "Le dossier d’analyse est déjà validé. Les modifications ultérieures sont signalées au validateur.",
+        "NO_OPTIMISATION": "Aucune optimisation confirmée : confirmez-en au moins une.",
+        "DEPENDENCY_CYCLE": "Les dépendances forment un cycle : corrigez-les avant de soumettre.",
+        "OPTIMISATION_CONFLICT": "Deux optimisations modifient les mêmes éléments sans dépendance déclarée : déclarez-la avant de soumettre.",
+        "DEPENDENCY_NOT_CONFIRMED": "Une optimisation confirmée dépend d’une optimisation non confirmée : confirmez-la ou retirez la dépendance."
       },
       "buttonAsIs": "Soumettre l’AS-IS au validateur",
       "titleAsIs": "Soumettre l’AS-IS au validateur",
@@ -1258,7 +1267,25 @@
       "blockerAsIs": {
         "EMPTY_MODEL": "Le modèle ne contient encore rien à soumettre.",
         "WRONG_PHASE": "L’AS-IS se soumet une fois le dossier d’analyse validé.",
-        "ALREADY_VALIDATED": "L’AS-IS est déjà validé : le diagnostic est ouvert."
+        "ALREADY_VALIDATED": "L’AS-IS est déjà validé : le diagnostic est ouvert.",
+        "NO_OPTIMISATION": "Aucune optimisation confirmée : confirmez-en au moins une.",
+        "DEPENDENCY_CYCLE": "Les dépendances forment un cycle : corrigez-les avant de soumettre.",
+        "OPTIMISATION_CONFLICT": "Deux optimisations modifient les mêmes éléments sans dépendance déclarée : déclarez-la avant de soumettre.",
+        "DEPENDENCY_NOT_CONFIRMED": "Une optimisation confirmée dépend d’une optimisation non confirmée : confirmez-la ou retirez la dépendance."
+      },
+      "buttonToBe": "Soumettre le TO-BE au validateur",
+      "titleToBe": "Soumettre le TO-BE au validateur",
+      "introToBe": "Vous allez figer la version {version} et soumettre au validateur les optimisations que vous avez confirmées. Il les décidera une à une.",
+      "includedToBe": "{count} optimisations confirmées seront soumises.",
+      "excludedHelpToBe": "Ces optimisations ne sont pas encore confirmées : elles ne seront pas soumises. Confirmez-les ou rejetez-les avant de soumettre.",
+      "blockerToBe": {
+        "EMPTY_MODEL": "Le modèle ne contient encore rien à soumettre.",
+        "WRONG_PHASE": "Le TO-BE se soumet une fois l’AS-IS validé.",
+        "ALREADY_VALIDATED": "Le TO-BE est déjà validé.",
+        "NO_OPTIMISATION": "Aucune optimisation confirmée : confirmez-en au moins une.",
+        "DEPENDENCY_CYCLE": "Les dépendances forment un cycle : corrigez-les avant de soumettre.",
+        "OPTIMISATION_CONFLICT": "Deux optimisations modifient les mêmes éléments sans dépendance déclarée : déclarez-la avant de soumettre.",
+        "DEPENDENCY_NOT_CONFIRMED": "Une optimisation confirmée dépend d’une optimisation non confirmée : confirmez-la ou retirez la dépendance."
       }
     },
     "gate": {
@@ -1586,7 +1613,8 @@
       "actor": "acteur",
       "data_object": "objet de données",
       "information_flow": "flux d’information",
-      "other": "élément"
+      "other": "élément",
+      "optimisation": "optimisation"
     },
     "field": {
       "label": "libellé",
@@ -1603,7 +1631,10 @@
       "status": "statut",
       "condition": "condition",
       "order": "ordre",
-      "other": "autre champ"
+      "other": "autre champ",
+      "effort": "effort",
+      "gain": "gain",
+      "dependsOn": "dépendances"
     },
     "preview": {
       "title": "Aperçu de la modification",
@@ -1614,6 +1645,14 @@
       "openLevel": "Afficher le niveau modifié",
       "missing": "Ce niveau n’existe plus après la modification.",
       "legend": "Aperçu : ajouté (vert), modifié (orange), supprimé (rouge), toujours avec une mention."
+    },
+    "transformation": {
+      "heading": "Ajuster par dialogue",
+      "intro": "Corrigez une optimisation en français : son effort, une hypothèse de son gain ou une dépendance. L’assistant prépare une proposition ; rien n’est enregistré avant « Appliquer ».",
+      "empty": "Aucune demande pour l’instant. Exemples : « l’effort de OPT-02 est de 3 », « le volume annuel de OPT-02 est de 600 », « OPT-03 dépend de OPT-01 ».",
+      "placeholder": "Ex. : le volume annuel de OPT-02 est de 600",
+      "help": "Désignez l’optimisation par son code (OPT-02).",
+      "readOnly": "Vous pouvez lire le dialogue ; seuls le responsable de mission et les consultants ajustent les optimisations."
     }
   },
   "diagnostic": {
@@ -1692,5 +1731,135 @@
     "rejected": "Constat {code} rejeté.",
     "showMore": "Afficher les {count} autres constats",
     "showLess": "Réduire la liste"
+  },
+  "optimisations": {
+    "heading": "TO-BE (préparation)",
+    "intro": "À partir des constats que vous avez confirmés, l’outil propose des optimisations : chacune modifie l’AS-IS, avec un gain estimé (ordre de grandeur, hypothèses visibles), un effort justifié et ses dépendances. Tout est une hypothèse : vous confirmez ou rejetez, puis vous soumettez le TO-BE au validateur.",
+    "locked": "Le TO-BE se prépare quand le client a validé l’AS-IS.",
+    "lockedLink": "Suivre la validation",
+    "validatorNotice": "La préparation du TO-BE est un travail de l’équipe Processia. Vous déciderez ensuite chaque optimisation, l’une après l’autre.",
+    "loading": "Chargement des optimisations…",
+    "summary": "{findings} constats confirmés, dont {untreated} sans optimisation. {total} optimisations : {pending} à examiner, {confirmed} confirmées.",
+    "run": "Proposer des optimisations",
+    "rerun": "Proposer les optimisations manquantes",
+    "runHelp": "Un appel par macroprocessus : l’IA propose les modifications, les dépendances et l’effort ; le calcul des gains est déterministe. Un constat déjà traité n’est pas reproposé.",
+    "started": "Proposition lancée.",
+    "progress": "Proposition en cours",
+    "progressText": "{percent} %",
+    "done": "Optimisations proposées.",
+    "doneVersion": "Version {version} enregistrée.",
+    "failed": "La proposition a échoué.",
+    "failedDetail": "Relancez-la : les optimisations déjà écrites sont conservées.",
+    "failuresHeading": "Certaines propositions ont échoué ou ont été écartées :",
+    "failureItem": "{code} : {error}",
+    "needFindings": "Confirmez d’abord des constats du diagnostic : l’outil ne propose d’optimisations que pour les constats que vous avez confirmés.",
+    "needFindingsLink": "Ouvrir le diagnostic",
+    "allTreated": "Tous les constats confirmés ont déjà une optimisation.",
+    "empty": "Aucune optimisation pour l’instant. Lancez la proposition.",
+    "issues": {
+      "heading": "La soumission est impossible tant que ces points ne sont pas réglés",
+      "cycle": "Cycle de dépendances : {cycle}. Retirez une dépendance par dialogue.",
+      "conflict": "Conflit non déclaré entre {a} et {b} : elles modifient les mêmes éléments ({elements}). Déclarez une dépendance de l’une à l’autre.",
+      "unconfirmed": "{code} est confirmée mais dépend de {dependencies}, pas encore confirmée.",
+      "none": "Aucune optimisation confirmée : confirmez-en au moins une."
+    },
+    "matrix": {
+      "heading": "Matrice gain × effort",
+      "intro": "Les gains rapides (gain d’au moins 4 sur 5, effort d’au plus 2 sur 5) sont en haut à gauche. Chaque point est repris dans le tableau, qui donne les mêmes positions.",
+      "quickWinZone": "Gains rapides",
+      "axisGain": "Gain estimé (note de 1 à 5)",
+      "axisEffort": "Effort de mise en œuvre (note de 1 à 5)",
+      "svgTitle": "Matrice gain × effort",
+      "svgDesc": "{count} optimisations placées selon leur note de gain (vertical) et leur note d’effort (horizontal) ; {quick} gains rapides en haut à gauche. Le tableau qui suit donne les mêmes positions.",
+      "caption": "Positions des optimisations sur la matrice gain × effort",
+      "colOptimisation": "Optimisation",
+      "colGain": "Gain (sur 5)",
+      "colEffort": "Effort (sur 5)",
+      "colQuickWin": "Gain rapide",
+      "colAction": "Détail",
+      "yes": "Oui",
+      "no": "Non",
+      "select": "Voir le détail de {code}",
+      "empty": "La matrice apparaît dès qu’il y a des optimisations."
+    },
+    "list": {
+      "heading": "Optimisations proposées",
+      "count": "{count} optimisations"
+    },
+    "card": {
+      "quickWin": "Gain rapide",
+      "finding": "Constat traité",
+      "findings": "Constats traités",
+      "type": "Type",
+      "gain": "Gain estimé",
+      "gainScore": "note {score} sur 5",
+      "hours": "Temps évité",
+      "cost": "Coût évité",
+      "errors": "Erreurs évitées",
+      "assumptions": "Hypothèses de calcul",
+      "formula": "Formule",
+      "assumptionOrigin": "Origine",
+      "effort": "Effort",
+      "effortScore": "note {score} sur 5",
+      "drivers": "Facteurs",
+      "dependsOn": "Dépend de",
+      "requiredBy": "Nécessaire à",
+      "none": "aucune",
+      "touched": "Éléments modifiés",
+      "touchedNone": "Aucun élément existant (ajouts seulement)",
+      "added": "{count} éléments ajoutés",
+      "confirm": "Confirmer",
+      "confirmLabel": "Confirmer {code}",
+      "reject": "Rejeter",
+      "rejectLabel": "Rejeter {code}",
+      "rejectTitle": "Rejeter {code}",
+      "rejectBody": "Le rejet écarte cette optimisation et la place dans l’archive des rejets : elle ne sera pas reproposée.",
+      "rejectReason": "Motif du rejet (facultatif)",
+      "rejectConfirm": "Rejeter l’optimisation",
+      "cancel": "Annuler",
+      "beforeAfter": "Voir avant / après",
+      "hideBeforeAfter": "Masquer l’avant / après",
+      "confirmed": "{code} confirmée.",
+      "rejected": "{code} rejetée.",
+      "rationale": "Pourquoi"
+    },
+    "origin": {
+      "standard_ratio": "ratio standard",
+      "model_indicator": "indicateur du modèle",
+      "ai": "estimation de l’IA",
+      "consultant": "valeur du consultant"
+    },
+    "automation": {
+      "rules_notifications": "Règles et notifications",
+      "documents": "Documents",
+      "integration": "Intégration",
+      "ai_agent": "Agent IA",
+      "organisational": "Organisation"
+    },
+    "drivers": {
+      "engine_configuration": "Configuration du moteur",
+      "new_extension": "Nouvelle extension",
+      "integration": "Intégration",
+      "organisational_change": "Changement d’organisation",
+      "data_migration": "Reprise de données"
+    },
+    "beforeAfter": {
+      "heading": "Avant / après : {code}",
+      "note": "Le niveau modifié de l’AS-IS, avant et après l’optimisation seule. Les marqueurs « Ajouté », « Modifié » et « Supprimé » sont aussi écrits en texte.",
+      "before": "Avant (AS-IS validé)",
+      "after": "Après (avec {code})",
+      "level": "Niveau affiché",
+      "levelItem": "Niveau {code}",
+      "changes": "Modifications",
+      "missing": "Cette optimisation ne s’applique plus à la version actuelle du modèle : l’aperçu est indisponible.",
+      "noDiagram": "Aucun niveau de la cartographie n’est modifié : voir la liste des modifications.",
+      "outlineMissing": "Ce niveau n’existe pas dans cette version."
+    },
+    "submit": {
+      "heading": "Soumettre le TO-BE",
+      "help": "Seules les optimisations confirmées sont soumises ; le validateur les décide une à une, avec leurs dépendances sous les yeux.",
+      "counts": "{confirmed} confirmées, {pending} à examiner.",
+      "readOnly": "Seuls le responsable de mission et les consultants soumettent le TO-BE."
+    }
   }
 }
