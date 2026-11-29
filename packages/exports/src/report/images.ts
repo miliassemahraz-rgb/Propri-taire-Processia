@@ -50,9 +50,14 @@ export async function renderSvgs(
       : { executablePath: options.executablePath }),
   });
   try {
-    const context = await browser.newContext({ locale: 'fr-FR', viewport: { width: 1600, height: 1000 } });
+    const context = await browser.newContext({
+      locale: 'fr-FR',
+      viewport: { width: 1600, height: 1000 },
+    });
     const page = await context.newPage();
-    await page.setContent('<!doctype html><div id="canvas" style="width:1600px;height:1000px"></div>');
+    await page.setContent(
+      '<!doctype html><div id="canvas" style="width:1600px;height:1000px"></div>',
+    );
     await page.addScriptTag({ path: VIEWER });
     for (const item of items) {
       const svg = await page.evaluate(async (xml) => {

@@ -401,9 +401,7 @@ export function buildReport(input: ReportInput): ReportResult {
   const matrixGrid = table('matrix', {
     columns: [
       t('exports.report.value.cornerLabel'),
-      ...[1, 2, 3, 4, 5].map((effort) =>
-        t('exports.report.value.axisEffort', { score: effort }),
-      ),
+      ...[1, 2, 3, 4, 5].map((effort) => t('exports.report.value.axisEffort', { score: effort })),
     ],
     rows:
       matrix.length === 0
@@ -438,7 +436,8 @@ export function buildReport(input: ReportInput): ReportResult {
   const accepted = optimisations.filter((o) => decisionByOpt.get(o.id)?.value === 'accepted');
   const rejected = optimisations.filter((o) => decisionByOpt.get(o.id)?.value === 'rejected');
   const toBeBlocks: DocBlock[] = [{ type: 'paragraph', text: t('exports.report.intro.toBe') }];
-  if (!input.toBeClosed) toBeBlocks.push({ type: 'note', text: t('exports.report.notice.toBeOpen') });
+  if (!input.toBeClosed)
+    toBeBlocks.push({ type: 'note', text: t('exports.report.notice.toBeOpen') });
   toBeBlocks.push(
     tableBlock(optimisationsTable),
     tableBlock(decisionsTable),

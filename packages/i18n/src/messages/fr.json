@@ -192,7 +192,8 @@
       "validation": "Validation",
       "mapping": "Cartographie",
       "diagnostic": "Diagnostic",
-      "toBe": "TO-BE (préparation)"
+      "toBe": "TO-BE (préparation)",
+      "exports": "Exports"
     },
     "mode": {
       "label": "Mode d’affichage",
@@ -247,7 +248,8 @@
     "missionValidation": "Validation de la mission",
     "missionMapping": "Cartographie de la mission",
     "missionDiagnostic": "Diagnostic de la mission",
-    "missionToBe": "TO-BE (préparation) de la mission"
+    "missionToBe": "TO-BE (préparation) de la mission",
+    "missionExports": "Exports de la mission"
   },
   "notFound": {
     "heading": "Page introuvable",
@@ -2166,6 +2168,47 @@
       "help": "Seules les optimisations confirmées sont soumises ; le validateur les décide une à une, avec leurs dépendances sous les yeux.",
       "counts": "{confirmed} confirmées, {pending} à examiner.",
       "readOnly": "Seuls le responsable de mission et les consultants soumettent le TO-BE."
+    }
+  },
+  "exportsPage": {
+    "heading": "Exports",
+    "intro": "Le rapport de mission réunit l’analyse, l’AS-IS, le diagnostic, le TO-BE et les gains. Les cartographies s’exportent aussi en BPMN 2.0, pour Camunda Modeler ou bpmn.io.",
+    "toDeliverables": "Livrables de l’étape 1",
+    "validatorNotice": "Les exports de travail sont réservés aux consultants. Vous téléchargez les fichiers joints à la version qui vous est soumise, depuis le portail de validation.",
+    "blocked": {
+      "locked": "Les exports de la cartographie s’ouvrent quand le client a validé le dossier d’analyse.",
+      "asIsNotValidated": "Le rapport de mission s’ouvre quand le client a validé l’AS-IS.",
+      "toBeNotClosed": "Le TO-BE n’est pas encore recomposé : la validation du TO-BE doit être close."
+    },
+    "content": {
+      "heading": "Ce que le rapport contiendra",
+      "asIs": "AS-IS validé par le client : version {version} du modèle.",
+      "toBeClosed": "TO-BE recomposé à la clôture de la validation : version {version} du modèle.",
+      "toBeOpen": "La validation du TO-BE n’est pas close : le rapport s’appuie sur la version {version} (tête) et signale les décisions encore attendues.",
+      "counts": "{findings} constat(s) et {optimisations} optimisation(s) figureront dans le rapport."
+    },
+    "report": {
+      "heading": "Rapport de mission",
+      "help": "Cinq parties : analyse, AS-IS (diagrammes des niveaux 0 à 2), diagnostic, TO-BE (optimisations, décisions, matrice) et gains avec leurs hypothèses de calcul. L’Excel reprend aussi tous les tableaux du dossier d’analyse. Aucune hypothèse non décidée n’y figure.",
+      "button": "Rapport en {format}"
+    },
+    "bpmn": {
+      "heading": "Export BPMN",
+      "help": "Un fichier BPMN 2.0 par diagramme (niveaux 0 à 3), plus un fichier combiné, dans une archive ZIP. Seuls les éléments validés ou confirmés y figurent.",
+      "button": {
+        "as_is": "Télécharger le ZIP BPMN de l’AS-IS",
+        "to_be": "Télécharger le ZIP BPMN du TO-BE"
+      },
+      "version": "Version {version} du modèle.",
+      "done": {
+        "as_is": "L’archive BPMN de l’AS-IS est téléchargée.",
+        "to_be": "L’archive BPMN du TO-BE est téléchargée."
+      },
+      "failed": {
+        "as_is": "L’archive BPMN de l’AS-IS n’a pas pu être téléchargée.",
+        "to_be": "L’archive BPMN du TO-BE n’a pas pu être téléchargée."
+      },
+      "interop": "Les fichiers s’ouvrent dans Camunda Modeler et sur demo.bpmn.io. L’extension propre à Processia (identifiants des éléments, origine) est ignorée par ces outils. Procédure manuelle de vérification : RUNBOOK, section « Export BPMN »."
     }
   }
 }

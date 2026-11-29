@@ -46,6 +46,8 @@ import {
   type StartOptimisationsResult,
   type SubmissionMappingDto,
   type ExportArtifactDto,
+  type BpmnZipScope,
+  type ExportsOverviewDto,
   type FlowDecisionRequest,
   type FlowDecisionResult,
   type BpmnDiagramDto,
@@ -79,7 +81,7 @@ import {
 } from '@processia/contracts';
 import type { BusinessModel, ModelDiff } from '@processia/model';
 import { z } from 'zod';
-import { apiRequest } from './api';
+import { apiDownload, apiRequest } from './api';
 
 /** Réponse décrite par un type des contrats (sans schéma zod) : la forme est celle de l'API. */
 const typed = <T>() => z.custom<T>(() => true);
@@ -407,6 +409,19 @@ export const endpoints = {
     apiRequest(`/missions/${id}/exports/${artifactId}/download-url`, {
       schema: typed<PresignedUrlDto>(),
     }),
+  // Page « Exports » : rapport de mission et ZIP BPMN (WP-24)
+  exportsOverview: (id: string) =>
+    apiRequest(`/missions/${id}/exports/overview`, { schema: typed<ExportsOverviewDto>() }),
+  listReports: (id: string) =>
+    apiRequest(`/missions/${id}/exports/report`, { schema: typed<ExportArtifactDto[]>() }),
+  startReport: (id: string, format: ExportFormat) =>
+    apiRequest(`/missions/${id}/exports/report`, {
+      method: 'POST',
+      body: { format },
+      schema: typed<StartExportResult>(),
+    }),
+  downloadBpmnZip: (id: string, scope: BpmnZipScope) =>
+    apiDownload(`/missions/${id}/exports/bpmn.zip?scope=${scope}`),
   // Circuit de validation, commentaires et signalements (WP-16)
   listSubmissions: (id: string) =>
     apiRequest(`/missions/${id}/submissions`, { schema: typed<SubmissionDto[]>() }),

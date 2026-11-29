@@ -1,10 +1,33 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { toBpmn } from '@processia/bpmn';
-import type { BpmnDiagramDto } from '@processia/contracts';
-import { listDiagrams, type ModelOp, type StatusActor } from '@processia/model';
+import { exportBpmnZip, toBpmn } from '@processia/bpmn';
+import type { BpmnDiagramDto, BpmnZipScope } from '@processia/contracts';
+import { missions } from '@processia/db';
+import {
+  deliverableView,
+  listDiagrams,
+  type BusinessModel,
+  type ModelOp,
+  type StatusActor,
+} from '@processia/model';
+import { eq } from 'drizzle-orm';
 import { AuthError } from '../auth/errors.js';
+import { reportVersions } from '../exports/versions.js';
 import { ModelService } from '../model/model.service.js';
 import type { MissionContext } from '../policy/mission-context.js';
+
+/** `bpmn-<as-is|to-be>-<mission>-v<version>.zip` */
+export function bpmnZipFilename(missionName: string, scope: BpmnZipScope, version: number): string {
+  const slug =
+    missionName
+      .normalize('NFD')
+      .replace(/[̀-ͯ]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40)
+      .replace(/-+$/g, '') || 'mission';
+  return `bpmn-${scope === 'as_is' ? 'as-is' : 'to-be'}-${slug}-v${version}.zip`;
+}
 
 /** Nombre maximal de BPMN gardés en mémoire (un par version et par diagramme). */
 const CACHE_LIMIT = 200;
@@ -53,6 +76,49 @@ export class CartographyService {
       await this.saveLayout(ctx, userId, diagram, layoutOps);
     }
     return { diagram, version, xml };
+  }
+
+  /**
+   * ZIP BPMN d'une version figée (WP-24) : un fichier `.bpmn` par diagramme, plus le fichier
+   * combiné. `as_is` : l'AS-IS que le client a validé (la disposition la plus récente de ses
+   * éléments) ; `to_be` : le TO-BE recomposé à la clôture de sa validation. Dans les deux cas la
+   * vue des livrables s'applique : aucune hypothèse non décidée ne part. Une lecture, jamais une
+   * écriture : les positions sont déterministes et la visionneuse les enregistre à sa lecture de la tête.
+   */
+  async exportZip(
+    ctx: MissionContext,
+    scope: BpmnZipScope,
+  ): Promise<{ zip: Uint8Array; filename: string; version: number }> {
+    const loaded = await ctx.run(async (tx) => {
+      const versions = await reportVersions(tx, ctx.missionId);
+      const version = scope === 'as_is' ? versions.asIs : versions.toBe;
+      if (version === null) {
+        throw new AuthError(scope === 'as_is' ? 'PHASE_LOCKED' : 'CONFLICT', {
+          reason: scope === 'as_is' ? 'AS_IS_NOT_VALIDATED' : 'TO_BE_NOT_CLOSED',
+        });
+      }
+      const { model } = await this.models.getModel(tx, ctx.missionId, version);
+      // La disposition de l'AS-IS : celle de la tête, que le consultant voit (éléments inchangés).
+      const drawn: BusinessModel =
+        scope === 'as_is'
+          ? {
+              ...deliverableView(model),
+              layout: (await this.models.getModel(tx, ctx.missionId)).model.layout,
+            }
+          : deliverableView(model);
+      const [mission] = await tx
+        .select({ name: missions.name })
+        .from(missions)
+        .where(eq(missions.id, ctx.missionId))
+        .limit(1);
+      return { model: drawn, version, missionName: mission?.name ?? '' };
+    });
+    const { zip } = await exportBpmnZip(loaded.model);
+    return {
+      zip,
+      version: loaded.version,
+      filename: bpmnZipFilename(loaded.missionName, scope, loaded.version),
+    };
   }
 
   private remember(key: string, xml: string): void {

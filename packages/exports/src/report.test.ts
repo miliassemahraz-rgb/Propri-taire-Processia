@@ -148,11 +148,18 @@ describe('rapport de mission : construction', () => {
   it('exclut toute hypothèse non décidée', () => {
     const text = JSON.stringify(report);
     expect(text).not.toContain(SECRET);
-    expect(report.counts).toMatchObject({ findings: 1, optimisations: 2, accepted: 1, rejected: 1 });
+    expect(report.counts).toMatchObject({
+      findings: 1,
+      optimisations: 2,
+      accepted: 1,
+      rejected: 1,
+    });
   });
 
   it('liste les optimisations avec constat, gain, effort, dépendances et décision', () => {
-    const table = report.sheets.find((s) => s.sheet === messages.exports.report.sheet.optimisations);
+    const table = report.sheets.find(
+      (s) => s.sheet === messages.exports.report.sheet.optimisations,
+    );
     expect(table).toBeDefined();
     const [a, b] = table?.rows ?? [];
     expect(a?.[1]).toBe(optA.label);
@@ -171,7 +178,12 @@ describe('rapport de mission : construction', () => {
     expect(gainRow?.[2]).toBe(optA.code); // effort 2
     const totals = report.sheets.find((s) => s.id === 'gainTotals');
     expect(totals?.rows).toContainEqual([messages.optimisations.card.hours, '120', '300', 'h/an']);
-    expect(totals?.rows).toContainEqual([messages.optimisations.card.cost, '6000', '15000', '€/an']);
+    expect(totals?.rows).toContainEqual([
+      messages.optimisations.card.cost,
+      '6000',
+      '15000',
+      '€/an',
+    ]);
   });
 
   it('sans décision connue, une optimisation est « à décider » ; les décisions fournies servent', () => {
@@ -179,9 +191,7 @@ describe('rapport de mission : construction', () => {
       ...input,
       toBe: withElements(asIs, [finding, { ...optA, decision: undefined }]),
       toBeClosed: false,
-      decisions: new Map([
-        [optA.id, { value: 'rejected', cause: 'direct', comment: 'Trop cher' }],
-      ]),
+      decisions: new Map([[optA.id, { value: 'rejected', cause: 'direct', comment: 'Trop cher' }]]),
     });
     const decisions = open.sheets.find((s) => s.id === 'decisions');
     expect(decisions?.rows[0]?.[2]).toBe(messages.exports.report.decision.rejected);
@@ -215,8 +225,12 @@ describe('rapport de mission : restitution', () => {
     const level1 = headings.filter((h) => h.level === 1).map((h) => h.text);
     for (const title of PART_TITLES) expect(level1).toContain(title);
     for (const level of ['L0', 'L1', 'L2'] as const) {
-      const prefix = level === 'L0' ? messages.exports.report.figure.L0 : `Niveau ${level.slice(1)} :`;
-      expect(headings.some((h) => h.level === 3 && h.text.startsWith(prefix)), level).toBe(true);
+      const prefix =
+        level === 'L0' ? messages.exports.report.figure.L0 : `Niveau ${level.slice(1)} :`;
+      expect(
+        headings.some((h) => h.level === 3 && h.text.startsWith(prefix)),
+        level,
+      ).toBe(true);
     }
     const zip = await JSZip.loadAsync(bytes);
     const media = Object.keys(zip.files).filter((n) => n.startsWith('word/media/'));

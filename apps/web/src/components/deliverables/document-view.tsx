@@ -53,6 +53,9 @@ function DeliverableTable({ table }: { table: DocTable }) {
 function Block({ block, headingId }: { block: DocBlock; headingId: string }) {
   if (block.type === 'paragraph') return <p>{block.text}</p>;
   if (block.type === 'note') return <p className="muted small">{block.text}</p>;
+  // Titre et diagramme n'existent que dans le rapport de mission (WP-24), pas dans l'aperçu des livrables.
+  if (block.type === 'heading') return <h3 className="h4">{block.text}</h3>;
+  if (block.type === 'figure') return <h3 className="h4">{block.caption}</h3>;
   return (
     <div className="stack-sm">
       <h3 id={headingId} className="h4">

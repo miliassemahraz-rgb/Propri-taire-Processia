@@ -159,9 +159,6 @@ function Dossier({ doc, images }: { doc: DossierDocument; images: Images }) {
  * imprimé en PDF par Chromium. Titres h1 à h3 (signets), tableaux à en-têtes de colonnes et de
  * lignes (`<th scope>`), `lang="fr"` : le PDF balisé en hérite.
  */
-export function renderDossierHtml(
-  doc: DossierDocument,
-  options: DossierHtmlOptions = {},
-): string {
+export function renderDossierHtml(doc: DossierDocument, options: DossierHtmlOptions = {}): string {
   return `<!doctype html>${renderToStaticMarkup(<Dossier doc={doc} images={options.images} />)}`;
 }
