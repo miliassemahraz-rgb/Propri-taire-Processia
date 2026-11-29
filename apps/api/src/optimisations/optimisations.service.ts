@@ -3,6 +3,7 @@ import {
   AiError,
   gainParametersPipeline,
   listOptimisationMacros,
+  optimisationAlternativePipeline,
   optimisationProposePipeline,
   untreatedFindings,
   type FakeScenario,
@@ -12,11 +13,14 @@ import {
   type ConfirmOptimisationResult,
   type OptimisationFailureDto,
   type OptimisationsOverviewDto,
+  type ProposeAlternativeResult,
   type StartOptimisationsResult,
+  type ToBeConflictReason,
 } from '@processia/contracts';
 import { analysisRuns, withMission, type Database } from '@processia/db';
 import { buildOptimisationsChangeSet } from '@processia/diagnostic';
 import {
+  activeDecisions,
   findDependencyCycle,
   liveOptimisations,
   type BusinessModel,
@@ -24,6 +28,7 @@ import {
 } from '@processia/model';
 import { PILOT_OPTIMISATION_SCENARIOS } from '@processia/test-fixtures';
 import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
+import { validationSubmissions } from '@processia/db';
 import { z } from 'zod';
 import { AiProviderRegistry } from '../ai/ai-provider.registry.js';
 import { AiService } from '../ai/ai.service.js';
@@ -34,7 +39,13 @@ import { JOB_QUEUES, JobsService } from '../jobs/jobs.service.js';
 import { ModelService } from '../model/model.service.js';
 import type { MissionContext } from '../policy/mission-context.js';
 import { updateRun } from '../sources/runs.js';
-import { proposeForMacro, type MacroProposal, type PipelineCaller } from './propose.js';
+import { loadDecisions } from '../validation/decisions.js';
+import {
+  proposeAlternative,
+  proposeForMacro,
+  type MacroProposal,
+  type PipelineCaller,
+} from './propose.js';
 
 const jobDataSchema = z.object({
   missionId: z.string().uuid(),
@@ -71,6 +82,8 @@ function parseFailures(error: string | null): OptimisationFailureDto[] {
 @Injectable()
 export class OptimisationsService implements OnModuleInit {
   private readonly logger = new Logger(OptimisationsService.name);
+  /** Alternatives en cours de production (mission, optimisation) : une à la fois. */
+  private readonly alternativesRunning = new Set<string>();
 
   constructor(
     @Inject(DB) private readonly db: Database,
@@ -293,6 +306,125 @@ export class OptimisationsService implements OnModuleInit {
       }
     }
     return null;
+  }
+
+  // ------------------------------------------------------------------ alternative (WP-23)
+
+  /**
+   * Après un refus direct du validateur : une alternative pour le même constat (pipeline
+   * `optimisation.alternative`, spécification 2.7 règle 6). L'alternative est une hypothèse du
+   * modèle, `alternativeOf` pointe l'optimisation refusée ; le consultant la confirme puis soumet une
+   * nouvelle manche. Appel IA synchrone : une seule optimisation à produire.
+   */
+  async proposeAlternative(
+    ctx: MissionContext,
+    userId: string,
+    optimisationId: string,
+  ): Promise<ProposeAlternativeResult> {
+    const lockKey = `${ctx.missionId}:${optimisationId}`;
+    if (this.alternativesRunning.has(lockKey)) {
+      throw new AuthError('CONFLICT', {
+        reason: 'ALTERNATIVE_IN_PROGRESS' satisfies ToBeConflictReason,
+      });
+    }
+    this.alternativesRunning.add(lockKey);
+    try {
+      const { head, comment } = await ctx.run(async (tx) => {
+        const { model } = await this.models.getModel(tx, ctx.missionId);
+        const element = model.elements[optimisationId];
+        if (element?.kind !== 'optimisation') throw new AuthError('NOT_FOUND');
+        const [closed] = await tx
+          .select({ id: validationSubmissions.id })
+          .from(validationSubmissions)
+          .where(
+            and(
+              eq(validationSubmissions.kind, 'to_be'),
+              eq(validationSubmissions.status, 'closed'),
+            ),
+          )
+          .limit(1);
+        if (closed !== undefined) {
+          throw new AuthError('CONFLICT', { reason: 'TOBE_CLOSED' satisfies ToBeConflictReason });
+        }
+        const decision = activeDecisions(await loadDecisions(tx)).get(optimisationId);
+        if (decision?.value !== 'rejected' || decision.cause !== 'direct') {
+          throw new AuthError('CONFLICT', {
+            reason: 'NOT_REJECTED_DIRECTLY' satisfies ToBeConflictReason,
+          });
+        }
+        if (
+          Object.values(model.elements).some(
+            (e) => e.kind === 'optimisation' && e.alternativeOf === optimisationId,
+          )
+        ) {
+          throw new AuthError('CONFLICT', {
+            reason: 'ALTERNATIVE_EXISTS' satisfies ToBeConflictReason,
+          });
+        }
+        return { head: model, comment: decision.comment };
+      });
+      const rejected = head.elements[optimisationId] as Optimisation;
+      const context = { missionId: ctx.missionId, userId };
+      const caller: PipelineCaller = {
+        propose: () => Promise.reject(new Error('Non utilisé par l’alternative.')),
+        alternative: async (input) => {
+          const run = await this.ai.run(optimisationAlternativePipeline, input, context);
+          return { output: run.output, callId: run.callId };
+        },
+        gain: async (input) => {
+          const run = await this.ai.run(gainParametersPipeline, input, context);
+          return { output: run.output, callId: run.callId };
+        },
+      };
+      const proposal = await proposeAlternative(
+        head,
+        rejected,
+        comment,
+        caller,
+        this.clock.now().toISOString(),
+      );
+      if (proposal.candidates.length === 0) {
+        throw new AuthError('CONFLICT', { reason: 'NOTHING_TO_OPTIMISE' });
+      }
+      for (let attempt = 1; attempt <= MAX_COMMIT_ATTEMPTS; attempt += 1) {
+        const current = await this.head(ctx.missionId);
+        const built = buildOptimisationsChangeSet({
+          model: current,
+          candidates: proposal.candidates,
+          at: this.clock.now().toISOString(),
+          aiCallId: proposal.proposeCallId,
+          summary: `Alternative à ${rejected.code} « ${rejected.label} »`,
+        });
+        if (built.changeSet === null) {
+          throw new AuthError('CONFLICT', {
+            reason: 'ALTERNATIVE_EXISTS' satisfies ToBeConflictReason,
+          });
+        }
+        try {
+          const committed = await this.models.commit(ctx.missionId, built.changeSet, {
+            userId,
+            actor: 'ai',
+            aiCallId: proposal.proposeCallId,
+          });
+          const after = await this.head(ctx.missionId);
+          const alternative = Object.values(after.elements).find(
+            (e): e is Optimisation =>
+              e.kind === 'optimisation' && e.alternativeOf === optimisationId,
+          );
+          if (alternative === undefined) throw new Error('Alternative introuvable après écriture.');
+          return {
+            version: committed.version,
+            alternative: { id: alternative.id, code: alternative.code, label: alternative.label },
+          };
+        } catch (error) {
+          const stale = error instanceof AuthError && error.code === 'STALE';
+          if (!stale || attempt === MAX_COMMIT_ATTEMPTS) throw error;
+        }
+      }
+      throw new AuthError('STALE');
+    } finally {
+      this.alternativesRunning.delete(lockKey);
+    }
   }
 
   // ------------------------------------------------------------------ confirmation
