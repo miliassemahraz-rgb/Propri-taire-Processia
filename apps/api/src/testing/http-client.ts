@@ -8,6 +8,11 @@ export interface Reply {
   body: any; // eslint-disable-line @typescript-eslint/no-explicit-any
 }
 
+export interface DownloadReply extends Reply {
+  headers: Headers;
+  bytes: Buffer;
+}
+
 /** Client HTTP de test : cookie de session, jeton CSRF et connexion complète (TOTP compris). */
 export class TestClient {
   cookie: string | undefined;
@@ -32,6 +37,21 @@ export class TestClient {
     const parsed = text === '' ? {} : JSON.parse(text);
     if (typeof parsed.csrfToken === 'string') this.csrf = parsed.csrfToken;
     return { status: res.status, body: parsed };
+  }
+
+  /** Téléchargement binaire (ZIP, WP-24) : statut, en-têtes et octets ; un corps JSON d'erreur est lu. */
+  async download(path: string): Promise<DownloadReply> {
+    const headers: Record<string, string> = {};
+    if (this.cookie !== undefined) headers['cookie'] = this.cookie;
+    const res = await fetch(`${this.base()}${path}`, { headers });
+    const bytes = Buffer.from(await res.arrayBuffer());
+    const isJson = (res.headers.get('content-type') ?? '').includes('json');
+    return {
+      status: res.status,
+      headers: res.headers,
+      bytes,
+      body: isJson ? JSON.parse(bytes.toString('utf8')) : {},
+    };
   }
 
   /** Dépôt multipart d'un fichier (champ `file`). */

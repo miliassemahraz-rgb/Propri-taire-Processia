@@ -134,6 +134,25 @@ La double authentification est obligatoire et n'est pas pré-enrôlée : à la p
 - Après la clôture, la tête est le TO-BE (version de cause `to_be_composition`) ; ses diagrammes se lisent par `GET bpmn/L0?version=<v>`.
 - Tests : `packages/model/src/ops/tobe.test.ts`, `apps/api/src/optimisations/pilot-tobe.test.ts` (sans base, XSD par `xmllint`), `apps/api/src/validation/tobe.int.test.ts` (PostgreSQL, MinIO, Mailpit, Chromium), `apps/web/src/lib/tobe.test.ts`, `e2e/tests/z-validation-tobe.spec.ts` (`E2E_SCREENSHOT=1` régénère `docs/wp/WP-23-validation-tobe.png`).
 
+## Rapport de mission, Excel complet et export BPMN (WP-24)
+
+- Page `/missions/<id>/exports` (lien « Exports ») : versions projetées (AS-IS validé, TO-BE recomposé ou tête), boutons « Rapport en Word / PDF / Excel » (tâche `export.create` du worker, suivie par `run.progress`), liste des fichiers produits, et « Télécharger le ZIP BPMN de l'AS-IS » / « du TO-BE ».
+- Routes (sous `/missions/:id`, 403 pour le validateur) : `GET exports/overview` ; `GET exports/report` (rapports produits) ; `POST exports/report` (corps `{ "format": "docx" | "pdf" | "xlsx" }`, `@RequiresPhase('transformation')` : 409 `PHASE_LOCKED` tant que l'AS-IS n'est pas validé) ; `GET exports/bpmn.zip?scope=as_is|to_be` (`@RequiresPhase('mapping')` ; 409 tant que la version demandée n'existe pas : AS-IS non validé, TO-BE non clos). Le téléchargement du rapport passe par `GET exports/:artifactId/download-url`.
+- Le rapport contient cinq parties (analyse, AS-IS avec images L0 à L2, diagnostic, TO-BE, gains) ; le classeur Excel reprend tous les tableaux du dossier d'analyse, puis « Constats », « Optimisations », « Décisions », « Matrice gain-effort », « Gains », « Hypothèses de calcul ». Le worker exige Chromium (images, PDF) et une police sans empattement (`Liberation Sans`).
+- Pour tester à la main : suivre la section WP-23 jusqu'à la clôture de la validation du TO-BE (ou s'arrêter avant : le rapport signale alors « validation non close »), puis ouvrir la page Exports.
+- Échantillons : `WP24_SAMPLES_DIR=<dossier>` avec `report.int.test.ts` écrit le rapport DOCX, PDF, XLSX et les deux ZIP BPMN du pilote ; `E2E_SCREENSHOT=1` régénère `docs/wp/WP-24-exports.png`.
+- Tests : `packages/exports/src/report.test.ts` (unitaire : cinq parties, images, déterminisme, Excel), `packages/exports/src/modeler.int.test.ts` (aller-retour dans le `Modeler` de bpmn-js, Chromium requis), `apps/api/src/exports/report.int.test.ts` (PostgreSQL, MinIO, Mailpit, Chromium, `xmllint` pour le XSD), `apps/web/src/lib/exports.test.ts`, `e2e/tests/z-exports.spec.ts`.
+
+### Export BPMN : ouverture manuelle dans Camunda Modeler et demo.bpmn.io (WP-24, critère 4)
+
+Vérification **manuelle**, à faire avec un poste graphique (les agents n'en ont pas) :
+
+1. Télécharger les deux archives depuis la page Exports, ou `curl` avec la session (voir « Comptes de développement ») : `GET /missions/<id>/exports/bpmn.zip?scope=as_is` puis `scope=to_be`.
+2. Décompresser. Chaque diagramme est un fichier : `L0.bpmn` (macroprocessus), `L1-<id>.bpmn`, `L2-<id>.bpmn`, `L3-<id>.bpmn`, plus `cartographie-complete.bpmn` (tous les diagrammes dans un seul fichier, ouvert sur le niveau 0).
+3. **Camunda Modeler** (8.x ou 5.x, schéma BPMN générique) : Fichier › Ouvrir, choisir `L0.bpmn`, puis un fichier `L2-….bpmn` et `cartographie-complete.bpmn`. Attendu : aucun message d'erreur ni de « contenu non analysable », couloirs (acteurs), tâches, passerelles et événements affichés, activités d'appel du niveau 0 repérables par leur symbole « + ». L'extension `processia` n'est pas affichée (elle est ignorée).
+4. **demo.bpmn.io** : glisser le même fichier dans la page. Attendu : identique (aucun avertissement).
+5. Joindre une capture au rapport du WP (la capture `docs/wp/WP-24-modeler.png` du dépôt vient du `Modeler` de bpmn-js, moteur commun aux deux outils, et non de l'application de bureau).
+
 ## Réinitialiser
 
 ```bash

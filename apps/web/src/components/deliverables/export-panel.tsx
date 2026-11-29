@@ -37,24 +37,32 @@ interface Props {
   missionId: string;
   /** Version du modèle présentée : celle que les exports reprendront. */
   version: number | null;
+  /** Le dossier d'analyse (WP-15) ou le rapport de mission (WP-24). */
+  kind?: 'dossier' | 'report';
+  /** Les boutons sont désactivés : l'export n'est pas encore possible. */
+  blocked?: boolean;
 }
 
 /**
- * Exports du dossier d'analyse : un bouton par format (tâche asynchrone du worker, suivie par
- * `run.progress`), puis la liste des fichiers produits, liés à leur version et à leur empreinte.
+ * Exports du dossier d'analyse ou du rapport de mission : un bouton par format (tâche asynchrone du
+ * worker, suivie par `run.progress`), puis la liste des fichiers produits, liés à leur version et à
+ * leur empreinte.
  */
-export function ExportPanel({ missionId, version }: Props) {
+export function ExportPanel({ missionId, version, kind = 'dossier', blocked = false }: Props) {
+  const isReport = kind === 'report';
   const { mode } = useMode();
   const [files, setFiles] = useState<ExportArtifactDto[] | null>(null);
   const [runs, setRuns] = useState<Record<string, ExportRunState>>({});
 
   const refresh = useCallback(async () => {
     try {
-      setFiles(await endpoints.listExports(missionId));
+      setFiles(
+        isReport ? await endpoints.listReports(missionId) : await endpoints.listExports(missionId),
+      );
     } catch (error) {
       showToast({ tone: 'error', title: errorMessage(error) });
     }
-  }, [missionId]);
+  }, [missionId, isReport]);
 
   useEffect(() => {
     void refresh();
@@ -127,7 +135,9 @@ export function ExportPanel({ missionId, version }: Props) {
 
   async function start(format: ExportFormat): Promise<void> {
     try {
-      const started = await endpoints.startExport(missionId, format);
+      const started = isReport
+        ? await endpoints.startReport(missionId, format)
+        : await endpoints.startExport(missionId, format);
       setRuns((previous) => ({
         ...previous,
         [started.runId]: { runId: started.runId, format, status: 'queued', progress: 0 },
@@ -154,22 +164,30 @@ export function ExportPanel({ missionId, version }: Props) {
   const active = Object.values(runs).filter(isExportActive);
 
   return (
-    <section aria-labelledby="deliverables-export" className="card stack">
+    <section
+      aria-labelledby={isReport ? 'report-export' : 'deliverables-export'}
+      className="card stack"
+      data-testid={`export-panel-${kind}`}
+    >
       <div className="stack-sm">
-        <h2 id="deliverables-export" className="h3">
-          {t('deliverables.export.heading')}
+        <h2 id={isReport ? 'report-export' : 'deliverables-export'} className="h3">
+          {t(isReport ? 'exportsPage.report.heading' : 'deliverables.export.heading')}
         </h2>
-        <p className="muted small">{t('deliverables.export.help')}</p>
+        <p className="muted small">
+          {t(isReport ? 'exportsPage.report.help' : 'deliverables.export.help')}
+        </p>
       </div>
       <div className="row">
         {EXPORT_FORMATS_ORDER.map((format) => (
           <Button
             key={format}
             variant="secondary"
-            isDisabled={busy.has(format) || version === null}
+            isDisabled={blocked || busy.has(format) || version === null}
             onPress={() => void start(format)}
           >
-            {t('deliverables.export.button', { format: formatName(format) })}
+            {t(isReport ? 'exportsPage.report.button' : 'deliverables.export.button', {
+              format: formatName(format),
+            })}
           </Button>
         ))}
       </div>

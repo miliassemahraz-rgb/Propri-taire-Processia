@@ -90,3 +90,32 @@ export async function apiRequest<S extends z.ZodType | undefined = undefined>(
   if (!data.success) throw new ApiRequestError('UNKNOWN', response.status, data.error.issues);
   return data.data as Result<S>;
 }
+
+/**
+ * Télécharge un fichier servi par l'API (réponse binaire, par exemple le ZIP BPMN). Les erreurs
+ * gardent leur code stable, comme pour `apiRequest`.
+ */
+export async function apiDownload(
+  path: string,
+): Promise<{ blob: Blob; disposition: string | null }> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_PREFIX}${path}`, { credentials: 'same-origin' });
+  } catch {
+    throw new ApiRequestError('NETWORK', 0);
+  }
+  if (!response.ok) {
+    let parsed: unknown;
+    try {
+      parsed = await response.json();
+    } catch {
+      parsed = undefined;
+    }
+    const error = apiErrorSchema.safeParse(parsed);
+    if (error.success) {
+      throw new ApiRequestError(error.data.code, response.status, error.data.details);
+    }
+    throw new ApiRequestError('UNKNOWN', response.status);
+  }
+  return { blob: await response.blob(), disposition: response.headers.get('content-disposition') };
+}

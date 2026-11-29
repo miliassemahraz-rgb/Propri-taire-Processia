@@ -1,5 +1,7 @@
 import type { DocBlock, DocSection, DocTable, DossierDocument } from '@processia/contracts';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { t } from '@processia/i18n';
+import type { DiagramImage } from '../report/images.js';
 
 const STYLE = `
   @page { size: A4 landscape; margin: 14mm 12mm 16mm 12mm; }
@@ -22,7 +24,16 @@ const STYLE = `
     overflow-wrap: anywhere; white-space: pre-line; }
   thead th { background: #e4e9f4; }
   tbody th { background: #f4f6fa; font-weight: 700; }
+  figure { margin: 0 0 6mm; break-inside: avoid; text-align: center; }
+  figure img { max-width: 100%; max-height: 150mm; }
 `;
+
+export interface DossierHtmlOptions {
+  /** Images des blocs `figure` (rapport de mission), par identifiant de figure. */
+  images?: ReadonlyMap<string, DiagramImage> | undefined;
+}
+
+type Images = DossierHtmlOptions['images'];
 
 function Table({ table, id }: { table: DocTable; id: string }) {
   return (
@@ -62,24 +73,51 @@ function Table({ table, id }: { table: DocTable; id: string }) {
   );
 }
 
-function Block({ block, id }: { block: DocBlock; id: string }) {
+function Figure({
+  block,
+  images,
+}: {
+  block: Extract<DocBlock, { type: 'figure' }>;
+  images: Images;
+}) {
+  const image = images?.get(block.id);
+  return (
+    <figure aria-labelledby={`f-${block.id}`}>
+      <h3 id={`f-${block.id}`}>{block.caption}</h3>
+      {image === undefined ? (
+        <p className="empty">{t('exports.report.figure.missing')}</p>
+      ) : (
+        <img
+          src={`data:image/png;base64,${Buffer.from(image.png).toString('base64')}`}
+          alt={block.alt}
+          width={image.width}
+          height={image.height}
+        />
+      )}
+    </figure>
+  );
+}
+
+function Block({ block, id, images }: { block: DocBlock; id: string; images: Images }) {
   if (block.type === 'paragraph') return <p>{block.text}</p>;
   if (block.type === 'note') return <p className="note">{block.text}</p>;
+  if (block.type === 'heading') return <h3>{block.text}</h3>;
+  if (block.type === 'figure') return <Figure block={block} images={images} />;
   return <Table table={block.table} id={id} />;
 }
 
-function Section({ section }: { section: DocSection }) {
+function Section({ section, images }: { section: DocSection; images: Images }) {
   return (
     <section className="deliverable" aria-labelledby={`h-${section.id}`}>
       <h2 id={`h-${section.id}`}>{section.title}</h2>
       {section.blocks.map((block, index) => (
-        <Block key={index} block={block} id={`t-${section.id}-${index}`} />
+        <Block key={index} block={block} id={`t-${section.id}-${index}`} images={images} />
       ))}
     </section>
   );
 }
 
-function Dossier({ doc }: { doc: DossierDocument }) {
+function Dossier({ doc, images }: { doc: DossierDocument; images: Images }) {
   return (
     <html lang={doc.language}>
       <head>
@@ -107,9 +145,9 @@ function Dossier({ doc }: { doc: DossierDocument }) {
         </header>
         <main>
           {doc.deliverables.map((section) => (
-            <Section key={section.id} section={section} />
+            <Section key={section.id} section={section} images={images} />
           ))}
-          <Section section={doc.annex} />
+          <Section section={doc.annex} images={images} />
         </main>
       </body>
     </html>
@@ -121,6 +159,6 @@ function Dossier({ doc }: { doc: DossierDocument }) {
  * imprimé en PDF par Chromium. Titres h1 à h3 (signets), tableaux à en-têtes de colonnes et de
  * lignes (`<th scope>`), `lang="fr"` : le PDF balisé en hérite.
  */
-export function renderDossierHtml(doc: DossierDocument): string {
-  return `<!doctype html>${renderToStaticMarkup(<Dossier doc={doc} />)}`;
+export function renderDossierHtml(doc: DossierDocument, options: DossierHtmlOptions = {}): string {
+  return `<!doctype html>${renderToStaticMarkup(<Dossier doc={doc} images={options.images} />)}`;
 }

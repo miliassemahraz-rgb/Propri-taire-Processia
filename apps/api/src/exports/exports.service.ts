@@ -6,10 +6,12 @@ import {
   EXPORT_FORMATS,
   EXPORT_RUN_KIND,
   PRESIGNED_URL_TTL_SECONDS,
+  REPORT_PURPOSE,
   SUBMISSION_PURPOSE,
   type DeliverablesPreviewDto,
   type ExportArtifactDto,
   type ExportFormat,
+  type ExportsOverviewDto,
   type PresignedUrlDto,
   type StartExportResult,
 } from '@processia/contracts';
@@ -27,14 +29,20 @@ import {
   type MissionTx,
 } from '@processia/db';
 import {
+  asIsDiagramModel,
   buildDossier,
+  buildReport,
   EXPORT_FORMAT_META,
   renderDocx,
+  renderFigureImages,
   renderPdf,
   renderXlsx,
   sha256Hex,
+  type DiagramImage,
   type DossierInput,
+  type ReportDecision,
 } from '@processia/exports';
+import { activeDecisions, deliverableView, type BusinessModel } from '@processia/model';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { AuthError } from '../auth/errors.js';
@@ -45,6 +53,8 @@ import { ModelService } from '../model/model.service.js';
 import type { MissionContext } from '../policy/mission-context.js';
 import { updateRun } from '../sources/runs.js';
 import { artifactKey, StorageService } from '../storage/storage.service.js';
+import { loadDecisions } from '../validation/decisions.js';
+import { reportVersions } from './versions.js';
 
 const jobDataSchema = z.object({
   missionId: z.string().uuid(),
@@ -54,6 +64,14 @@ const jobDataSchema = z.object({
   modelVersion: z.number().int().nonnegative(),
   /** Export joint à une soumission : version figée, artefact lié à la soumission (WP-16). */
   submissionId: z.string().uuid().optional(),
+  /** Rapport de mission (WP-24) : versions figées de l'AS-IS validé et du TO-BE. */
+  report: z
+    .object({
+      asIsVersion: z.number().int().positive(),
+      toBeVersion: z.number().int().positive(),
+      closed: z.boolean(),
+    })
+    .optional(),
 });
 export type ExportJobData = z.infer<typeof jobDataSchema>;
 
@@ -73,6 +91,11 @@ export function slugify(name: string): string {
 /** `dossier-analyse-<mission>-v<version>.<extension>` */
 export function exportFilename(missionName: string, version: number, format: ExportFormat): string {
   return `dossier-analyse-${slugify(missionName)}-v${version}.${EXPORT_FORMAT_META[format].extension}`;
+}
+
+/** `rapport-mission-<mission>-v<version du TO-BE>.<extension>` */
+export function reportFilename(missionName: string, version: number, format: ExportFormat): string {
+  return `rapport-mission-${slugify(missionName)}-v${version}.${EXPORT_FORMAT_META[format].extension}`;
 }
 
 type ArtifactRow = typeof artifacts.$inferSelect;
@@ -113,13 +136,16 @@ export class ExportsService implements OnModuleInit {
 
   // ------------------------------------------------------------------ entrées du dossier
 
-  /** Modèle d'une version (tête par défaut), sources et mission : tout ce que `buildDossier` consomme. */
-  private async loadInput(
+  /** Mission, client et sources : le contexte commun du dossier et du rapport. */
+  private async loadContext(
     tx: MissionTx,
     missionId: string,
-    version: number | undefined,
-  ): Promise<{ input: DossierInput; version: number; missionName: string }> {
-    const { version: target, model } = await this.models.getModel(tx, missionId, version);
+    target: number,
+  ): Promise<{
+    mission: { name: string; clientName: string };
+    sources: DossierInput['sources'];
+    producedAt: string;
+  }> {
     const [mission] = await tx
       .select({ name: missions.name, createdAt: missions.createdAt, clientName: clients.name })
       .from(missions)
@@ -134,21 +160,80 @@ export class ExportsService implements OnModuleInit {
       .limit(1);
     const rows = await tx.select().from(sources).orderBy(asc(sources.createdAt), asc(sources.id));
     return {
-      version: target,
-      missionName: mission.name,
-      input: {
-        model,
-        sources: rows.map((s) => ({
-          id: s.id,
-          kind: s.kind as 'free_text' | 'answer' | 'document',
-          title: s.title,
-          revision: s.revision,
-        })),
-        mission: { name: mission.name, clientName: mission.clientName },
-        // Version 0 (modèle vide) : la date de création de la mission.
-        producedAt: (row?.createdAt ?? mission.createdAt).toISOString(),
-      },
+      mission: { name: mission.name, clientName: mission.clientName },
+      sources: rows.map((s) => ({
+        id: s.id,
+        kind: s.kind as 'free_text' | 'answer' | 'document',
+        title: s.title,
+        revision: s.revision,
+      })),
+      // Version 0 (modèle vide) : la date de création de la mission.
+      producedAt: (row?.createdAt ?? mission.createdAt).toISOString(),
     };
+  }
+
+  /** Modèle d'une version (tête par défaut), sources et mission : tout ce que `buildDossier` consomme. */
+  private async loadInput(
+    tx: MissionTx,
+    missionId: string,
+    version: number | undefined,
+  ): Promise<{ input: DossierInput; version: number; missionName: string }> {
+    const { version: target, model } = await this.models.getModel(tx, missionId, version);
+    const context = await this.loadContext(tx, missionId, target);
+    return {
+      version: target,
+      missionName: context.mission.name,
+      input: { model, ...context },
+    };
+  }
+
+  // ------------------------------------------------------------------ rapport de mission (WP-24)
+
+  /** Ce que le rapport projettera aujourd'hui : versions et compteurs, pour la page « Exports ». */
+  async overview(tx: MissionTx, missionId: string): Promise<ExportsOverviewDto> {
+    const versions = await reportVersions(tx, missionId);
+    const headVersion = await this.models.headVersion(tx, missionId);
+    const source = versions.toBe ?? headVersion;
+    let optimisationCount = 0;
+    let findingCount = 0;
+    if (source > 0) {
+      const { model } = await this.models.getModel(tx, missionId, source);
+      const view = deliverableView(model);
+      optimisationCount = Object.values(view.elements).filter(
+        (e) => e.kind === 'optimisation',
+      ).length;
+      findingCount = Object.values(view.elements).filter((e) => e.kind === 'finding').length;
+    }
+    return {
+      asIsVersion: versions.asIs,
+      headVersion,
+      toBeVersion: versions.toBe,
+      optimisationCount,
+      findingCount,
+    };
+  }
+
+  /**
+   * Fige les versions du rapport et met la tâche en file. L'AS-IS est la version de la soumission
+   * `as_is` validée ; le TO-BE est la version recomposée à la clôture, sinon la tête (la validation
+   * du TO-BE n'est alors pas close : le rapport le dit). Sans AS-IS validé : `PHASE_LOCKED`.
+   */
+  async startReport(
+    ctx: MissionContext,
+    userId: string,
+    format: ExportFormat,
+  ): Promise<StartExportResult> {
+    const frozen = await ctx.run(async (tx) => {
+      const versions = await reportVersions(tx, ctx.missionId);
+      if (versions.asIs === null) throw new AuthError('PHASE_LOCKED');
+      const head = await this.models.headVersion(tx, ctx.missionId);
+      return {
+        asIsVersion: versions.asIs,
+        toBeVersion: versions.toBe ?? head,
+        closed: versions.toBe !== null,
+      };
+    });
+    return this.start(ctx, userId, format, undefined, frozen);
   }
 
   /** Aperçu HTML des 4 livrables : le même document que celui des exports. */
@@ -168,6 +253,16 @@ export class ExportsService implements OnModuleInit {
       .select()
       .from(artifacts)
       .where(eq(artifacts.purpose, DOSSIER_PURPOSE))
+      .orderBy(desc(artifacts.createdAt), desc(artifacts.id));
+    return rows.map(toExportDto);
+  }
+
+  /** Fichiers du rapport de mission (finalité `mission_report`), du plus récent au plus ancien. */
+  async listReports(tx: MissionTx): Promise<ExportArtifactDto[]> {
+    const rows = await tx
+      .select()
+      .from(artifacts)
+      .where(eq(artifacts.purpose, REPORT_PURPOSE))
       .orderBy(desc(artifacts.createdAt), desc(artifacts.id));
     return rows.map(toExportDto);
   }
@@ -196,10 +291,14 @@ export class ExportsService implements OnModuleInit {
     format: ExportFormat,
     /** Export d'une version figée jointe à une soumission (WP-16), au lieu de la tête. */
     frozen?: { submissionId: string; modelVersion: number },
+    /** Rapport de mission : versions de l'AS-IS validé et du TO-BE (WP-24). */
+    report?: { asIsVersion: number; toBeVersion: number; closed: boolean },
   ): Promise<StartExportResult> {
     const created = await ctx.run(async (tx) => {
       const modelVersion =
-        frozen?.modelVersion ?? (await this.models.headVersion(tx, ctx.missionId));
+        report?.toBeVersion ??
+        frozen?.modelVersion ??
+        (await this.models.headVersion(tx, ctx.missionId));
       const [run] = await tx
         .insert(analysisRuns)
         .values({
@@ -221,6 +320,7 @@ export class ExportsService implements OnModuleInit {
       format,
       modelVersion: created.modelVersion,
       ...(frozen === undefined ? {} : { submissionId: frozen.submissionId }),
+      ...(report === undefined ? {} : { report }),
     };
     try {
       const jobId = await this.jobs.send(JOB_QUEUES.exportCreate, data);
@@ -250,15 +350,13 @@ export class ExportsService implements OnModuleInit {
       );
     try {
       await progress(5);
-      const loaded = await withMission(this.db, missionId, (tx) =>
-        this.loadInput(tx, missionId, data.modelVersion),
-      );
-      const doc = buildDossier(loaded.input);
-      await progress(30);
-      const bytes = await this.render(data.format, doc, loaded.input.producedAt);
+      const produced =
+        data.report === undefined
+          ? await this.produceDossier(data, progress)
+          : await this.produceReport(data, data.report, progress);
+      const { bytes, version, filename } = produced;
       await progress(80);
       const artifactId = randomUUID();
-      const filename = exportFilename(loaded.missionName, loaded.version, data.format);
       const storageKey = artifactKey(missionId, artifactId, filename);
       await this.storage.putArtifact(storageKey, bytes, EXPORT_FORMAT_META[data.format].mime);
       await withMission(this.db, missionId, async (tx) => {
@@ -266,8 +364,13 @@ export class ExportsService implements OnModuleInit {
           id: artifactId,
           missionId,
           kind: data.format,
-          purpose: data.submissionId === undefined ? DOSSIER_PURPOSE : SUBMISSION_PURPOSE,
-          modelVersion: loaded.version,
+          purpose:
+            data.report !== undefined
+              ? REPORT_PURPOSE
+              : data.submissionId === undefined
+                ? DOSSIER_PURPOSE
+                : SUBMISSION_PURPOSE,
+          modelVersion: version,
           storageKey,
           sha256: sha256Hex(bytes),
           createdBy: data.userId,
@@ -284,14 +387,14 @@ export class ExportsService implements OnModuleInit {
         await updateRun(tx, missionId, runId, null, {
           status: 'succeeded',
           progress: 100,
-          resultVersion: loaded.version,
+          resultVersion: version,
         });
         if (data.submissionId === undefined) {
           await tx.insert(notifications).values({
             userId: data.userId,
             missionId,
             kind: 'export.done',
-            payload: { runId, artifactId, format: data.format, version: loaded.version },
+            payload: { runId, artifactId, format: data.format, version },
           });
         }
       });
@@ -312,6 +415,98 @@ export class ExportsService implements OnModuleInit {
         });
       });
     }
+  }
+
+  private async produceDossier(
+    data: ExportJobData,
+    progress: (value: number) => Promise<unknown>,
+  ): Promise<{ bytes: Uint8Array; version: number; filename: string }> {
+    const loaded = await withMission(this.db, data.missionId, (tx) =>
+      this.loadInput(tx, data.missionId, data.modelVersion),
+    );
+    const doc = buildDossier(loaded.input);
+    await progress(30);
+    const bytes = await this.render(data.format, doc, loaded.input.producedAt);
+    return {
+      bytes,
+      version: loaded.version,
+      filename: exportFilename(loaded.missionName, loaded.version, data.format),
+    };
+  }
+
+  /**
+   * Rapport de mission : AS-IS validé, diagnostic et TO-BE aux versions figées au lancement. Les
+   * images des diagrammes (`bpmn-js` puis `resvg`) ne sont produites que pour Word et PDF. Les
+   * diagrammes de l'AS-IS reprennent la disposition de la version du TO-BE : ce que voit le consultant.
+   */
+  private async produceReport(
+    data: ExportJobData,
+    report: NonNullable<ExportJobData['report']>,
+    progress: (value: number) => Promise<unknown>,
+  ): Promise<{ bytes: Uint8Array; version: number; filename: string }> {
+    const { missionId } = data;
+    const loaded = await withMission(this.db, missionId, async (tx) => {
+      const asIs = await this.models.getModel(tx, missionId, report.asIsVersion);
+      const toBe = await this.models.getModel(tx, missionId, report.toBeVersion);
+      const context = await this.loadContext(tx, missionId, report.toBeVersion);
+      const decisions = report.closed
+        ? undefined
+        : new Map<string, ReportDecision>(
+            [...activeDecisions(await loadDecisions(tx)).entries()].map(([id, d]) => [
+              id,
+              {
+                value: d.value,
+                cause: d.cause,
+                cascadeFrom: d.cascadeFrom,
+                comment: d.comment,
+                at: d.at,
+              },
+            ]),
+          );
+      return { asIs: asIs.model, toBe: toBe.model, context, decisions };
+    });
+    const result = buildReport({
+      asIs: loaded.asIs,
+      toBe: loaded.toBe,
+      toBeClosed: report.closed,
+      decisions: loaded.decisions,
+      sources: loaded.context.sources,
+      mission: loaded.context.mission,
+      producedAt: loaded.context.producedAt,
+    });
+    await progress(20);
+    let images: Map<string, DiagramImage> | undefined;
+    if (data.format !== 'xlsx') {
+      const drawn: BusinessModel = {
+        ...asIsDiagramModel(loaded.asIs),
+        layout: loaded.toBe.layout,
+      };
+      images = await renderFigureImages(drawn, result.figures, {
+        executablePath: this.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+      });
+    }
+    await progress(60);
+    const { producedAt } = loaded.context;
+    let bytes: Uint8Array;
+    switch (data.format) {
+      case 'docx':
+        bytes = await renderDocx(result.document, producedAt, { images });
+        break;
+      case 'xlsx':
+        bytes = await renderXlsx(result.document, producedAt, { tables: result.sheets });
+        break;
+      case 'pdf':
+        bytes = await renderPdf(result.document, {
+          executablePath: this.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+          images,
+        });
+        break;
+    }
+    return {
+      bytes,
+      version: report.toBeVersion,
+      filename: reportFilename(loaded.context.mission.name, report.toBeVersion, data.format),
+    };
   }
 
   private render(

@@ -1,6 +1,6 @@
 /**
- * @processia/exports : moteur d'exports du dossier d'analyse (WP-15) ; le rapport de mission et
- * le BPMN s'y ajouteront (WP-24). Un document neutre (`DossierDocument`, issu de
+ * @processia/exports : moteur d'exports du dossier d'analyse (WP-15) et du rapport de mission
+ * (WP-24, images des diagrammes comprises). Un document neutre (`DossierDocument`, issu de
  * `deliverableView` et du catalogue i18n) est restitué par un adaptateur par format.
  */
 import { createHash } from 'node:crypto';
@@ -11,10 +11,23 @@ export const PACKAGE_NAME = '@processia/exports' as const;
 export { buildDossier, documentTables } from './dossier/build.js';
 export type { DossierInput, DossierSource } from './dossier/build.js';
 export { renderDocx } from './docx/render.js';
+export type { DocxOptions } from './docx/render.js';
 export { renderXlsx, sheetName } from './xlsx/render.js';
+export type { XlsxOptions } from './xlsx/render.js';
 export { renderDossierHtml } from './pdf/template.js';
+export type { DossierHtmlOptions } from './pdf/template.js';
 export { renderPdf } from './pdf/render.js';
 export type { PdfOptions } from './pdf/render.js';
+export {
+  asIsDiagramModel,
+  buildReport,
+  figureId,
+  reportDiagrams,
+  toBeDiagramModel,
+} from './report/build.js';
+export type { ReportDecision, ReportFigure, ReportInput, ReportResult } from './report/build.js';
+export { renderFigureImages, renderSvgs, svgToPng, unquoteUrls } from './report/images.js';
+export type { DiagramImage, ImageOptions } from './report/images.js';
 
 /** Type MIME et extension de chaque format d'export. */
 export const EXPORT_FORMAT_META: Record<ExportFormat, { mime: string; extension: string }> = {
