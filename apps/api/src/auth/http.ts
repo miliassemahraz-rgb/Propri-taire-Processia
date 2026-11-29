@@ -24,6 +24,17 @@ export const SESSION_ONLY_KEY = 'processia:session-only';
 export const SessionOnly = (): MethodDecorator & ClassDecorator =>
   SetMetadata(SESSION_ONLY_KEY, true);
 
+/**
+ * Route ouverte à tout compte connecté, sans droit de la matrice : la réponse ne porte que sur le
+ * compte lui-même (notifications) ou est filtrée par le service selon le demandeur (liste des
+ * missions visibles). Sur une route `:missionId`, `PolicyGuard` vérifie quand même que la mission
+ * est visible (404 sinon). Réservé aux lectures et aux actions personnelles : le test des routes
+ * (`policy/routes.test.ts`) interdit `@Authenticated()` sur une écriture de mission.
+ */
+export const AUTHENTICATED_KEY = 'processia:authenticated';
+export const Authenticated = (): MethodDecorator & ClassDecorator =>
+  SetMetadata(AUTHENTICATED_KEY, true);
+
 /** Contexte d'authentification posé par la garde globale. */
 export const CurrentAuth = createParamDecorator((_data: unknown, context: ExecutionContext) => {
   const auth = context.switchToHttp().getRequest<AuthedRequest>().auth;

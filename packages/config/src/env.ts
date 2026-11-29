@@ -66,6 +66,9 @@ export const envSchema = z.object({
   /** Table de prix JSON (euros par million de jetons) pour l'estimation du coût. */
   AI_PRICE_TABLE: z.string().min(2).optional(),
 
+  // Journalisation pino (WP-25) : niveau minimal des messages écrits sur la sortie standard.
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+
   // Export PDF (WP-15) : Chromium du worker. Absent : celui que Playwright a installé.
   PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: z.string().min(1).optional(),
 });
