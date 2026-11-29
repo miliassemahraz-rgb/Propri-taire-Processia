@@ -1,10 +1,11 @@
-import type { DocTable, DossierDocument } from '@processia/contracts';
+import type { DocBlock, DocTable, DossierDocument } from '@processia/contracts';
 import { t } from '@processia/i18n';
 import {
   AlignmentType,
   Document,
   Footer,
   HeadingLevel,
+  ImageRun,
   Packer,
   PageNumber,
   PageOrientation,
@@ -17,6 +18,7 @@ import {
   TextRun,
   WidthType,
 } from 'docx';
+import type { DiagramImage } from '../report/images.js';
 import { normalizeZip } from '../zip.js';
 
 /** A4 en paysage, marges de 1,27 cm : largeur utile en vingtièmes de point. */
@@ -119,15 +121,58 @@ const body = (text: string, italics = false): Paragraph =>
 
 type Child = Paragraph | Table;
 
+/** Image maximale d'un diagramme dans la page A4 paysage, en pixels (96 ppp). */
+const MAX_IMAGE_WIDTH = 980;
+const MAX_IMAGE_HEIGHT = 600;
+
+export interface DocxOptions {
+  /** Images des blocs `figure` (rapport de mission), par identifiant de figure. */
+  images?: ReadonlyMap<string, DiagramImage> | undefined;
+}
+
+function figureChildren(
+  block: Extract<DocBlock, { type: 'figure' }>,
+  images: DocxOptions['images'],
+): Child[] {
+  const children: Child[] = [heading(block.caption, HeadingLevel.HEADING_3)];
+  const image = images?.get(block.id);
+  if (image === undefined) {
+    children.push(body(t('exports.report.figure.missing'), true));
+    return children;
+  }
+  const scale = Math.min(1, MAX_IMAGE_WIDTH / image.width, MAX_IMAGE_HEIGHT / image.height);
+  children.push(
+    new Paragraph({
+      spacing: { after: 160 },
+      alignment: AlignmentType.CENTER,
+      keepLines: true,
+      children: [
+        new ImageRun({
+          type: 'png',
+          data: Buffer.from(image.png),
+          transformation: {
+            width: Math.max(1, Math.round(image.width * scale)),
+            height: Math.max(1, Math.round(image.height * scale)),
+          },
+          altText: { name: block.id, title: block.caption, description: block.alt },
+        }),
+      ],
+    }),
+  );
+  return children;
+}
+
 function sectionChildren(
-  doc: DossierDocument,
   section: DossierDocument['annex'],
   pageBreak: boolean,
+  images: DocxOptions['images'],
 ): Child[] {
   const children: Child[] = [heading(section.title, HeadingLevel.HEADING_1, pageBreak)];
   for (const block of section.blocks) {
     if (block.type === 'paragraph') children.push(body(block.text));
     else if (block.type === 'note') children.push(body(block.text, true));
+    else if (block.type === 'heading') children.push(heading(block.text, HeadingLevel.HEADING_2));
+    else if (block.type === 'figure') children.push(...figureChildren(block, images));
     else {
       children.push(heading(block.table.caption, HeadingLevel.HEADING_2));
       children.push(
@@ -144,7 +189,11 @@ function sectionChildren(
  * en-têtes de tableau répétés, A4 paysage. Les octets ne dépendent que du document : dates du
  * paquet fixées à `producedAt`.
  */
-export async function renderDocx(doc: DossierDocument, producedAt: string): Promise<Uint8Array> {
+export async function renderDocx(
+  doc: DossierDocument,
+  producedAt: string,
+  options: DocxOptions = {},
+): Promise<Uint8Array> {
   const date = new Date(producedAt);
   const cover: Child[] = [
     new Paragraph({
@@ -169,8 +218,8 @@ export async function renderDocx(doc: DossierDocument, producedAt: string): Prom
     ...doc.notices.map((notice) => body(notice, true)),
   ];
   const sections = [
-    ...doc.deliverables.map((section) => sectionChildren(doc, section, true)),
-    sectionChildren(doc, doc.annex, true),
+    ...doc.deliverables.map((section) => sectionChildren(section, true, options.images)),
+    sectionChildren(doc.annex, true, options.images),
   ].flat();
   const document = new Document({
     creator: 'Processia',
@@ -189,6 +238,14 @@ export async function renderDocx(doc: DossierDocument, producedAt: string): Prom
           next: 'Normal',
           quickFormat: true,
           run: { font: FONT, size: 32, bold: true, color: '1F3A8A' },
+        },
+        {
+          id: 'Heading3',
+          name: 'Heading 3',
+          basedOn: 'Normal',
+          next: 'Normal',
+          quickFormat: true,
+          run: { font: FONT, size: 22, bold: true, color: '1A1D23' },
         },
         {
           id: 'Heading2',

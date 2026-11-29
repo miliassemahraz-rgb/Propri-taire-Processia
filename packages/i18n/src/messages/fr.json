@@ -1059,6 +1059,201 @@
       "unknownSource": "Source indisponible",
       "ellipsis": "…",
       "circuitLine": "{circuit} : {description}"
+    },
+    "report": {
+      "title": "Rapport de mission",
+      "subtitle": "{mission} · {client}",
+      "part": {
+        "analysis": "1. Analyse",
+        "as_is": "2. AS-IS",
+        "diagnostic": "3. Diagnostic",
+        "to_be": "4. TO-BE",
+        "gains": "5. Gains estimés",
+        "annex": "Annexe : sources"
+      },
+      "cover": {
+        "asIs": "AS-IS validé",
+        "asIsValue": "Version {version} du modèle",
+        "toBe": "TO-BE",
+        "toBeClosedValue": "Recomposé à la clôture de la validation : version {version} du modèle",
+        "toBeOpenValue": "Validation non close : version {version} du modèle (tête)",
+        "content": "Contenu du rapport",
+        "contentValue": "{findings} constat(s), {optimisations} optimisation(s), {accepted} acceptée(s) par le validateur"
+      },
+      "notice": {
+        "noHypothesis": "Ce rapport ne contient aucune hypothèse non décidée : seuls figurent les éléments confirmés par un consultant ou validés par le client.",
+        "gains": "Les gains sont des ordres de grandeur calculés de façon déterministe à partir d’hypothèses de calcul visibles (partie 5). Ils ne sont pas des engagements.",
+        "toBeOpen": "La validation du TO-BE n’est pas close : les optimisations figurent avec la décision du validateur quand elle existe, et le TO-BE n’est pas encore recomposé.",
+        "asIsOnly": "Le rapport reprend l’AS-IS validé par le client (version figée) ; le diagnostic et le TO-BE viennent de la version la plus récente."
+      },
+      "intro": {
+        "analysis": "Fiche métier, glossaire, acteurs et matrice RACI de l’AS-IS validé. Les objets de données, les flux et le registre des règles figurent dans le dossier d’analyse et dans le classeur Excel.",
+        "asIs": "Cartographie validée par le client, du niveau 0 (macroprocessus) au niveau 2 (tâches d’un processus). Chaque diagramme est suivi de son titre et d’une alternative textuelle.",
+        "diagnostic": "Constats relevés dans l’AS-IS puis confirmés par un consultant : gaspillages, flux et délais, organisation, risques et conformité.",
+        "toBe": "Optimisations proposées, décision du validateur pour chacune (avec la cascade éventuelle) et matrice gain × effort.",
+        "gains": "Gains estimés de chaque optimisation, avec leurs hypothèses de calcul et la formule."
+      },
+      "figure": {
+        "L0": "Niveau 0 : macroprocessus de l’entreprise",
+        "L1": "Niveau 1 : {code} · {label}",
+        "L2": "Niveau 2 : {code} · {label}",
+        "alt": "Diagramme BPMN du {caption}. Ordre de lecture : {steps}.",
+        "altEmpty": "Diagramme BPMN du {caption}.",
+        "altMore": "et {count} autre(s) élément(s)",
+        "missing": "Image indisponible pour ce diagramme.",
+        "count": "{count} diagramme(s) du niveau {level}."
+      },
+      "sheet": {
+        "asIsMap": "AS-IS",
+        "findingsByFamily": "Constats par famille",
+        "findings": "Constats",
+        "optimisations": "Optimisations",
+        "decisions": "Décisions",
+        "matrix": "Matrice gain-effort",
+        "matrixList": "Positions matrice",
+        "gains": "Gains",
+        "gainTotals": "Total des gains",
+        "assumptions": "Hypothèses de calcul"
+      },
+      "caption": {
+        "asIsMap": "Macroprocessus de l’AS-IS",
+        "findingsByFamily": "Constats par famille",
+        "findings": "Constats confirmés",
+        "optimisations": "Optimisations soumises au validateur",
+        "decisions": "Décisions du validateur",
+        "matrix": "Matrice gain × effort (gain en ligne, effort en colonne)",
+        "matrixList": "Positions des optimisations sur la matrice",
+        "gains": "Gains estimés par optimisation",
+        "gainTotals": "Total estimé des optimisations acceptées",
+        "assumptions": "Hypothèses de calcul des gains"
+      },
+      "empty": {
+        "asIsMap": "Aucun macroprocessus dans l’AS-IS.",
+        "findingsByFamily": "Aucun constat.",
+        "findings": "Aucun constat confirmé pour le moment.",
+        "optimisations": "Aucune optimisation soumise pour le moment.",
+        "decisions": "Aucune décision du validateur pour le moment.",
+        "matrix": "Aucune optimisation à placer sur la matrice.",
+        "matrixList": "Aucune optimisation à placer sur la matrice.",
+        "gains": "Aucun gain estimé pour le moment.",
+        "gainTotals": "Aucune optimisation acceptée : aucun total à présenter.",
+        "assumptions": "Aucune hypothèse de calcul.",
+        "figures": "Aucun diagramme dans l’AS-IS."
+      },
+      "col": {
+        "macro": "Macroprocessus",
+        "processes": "Processus",
+        "tasks": "Tâches",
+        "steps": "Étapes",
+        "family": "Famille",
+        "count": "Nombre de constats",
+        "severity": "Gravité",
+        "location": "Localisation",
+        "evidence": "Justification",
+        "detection": "Origine",
+        "findingsTreated": "Constats traités",
+        "automation": "Type d’automatisation",
+        "gainScore": "Gain (note sur 5)",
+        "effortScore": "Effort (note sur 5)",
+        "quickWin": "Gain rapide",
+        "alternativeOf": "Alternative à",
+        "decision": "Décision",
+        "cause": "Cause",
+        "comment": "Commentaire du validateur",
+        "decidedAt": "Date",
+        "effortWhy": "Justification de l’effort",
+        "drivers": "Facteurs d’effort",
+        "touched": "Éléments modifiés",
+        "added": "Éléments ajoutés",
+        "gainRow": "Gain (note)",
+        "effortRow": "Effort (note)",
+        "timeLow": "Temps évité, bas (h/an)",
+        "timeHigh": "Temps évité, haut (h/an)",
+        "costLow": "Coût évité, bas (€/an)",
+        "costHigh": "Coût évité, haut (€/an)",
+        "errorsLow": "Erreurs évitées, bas (par an)",
+        "errorsHigh": "Erreurs évitées, haut (par an)",
+        "formula": "Formule",
+        "measure": "Gain",
+        "low": "Bas",
+        "high": "Haut",
+        "unit": "Unité",
+        "optimisation": "Optimisation",
+        "assumption": "Hypothèse",
+        "value": "Valeur",
+        "origin": "Origine de la valeur",
+        "ref": "Référence"
+      },
+      "decision": {
+        "accepted": "Acceptée",
+        "rejected": "Refusée",
+        "undecided": "À décider",
+        "cause": {
+          "direct": "Décision directe",
+          "cascade": "Cascade depuis {code}"
+        }
+      },
+      "assumptionOrigin": {
+        "standard_ratio": "ratio standard",
+        "model_indicator": "indicateur du modèle",
+        "ai": "estimation de l’IA",
+        "consultant": "valeur du consultant"
+      },
+      "severity": {
+        "1": "mineure",
+        "2": "importante",
+        "3": "critique"
+      },
+      "detection": {
+        "rule": "Règle automatique",
+        "ai": "Proposé par l’IA"
+      },
+      "automation": {
+        "rules_notifications": "Règles et notifications",
+        "documents": "Documents",
+        "integration": "Intégration",
+        "ai_agent": "Agent IA",
+        "organisational": "Organisation"
+      },
+      "driver": {
+        "engine_configuration": "Configuration du moteur",
+        "new_extension": "Nouvelle extension",
+        "integration": "Intégration",
+        "organisational_change": "Changement d’organisation",
+        "data_migration": "Reprise de données"
+      },
+      "findingFamily": {
+        "waste": "Gaspillages",
+        "flow_and_delay": "Flux et délais",
+        "organisation": "Organisation",
+        "risk_compliance": "Risques et conformité"
+      },
+      "findingType": {
+        "rekeying": "Ressaisie",
+        "repetitive_task": "Tâche répétitive",
+        "duplicate": "Doublon",
+        "redundant_control": "Contrôle redondant",
+        "useless_validation_loop": "Boucle de validation inutile",
+        "bottleneck": "Goulet d’étranglement",
+        "waiting_time": "Temps d’attente",
+        "flow_break": "Rupture de flux",
+        "paper_or_email_transfer": "Transfert par papier ou courriel",
+        "task_without_owner": "Tâche sans responsable",
+        "incompatible_roles": "Rôles incompatibles",
+        "single_person_dependency": "Dépendance à une seule personne",
+        "missing_control": "Contrôle manquant",
+        "missing_traceability": "Traçabilité manquante",
+        "uncovered_obligation": "Obligation non couverte"
+      },
+      "value": {
+        "range": "de {low} à {high} {unit}",
+        "score": "{score} sur 5",
+        "none": "aucune",
+        "axisGain": "Gain {score}",
+        "axisEffort": "Effort {score}",
+        "cornerLabel": "Gain ↓ · Effort →",
+        "codeLine": "{code} · {label}"
+      }
     }
   },
   "deliverables": {

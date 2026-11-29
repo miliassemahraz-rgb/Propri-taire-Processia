@@ -1,6 +1,7 @@
 import type { DossierDocument } from '@processia/contracts';
 import { t } from '@processia/i18n';
 import { chromium } from 'playwright-core';
+import type { DiagramImage } from '../report/images.js';
 import { renderDossierHtml } from './template.js';
 
 export interface PdfOptions {
@@ -9,6 +10,8 @@ export interface PdfOptions {
    * installé (`PLAYWRIGHT_BROWSERS_PATH`), comme dans l'image du worker.
    */
   executablePath?: string | undefined;
+  /** Images des blocs `figure` (rapport de mission), par identifiant de figure. */
+  images?: ReadonlyMap<string, DiagramImage> | undefined;
 }
 
 const escapeHtml = (text: string): string =>
@@ -24,7 +27,7 @@ export async function renderPdf(
   doc: DossierDocument,
   options: PdfOptions = {},
 ): Promise<Uint8Array> {
-  const html = renderDossierHtml(doc);
+  const html = renderDossierHtml(doc, { images: options.images });
   const browser = await chromium.launch({
     ...(options.executablePath === undefined || options.executablePath === ''
       ? {}

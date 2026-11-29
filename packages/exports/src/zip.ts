@@ -25,6 +25,15 @@ export async function normalizeZip(bytes: Uint8Array, date: Date): Promise<Uint8
         .replace(/(<dcterms:(created|modified)\b[^>]*>)[^<]*(<\/dcterms:\2>)/g, `$1${stamp}$3`);
       content = Buffer.from(xml, 'utf8');
     }
+    if (name === 'word/document.xml') {
+      // `docx` numérote les images avec un compteur global au processus : sans cette remise à plat,
+      // le deuxième export d'un même processus ne donnerait pas les mêmes octets que le premier.
+      let next = 0;
+      const xml = Buffer.from(content)
+        .toString('utf8')
+        .replace(/<wp:docPr id="\d+"/g, () => `<wp:docPr id="${(next += 1)}"`);
+      content = Buffer.from(xml, 'utf8');
+    }
     target.file(name, content, { date, createFolders: false });
   }
   return target.generateAsync({

@@ -36,8 +36,13 @@ function addTable(workbook: ExcelJS.Workbook, table: DocTable, name: string): vo
   header.eachCell((c) => {
     c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: HEADER_FILL } };
   });
+  const numeric = new Set(table.numericColumns ?? []);
   for (const row of table.rows) {
-    const added = sheet.addRow(row);
+    // Les colonnes numériques deviennent de vrais nombres (tri, somme) ; le texte vide reste vide.
+    const cells = row.map((value, index) =>
+      numeric.has(index) && value !== '' && Number.isFinite(Number(value)) ? Number(value) : value,
+    );
+    const added = sheet.addRow(cells);
     added.alignment = { vertical: 'top', wrapText: true };
     if (table.rowHeader) added.getCell(1).font = { bold: true };
   }
@@ -63,7 +68,16 @@ function addTable(workbook: ExcelJS.Workbook, table: DocTable, name: string): vo
  * une feuille par tableau du document (en-têtes issus du catalogue i18n), même vides. Les dates
  * du classeur sont fixées à `producedAt` : les octets ne dépendent que du document.
  */
-export async function renderXlsx(doc: DossierDocument, producedAt: string): Promise<Uint8Array> {
+export interface XlsxOptions {
+  /** Feuilles du classeur, à la place de celles du document (rapport de mission : dossier + rapport). */
+  tables?: readonly DocTable[] | undefined;
+}
+
+export async function renderXlsx(
+  doc: DossierDocument,
+  producedAt: string,
+  options: XlsxOptions = {},
+): Promise<Uint8Array> {
   const date = new Date(producedAt);
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'Processia';
@@ -93,7 +107,7 @@ export async function renderXlsx(doc: DossierDocument, producedAt: string): Prom
   overview.getColumn(1).width = 28;
   overview.getColumn(2).width = 90;
 
-  for (const table of documentTables(doc)) {
+  for (const table of options.tables ?? documentTables(doc)) {
     addTable(workbook, table, sheetName(table.sheet, taken));
   }
   const buffer = await workbook.xlsx.writeBuffer();

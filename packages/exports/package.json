@@ -21,6 +21,8 @@
     "@processia/diagnostic": "workspace:*",
     "@processia/i18n": "workspace:*",
     "@processia/model": "workspace:*",
+    "@resvg/resvg-js": "2.6.2",
+    "bpmn-js": "18.33.1",
     "docx": "9.16.1",
     "exceljs": "4.4.0",
     "jszip": "3.10.2",
