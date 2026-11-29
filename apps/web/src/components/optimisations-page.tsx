@@ -39,8 +39,14 @@ type Loaded =
 const codeOf = (model: BusinessModel, id: string): string => model.elements[id]?.code ?? id;
 
 /** Les points qui bloquent la soumission, en phrases (cycle, conflit, dépendance non confirmée). */
-function IssuesNotice({ model }: { model: BusinessModel }) {
-  const issues = toBeIssues(model);
+function IssuesNotice({
+  model,
+  ignoreIds,
+}: {
+  model: BusinessModel;
+  ignoreIds: ReadonlySet<string>;
+}) {
+  const issues = toBeIssues(model, { ignoreIds });
   const lines: string[] = [];
   if (issues.cycle !== null) {
     lines.push(
@@ -214,10 +220,19 @@ export function OptimisationsPage() {
 
   const running = activeRun(runs, 'optimisations');
   const overview = loaded.status === 'ready' ? loaded.overview : null;
+  // Décisions du validateur (WP-23) : une optimisation refusée n'entre plus dans les contrôles.
+  const validatorDecisions = new Map(
+    (overview?.validatorDecisions ?? []).map((d) => [d.optimisationId, d] as const),
+  );
+  const refused = new Set(
+    [...validatorDecisions.values()]
+      .filter((d) => d.value === 'rejected')
+      .map((d) => d.optimisationId),
+  );
   const failures = overview?.lastRun?.failures ?? [];
   const findingCount = confirmedFindingCount(model);
   const untreated = untreatedConfirmedFindings(model);
-  const issues = model === null ? null : toBeIssues(model);
+  const issues = model === null ? null : toBeIssues(model, { ignoreIds: refused });
   const pending = optimisations.filter((o) => o.status.value === 'hypothesis').length;
   const confirmedCount = optimisations.length - pending;
 
@@ -319,7 +334,7 @@ export function OptimisationsPage() {
 
       {model !== null && optimisations.length > 0 ? (
         <>
-          <IssuesNotice model={model} />
+          <IssuesNotice model={model} ignoreIds={refused} />
 
           <section aria-labelledby="matrix-heading" className="stack" data-testid="matrix-section">
             <h2 id="matrix-heading" className="h3">
@@ -347,6 +362,7 @@ export function OptimisationsPage() {
                     missionId={missionId}
                     canEdit={canEdit}
                     selected={selectedId === o.id}
+                    validatorDecision={validatorDecisions.get(o.id) ?? null}
                     onConfirm={confirm}
                     onReject={reject}
                   />

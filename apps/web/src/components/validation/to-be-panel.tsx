@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type {
   CascadePreviewDto,
   CommentDto,
+  CommentTargetKind,
   SubmissionDto,
   ToBeOptimisationDto,
   ToBeReviewDto,
@@ -30,11 +31,19 @@ import { CommentThread } from './comment-thread';
 import { DossierPanel, type PanelProps } from './dossier-panel';
 
 const POLL_MS = 5000;
+const OPTIMISATIONS_TAB = 'optimisations';
+const HIDDEN_TABS: ('document' | 'elements')[] = ['document', 'elements'];
+const CLOSE_HINT_ID = 'tobe-close-hint';
+const OPTIMISATION: CommentTargetKind = 'optimisation';
+const ACCEPTED = 'accepted';
+const REJECTED = 'rejected';
 
 type Loaded =
   | { status: 'loading' }
   | { status: 'error'; message: string }
   | { status: 'ready'; review: ToBeReviewDto };
+
+const ready = (review: ToBeReviewDto): Loaded => ({ status: 'ready', review });
 
 /**
  * Panneau d'une soumission `to_be` (WP-23, maquette `Validation.dc.html`) : le validateur accepte
@@ -50,13 +59,17 @@ export function ToBePanel(props: PanelProps) {
   const reload = useCallback(async () => {
     try {
       const review = await endpoints.toBeReview(missionId, submission.id);
-      setLoaded({ status: 'ready', review });
+      setLoaded(ready(review));
     } catch (error) {
       setLoaded((previous) =>
         previous.status === 'ready' ? previous : { status: 'error', message: errorMessage(error) },
       );
     }
   }, [missionId, submission.id]);
+
+  const showReview = useCallback((review: ToBeReviewDto): void => {
+    setLoaded(ready(review));
+  }, []);
 
   useEffect(() => {
     void reload();
@@ -68,18 +81,13 @@ export function ToBePanel(props: PanelProps) {
     <DossierPanel
       {...props}
       perElementDecision
-      hiddenTabs={['document', 'elements']}
+      hiddenTabs={HIDDEN_TABS}
       leadingTabs={[
         {
-          id: 'optimisations',
+          id: OPTIMISATIONS_TAB,
           label: t('validation.tabs.optimisations'),
           content: (
-            <OptimisationsTab
-              {...props}
-              loaded={loaded}
-              onReview={(review) => setLoaded({ status: 'ready', review })}
-              reload={reload}
-            />
+            <OptimisationsTab {...props} loaded={loaded} onReview={showReview} reload={reload} />
           ),
         },
       ]}
@@ -224,14 +232,14 @@ function StatusBar({
             isDisabled={!canClose || busy}
             onPress={() => setClosing(true)}
             data-testid="tobe-close"
-            aria-describedby={canClose ? undefined : 'tobe-close-hint'}
+            aria-describedby={canClose ? undefined : CLOSE_HINT_ID}
           >
             {t('validation.toBe.close.button')}
           </Button>
         ) : null}
       </div>
       {isValidator && open && !canClose ? (
-        <div id="tobe-close-hint" className="stack-sm" data-testid="tobe-close-hint">
+        <div id={CLOSE_HINT_ID} className="stack-sm" data-testid="tobe-close-hint">
           <p className="muted small">{t('validation.toBe.close.blockedHint')}</p>
           <details>
             <summary className="small strong">{t('validation.toBe.close.blockersHeading')}</summary>
@@ -313,7 +321,7 @@ function OptimisationCard({
     !isValidator &&
     (mission.myRole === 'manager' || mission.myRole === 'consultant') &&
     needsAlternative(review).some((x) => x.id === o.id);
-  const count = commentCount(comments, submission.id, 'optimisation', o.id);
+  const count = commentCount(comments, submission.id, OPTIMISATION, o.id);
 
   async function send(value: 'accepted' | 'rejected', cascadeIds: string[]): Promise<void> {
     setBusy(true);
@@ -353,7 +361,7 @@ function OptimisationCard({
       const preview = await endpoints.toBeCascade(missionId, submission.id, o.id);
       if (preview.affected.length === 0) {
         setBusy(false);
-        await send('rejected', []);
+        await send(REJECTED, []);
       } else {
         setCascade(preview);
         setBusy(false);
@@ -366,6 +374,13 @@ function OptimisationCard({
         description: errorMessage(error),
       });
     }
+  }
+
+  function confirmCascade(): Promise<void> {
+    return send(
+      REJECTED,
+      (cascade?.affected ?? []).map((a) => a.id),
+    );
   }
 
   async function propose(): Promise<void> {
@@ -486,7 +501,7 @@ function OptimisationCard({
                 aria-pressed={o.state === 'accepted' || o.state === 'accepted_with_reservation'}
                 aria-label={t('validation.toBe.decision.acceptLabel', { code: o.code })}
                 isDisabled={busy || blockedDeps.length > 0}
-                onPress={() => void send('accepted', [])}
+                onPress={() => void send(ACCEPTED, [])}
                 data-testid="tobe-accept"
               >
                 {t('validation.toBe.decision.accept')}
@@ -547,7 +562,7 @@ function OptimisationCard({
           <CommentThread
             missionId={missionId}
             submission={submission}
-            targetKind="optimisation"
+            targetKind={OPTIMISATION}
             targetId={o.id}
             title={t('validation.toBe.comments.forOptimisation', { code: o.code })}
             comments={comments}
@@ -581,12 +596,7 @@ function OptimisationCard({
             <Button
               variant="danger"
               isDisabled={busy}
-              onPress={() =>
-                void send(
-                  'rejected',
-                  (cascade?.affected ?? []).map((a) => a.id),
-                )
-              }
+              onPress={() => void confirmCascade()}
               data-testid="cascade-confirm"
             >
               {t('validation.toBe.cascade.confirm', { count: (cascade?.affected.length ?? 0) + 1 })}

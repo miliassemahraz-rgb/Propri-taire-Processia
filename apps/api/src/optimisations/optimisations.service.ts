@@ -112,6 +112,7 @@ export class OptimisationsService implements OnModuleInit {
         .where(eq(analysisRuns.kind, OPTIMISATION_RUN_KIND))
         .orderBy(desc(analysisRuns.createdAt))
         .limit(1);
+      const decisions = [...activeDecisions(await loadDecisions(tx)).values()];
       const confirmedFindings = Object.values(model.elements).filter(
         (e) => e.kind === 'finding' && e.status.value === 'confirmed',
       ).length;
@@ -120,6 +121,11 @@ export class OptimisationsService implements OnModuleInit {
         untreatedFindingCount: untreatedFindings(model).length,
         macroCount: listOptimisationMacros(model).length,
         optimisationCount: liveOptimisations(model).length,
+        validatorDecisions: decisions.map((d) => ({
+          optimisationId: d.optimisationId,
+          value: d.value,
+          cause: d.cause,
+        })),
         lastRun:
           run === undefined
             ? null

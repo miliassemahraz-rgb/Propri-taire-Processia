@@ -22,6 +22,8 @@ interface Props {
   missionId: string;
   canEdit: boolean;
   selected: boolean;
+  /** Décision du validateur sur cette optimisation (WP-23), s'il y en a une. */
+  validatorDecision: { value: 'accepted' | 'rejected'; cause: 'direct' | 'cascade' } | null;
   onConfirm: (optimisation: Optimisation) => Promise<void>;
   onReject: (optimisation: Optimisation, reason: string) => Promise<void>;
 }
@@ -43,6 +45,7 @@ export function OptimisationCard({
   missionId,
   canEdit,
   selected,
+  validatorDecision,
   onConfirm,
   onReject,
 }: Props) {
@@ -113,6 +116,17 @@ export function OptimisationCard({
       <h3 id={headingId} tabIndex={-1} className="h4">
         {o.label}
       </h3>
+      {validatorDecision === null ? null : (
+        <p className="small strong" data-testid="optimisation-validator-decision">
+          <StatusBadge tone={validatorDecision.value === 'accepted' ? 'success' : 'danger'}>
+            {validatorDecision.value === 'accepted'
+              ? t('optimisations.card.validator.accepted')
+              : validatorDecision.cause === 'cascade'
+                ? t('optimisations.card.validator.cascade')
+                : t('optimisations.card.validator.rejected')}
+          </StatusBadge>
+        </p>
+      )}
       {o.alternativeOf === undefined ? null : (
         <p className="small strong" data-testid="optimisation-alternative-of">
           {t('optimisations.card.alternativeOf', {

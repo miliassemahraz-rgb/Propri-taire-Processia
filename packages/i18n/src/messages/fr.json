@@ -1927,7 +1927,12 @@
       "confirmed": "{code} confirmée.",
       "rejected": "{code} rejetée.",
       "rationale": "Pourquoi",
-      "alternativeOf": "Alternative à {code}, refusée par le validateur"
+      "alternativeOf": "Alternative à {code}, refusée par le validateur",
+      "validator": {
+        "accepted": "Acceptée par le validateur",
+        "rejected": "Refusée par le validateur",
+        "cascade": "Refusée en cascade par le validateur"
+      }
     },
     "origin": {
       "standard_ratio": "ratio standard",
