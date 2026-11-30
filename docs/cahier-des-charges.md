@@ -287,9 +287,11 @@ Avant validation, le consultant peut simuler l'AS-IS et le TO-BE sur une même p
 
 ## 5. Étape 3 : moteur et applications générées
 
-Une application générée est le TO-BE validé exécuté par un moteur commun, complété par des extensions réutilisables. Elle est livrée au client sous forme de paquet autonome qu'il héberge, et chaque évolution produit une nouvelle version de ce paquet.
+Une application générée est un code complet, propre au client, écrit par l'IA à partir du modèle de l'application, lui-même conçu depuis le TO-BE validé (décisions PO-301 à PO-307 du cadrage de l'incrément 2). Elle est livrée au client sous forme de paquet autonome qu'il héberge, et chaque évolution produit une nouvelle version de ce paquet.
 
-### 5.1 Principe : moteur, modèle, extensions
+### 5.1 Principe : modèle de l'application, code généré
+
+> Cadrage de l'incrément 2 : le moteur commun prévu à l'origine est remplacé par un code autonome complet par client, écrit par l'IA et vérifié par des contrôles automatiques, une relecture IA séparée et la relecture du consultant. Un correctif commun est reporté application par application. Le tableau ci-dessous décrit le principe d'origine ; la spécification `docs/specs/increment-2.md` fait foi.
 
 | Composant | Rôle | Propre au client ? |
 | --- | --- | --- |
@@ -336,7 +338,7 @@ Ce qu'aucune configuration ne couvre devient une nouvelle extension, réutilisab
 
 | Contenu du paquet | Détail |
 | --- | --- |
-| Moteur | Images de conteneurs et code source, sous licence propriétaire |
+| Code de l'application | Code source complet propre au client et images de conteneurs, sous licence propriétaire |
 | Modèle | Le modèle de l'application et sa version |
 | Extensions | Seulement celles que l'application utilise |
 | Installation | Fichiers de déploiement (conteneurs), procédure d'installation et de mise à jour |
@@ -369,6 +371,7 @@ Un contrat de maintenance accompagne la licence : vous fournissez les correctifs
 - Mises à jour : commande unique dès l'incrément 2, canal automatique avec accord d'un administrateur à l'incrément 5.
 - Application mobile : prise de photos et dépôt de pièces possibles hors connexion.
 - Support et maintenance assurés par vous, sous contrat ; hébergement et exploitation par le client.
+- Cadrage de l'incrément 2 (PO-300 à PO-315) : application générée sous forme de code autonome écrit par l'IA, même technologie que Processia, conception avec maquettes validées par le client, plafond de 20 € d'IA par génération, livraison par paquet téléchargeable seulement, migration ou fin sur l'ancienne version au choix du consultant, OCR par l'IA du client, double facteur pour les collaborateurs et mot de passe seul pour les clients externes.
 
 ## 6. Intelligence artificielle
 
@@ -559,7 +562,7 @@ Processia et les environnements de recette sont hébergés sur un cloud europée
 | Périmètre | Où | Qui exploite |
 | --- | --- | --- |
 | Processia (missions, modèles) | Cloud européen hébergé en France (type OVHcloud ou Scaleway) | Vous |
-| Environnements de recette | Même cloud | Vous |
+| Environnements de recette | Même cloud (Scaleway, ouvert en fin d'incrément 2) | Vous |
 | Applications de production | Infrastructure du client capable d'exécuter des conteneurs, interne ou chez un prestataire | Le client |
 
 L'architecture est conteneurisée et portable : une instance dédiée, un déploiement sur site ou un cloud qualifié SecNumCloud restent possibles plus tard, sans refonte.
@@ -670,7 +673,7 @@ Les incréments se suivent sans dates fixées. Après l'incrément 2, le pilote 
 | Incrément | Contenu | Accepté quand |
 | --- | --- | --- |
 | 1. Analyse et cartographie | Modèle unique ; entrées texte, dialogue et documents ; 4 livrables ; BPMN 4 niveaux et vue simplifiée ; modification par dialogue ; diagnostic ; gains estimés ; validation AS-IS puis TO-BE élément par élément ; matrice gain × effort ; coédition ; rôles Processia ; exports Word, PDF, Excel, BPMN | À partir de la description du pilote (section 8), l'outil produit les 4 livrables et la cartographie des 14 processus ; deux consultants coèditent en même temps ; un validateur de test valide l'AS-IS puis accepte et refuse des optimisations, refus en cascade compris ; le BPMN exporté s'ouvre dans un autre outil de modélisation |
-| 2. Moteur d'application | Moteur, écrans, workflows, règles, droits et délégations, notifications, GED, exceptions, indicateurs, traçabilité, RGPD ; recette et données de test ; paquet autonome et commande de mise à jour ; versions et migration ; documentation | L'application P03 à P06 et P10 est générée, recettée avec les scénarios générés, installée sur une infrastructure distincte de votre plateforme, puis mise à jour avec migration de dossiers et retour arrière testés |
+| 2. Application générée | Conception et maquettes, code écrit par l'IA et contrôlé, écrans, workflows, règles, droits et délégations, notifications, GED, exceptions, indicateurs, traçabilité, RGPD ; recette et données de test ; paquet autonome et commande de mise à jour ; versions et migration ; documentation | L'application P03 à P06 et P10 est générée, recettée avec les scénarios générés, installée sur une infrastructure distincte de votre plateforme, puis mise à jour avec migration de dossiers et retour arrière testés |
 | 3. Intégrations | Connecteurs Sage / ACD, logiciel de paie, concentrateur EDI, banque, signature, SSO, messagerie et agenda ; P07, P08, P09, P11 | Un cycle complet de dossier, de la collecte à la télétransmission dans l'environnement de test du concentrateur, est réalisé sans ressaisie |
 | 4. Entrées avancées et IA | Transcription audio ; process mining ; simulation dynamique ; agents IA avec seuils ; assistant d'aide ; réutilisation des modèles ; export PowerPoint | Un entretien enregistré et un journal d'événements enrichissent le modèle ; AS-IS et TO-BE sont simulés et comparés ; les 3 actions toujours humaines ne peuvent pas être exécutées par un agent |
 | 5. Mobile et industrialisation | Application mobile générique avec hors connexion partiel ; audit RGAA ; canal de mise à jour automatique ; chartes par client ; autres connecteurs comptables | L'application est publiée dans les deux stores ; une pièce photographiée hors connexion est transmise au retour du réseau ; l'audit RGAA ne relève aucune non-conformité bloquante |
