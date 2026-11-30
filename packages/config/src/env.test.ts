@@ -28,6 +28,24 @@ describe('loadEnv', () => {
     expect(() => loadEnv(rest)).toThrow(/DATABASE_URL/);
   });
 
+  it('admet la limite de débit des tests et la refuse en production', () => {
+    expect(loadEnv(valid).AUTH_RATE_LIMIT_PER_MINUTE).toBeUndefined();
+    expect(
+      loadEnv({ ...valid, AUTH_RATE_LIMIT_PER_MINUTE: '600' }).AUTH_RATE_LIMIT_PER_MINUTE,
+    ).toBe(600);
+    expect(() => loadEnv({ ...valid, AUTH_RATE_LIMIT_PER_MINUTE: '0' })).toThrow(
+      /AUTH_RATE_LIMIT_PER_MINUTE/,
+    );
+    expect(() =>
+      loadEnv({
+        ...valid,
+        NODE_ENV: 'production',
+        DATABASE_OWNER_URL: 'postgres://o:o@db:5432/processia',
+        AUTH_RATE_LIMIT_PER_MINUTE: '600',
+      }),
+    ).toThrow(/réservée aux tests/);
+  });
+
   it('refuse les secrets de démonstration en production, sauf autorisation explicite', () => {
     const production = {
       ...valid,

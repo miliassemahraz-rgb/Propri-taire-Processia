@@ -3,7 +3,7 @@ import { DEV_PASSWORD, DEV_PASSWORD_HASH } from '@processia/db';
 import { describe, expect, it } from 'vitest';
 import { decryptSecret, encryptSecret, safeEqual } from './crypto.js';
 import { AuthError } from './errors.js';
-import { RateLimitGuard } from './guards.js';
+import { DEFAULT_RATE_LIMIT, rateLimitFromEnv, RateLimitGuard } from './guards.js';
 import { isWeakPassword, PasswordService } from './passwords.js';
 
 describe('mots de passe', () => {
@@ -63,5 +63,14 @@ describe('limitation de débit par IP', () => {
     expect((error as AuthError).getStatus()).toBe(429);
     expect((error as AuthError).code).toBe('RATE_LIMITED');
     expect(guard.canActivate(contextFor('10.0.0.2'))).toBe(true);
+  });
+
+  it('la limite se règle par AUTH_RATE_LIMIT_PER_MINUTE, jamais en production', () => {
+    expect(rateLimitFromEnv({})).toEqual(DEFAULT_RATE_LIMIT);
+    expect(rateLimitFromEnv({ AUTH_RATE_LIMIT_PER_MINUTE: '600' }).limit).toBe(600);
+    expect(rateLimitFromEnv({ AUTH_RATE_LIMIT_PER_MINUTE: 'abc' })).toEqual(DEFAULT_RATE_LIMIT);
+    expect(rateLimitFromEnv({ AUTH_RATE_LIMIT_PER_MINUTE: '600', NODE_ENV: 'production' })).toEqual(
+      DEFAULT_RATE_LIMIT,
+    );
   });
 });

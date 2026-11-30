@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { AuthController, InvitationsController, MeController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
-import { DEFAULT_RATE_LIMIT, RATE_LIMIT_OPTIONS, RateLimitGuard, SessionGuard } from './guards.js';
+import { RATE_LIMIT_OPTIONS, rateLimitFromEnv, RateLimitGuard, SessionGuard } from './guards.js';
 import { InvitationsService } from './invitations.service.js';
 import { PasswordService } from './passwords.js';
 import { AuditService, CLOCK, MailService, systemClock, TotpService } from './services.js';
@@ -13,7 +13,7 @@ import { SessionsService } from './sessions.service.js';
   controllers: [AuthController, MeController, InvitationsController],
   providers: [
     { provide: CLOCK, useValue: systemClock },
-    { provide: RATE_LIMIT_OPTIONS, useValue: DEFAULT_RATE_LIMIT },
+    { provide: RATE_LIMIT_OPTIONS, useFactory: () => rateLimitFromEnv() },
     PasswordService,
     SessionsService,
     TotpService,

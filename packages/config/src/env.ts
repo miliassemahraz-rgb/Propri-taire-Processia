@@ -80,6 +80,12 @@ export const envSchema = z.object({
   // Journalisation pino (WP-25) : niveau minimal des messages écrits sur la sortie standard.
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 
+  /**
+   * Limite d'appels par minute et par adresse sur `/auth/*` (WP-26). Absent : 30. Réservée aux
+   * environnements de test (E2E, acceptation) ; `loadEnv` la refuse en production.
+   */
+  AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).max(100_000).optional(),
+
   // Export PDF (WP-15) : Chromium du worker. Absent : celui que Playwright a installé.
   PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: z.string().min(1).optional(),
 });
@@ -108,6 +114,11 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
     throw new Error(`Variables d'environnement invalides :\n${details}`);
   }
   const env = result.data;
+  if (env.NODE_ENV === 'production' && env.AUTH_RATE_LIMIT_PER_MINUTE !== undefined) {
+    throw new Error(
+      'AUTH_RATE_LIMIT_PER_MINUTE est réservée aux tests : elle est refusée en production.',
+    );
+  }
   if (env.NODE_ENV === 'production' && !env.ALLOW_DEMO_SECRETS) {
     const weak = SECRET_VARIABLES.filter((name) => DEMO_MARKER.test(env[name]));
     if (weak.length > 0) {

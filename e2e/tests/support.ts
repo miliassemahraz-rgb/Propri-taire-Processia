@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Page } from '@playwright/test';
+import { expect, type BrowserContext, type Page } from '@playwright/test';
 import { generateSync } from 'otplib';
 import { testDbEnv } from '../test-env.js';
 
@@ -72,6 +72,21 @@ export async function expectNoSeriousViolations(page: Page): Promise<void> {
     (violation) => violation.impact === 'serious' || violation.impact === 'critical',
   );
   expect(blocking, JSON.stringify(blocking, null, 2)).toEqual([]);
+}
+
+/** Enregistre les violations de CSP survenues dans les pages d'un contexte (WP-25, WP-26). */
+export async function watchCsp(context: BrowserContext): Promise<void> {
+  await context.addInitScript(() => {
+    const w = window as unknown as { __csp: string[] };
+    w.__csp = [];
+    document.addEventListener('securitypolicyviolation', (event) => {
+      w.__csp.push(`${event.violatedDirective} ${event.blockedURI}`);
+    });
+  });
+}
+
+export async function cspViolations(page: Page): Promise<string[]> {
+  return page.evaluate(() => (window as unknown as { __csp?: string[] }).__csp ?? []);
 }
 
 /** Saisit courriel et mot de passe sur la page de connexion et valide. */
