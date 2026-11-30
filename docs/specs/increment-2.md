@@ -1,8 +1,8 @@
 # Processia : spécification technique et plan de réalisation de l'incrément 2 (« Application générée »)
 
-Statut : **proposition soumise au PO**. Aucun lot ne démarre avant sa validation.
+Statut : **validée par le PO le 2026-11-30**.
 
-Ce document prolonge `docs/specs/increment-1.md`. Les décisions de cadrage sont consignées dans `docs/po/DECISIONS.md` (PO-300 à PO-315, validées par le PO le 2026-11-30). Les questions qui restent ouvertes sont en section 8 (PO-316 et suivantes).
+Ce document prolonge `docs/specs/increment-1.md`. Les décisions de cadrage sont consignées dans `docs/po/DECISIONS.md` (PO-300 à PO-315, validées par le PO le 2026-11-30). Les questions de la section 8 (PO-316 à PO-323) ont été validées avec leur valeur par défaut.
 
 ## 0. Objet, périmètre et principes directeurs
 
