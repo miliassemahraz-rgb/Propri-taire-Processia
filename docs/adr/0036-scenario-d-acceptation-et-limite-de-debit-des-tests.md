@@ -2,7 +2,7 @@
 
 - Statut : acceptée
 - Date : 2026-11-30
-- Références : section 7 (WP-26), CDC 11.2, ADR 0032, [PO-13], [PO-230], [PO-231], [PO-232]
+- Références : section 7 (WP-26), CDC 11.2, ADR 0032, [PO-13], [PO-230], [PO-231], [PO-235]
 
 ## Contexte
 
@@ -29,5 +29,5 @@ Le critère d'acceptation de l'incrément 1 (CDC 11.2) est un parcours de bout e
 ## Conséquences
 
 - La variable ne protège rien en production (elle y est refusée) : un déploiement de démonstration (`docker-compose.prod.yml`) ne peut pas la définir.
-- Le mode réel n'a pas pu être exécuté par un agent (aucune clé) : ses branches non factices sont vérifiées par lecture seulement, à l'exception du refus sans clé [PO-231].
+- Le mode réel n'a pas pu être exécuté par un agent (aucune clé) : ses branches non factices sont vérifiées par lecture seulement, à l'exception du refus sans clé [PO-230].
 - La durée de 15 minutes est un budget de CI (machine de développement comparable), pas une garantie de performance du produit.

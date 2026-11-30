@@ -151,21 +151,6 @@ export async function paste(page: Page, text: string): Promise<void> {
   }, text);
 }
 
-export async function waitRun(page: Page, missionId: string, runId: string): Promise<void> {
-  await expect
-    .poll(
-      async () => {
-        const run = (await (
-          await page.request.get(`/api/missions/${missionId}/runs/${runId}`)
-        ).json()) as { status: string };
-        if (run.status === 'failed') throw new Error(`Exécution ${runId} en échec.`);
-        return run.status;
-      },
-      { timeout: 240_000, intervals: [500, 1000, 2000] },
-    )
-    .toBe('succeeded');
-}
-
 /**
  * Contrôle d'un écran du parcours : axe-core sans violation `serious` ou `critical`, aucune
  * violation de la CSP de production. L'écran est consigné dans le rapport.

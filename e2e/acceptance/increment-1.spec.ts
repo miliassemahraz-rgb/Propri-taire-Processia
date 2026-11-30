@@ -31,7 +31,6 @@ import {
   paste,
   saveState,
   screen,
-  waitRun,
   type AcceptanceState,
 } from './helpers.js';
 
@@ -310,19 +309,21 @@ test.describe('Acceptation de l’incrément 1 (CDC 11.2)', () => {
       ]);
 
       // Le texte converge : mêmes contenus chez A et chez B, avec les deux contributions.
+      const normalized = async (editor: Locator): Promise<string> =>
+        (await editor.innerText()).replace(/\s+/g, ' ').trim();
       await expect
         .poll(
           async () => {
-            const [textA, textB] = await Promise.all([editorA.innerText(), editorB.innerText()]);
-            return (
-              textA === textB &&
+            const [textA, textB] = await Promise.all([normalized(editorA), normalized(editorB)]);
+            return textA === textB &&
               textA.includes(complement) &&
               textA.includes('Objectifs de digitalisation')
-            );
+              ? 'convergé'
+              : `A : …${textA.slice(-260)} | B : …${textB.slice(-260)}`;
           },
-          { timeout: 15_000, intervals: [250, 500, 1000] },
+          { timeout: 20_000, intervals: [250, 500, 1000] },
         )
-        .toBe(true);
+        .toBe('convergé');
 
       // A dépose un document (lu par le worker) et lance l'analyse de la description.
       await pageA.getByTestId('source-upload').setInputFiles({

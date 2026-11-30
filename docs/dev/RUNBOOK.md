@@ -200,24 +200,24 @@ pnpm services:down # arrête sans supprimer les données
 
 Le schéma de référence est `packages/config/src/env.ts` ; `.env.example` en donne les valeurs de développement. Les scripts `dev` et `start` des applications lisent `../../.env` s'il existe (`node --env-file-if-exists`). Une variable invalide ou manquante arrête le démarrage avec la liste des variables en cause. Toute nouvelle variable : schéma, `.env.example`, ce tableau.
 
-| Variable                                                       | Rôle                                                                                                   |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `DATABASE_URL`, `DATABASE_TEST_URL`                            | PostgreSQL (base applicative, base de test)                                                            |
-| `S3_*`                                                         | stockage objet : point d'accès, identifiants, buckets                                                  |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`                          | courrier                                                                                               |
-| `WEB_PORT`, `API_PORT`, `COLLAB_PORT`, `API_URL`, `WEB_ORIGIN` | ports et URL des services                                                                              |
-| `COLLAB_PUBLIC_URL`                                            | URL WebSocket du serveur de coédition vue du navigateur (WP-10)                                        |
-| `SESSION_SECRET`, `COLLAB_JWT_SECRET`                          | secrets (32 caractères minimum), WP-05 et WP-10                                                        |
-| `MASTER_KEY`                                                   | clé de chiffrement des clés API des fournisseurs IA (32 caractères minimum), WP-06                     |
-| `AI_PROVIDER`, `ANTHROPIC_API_KEY`                             | fournisseur IA (`fake` par défaut)                                                                     |
-| `LOG_LEVEL`                                                    | niveau du journal pino : `fatal`, `error`, `warn`, `info` (défaut), `debug`, `trace`, `silent` (WP-25) |
+| Variable                                                       | Rôle                                                                                                            |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`, `DATABASE_TEST_URL`                            | PostgreSQL (base applicative, base de test)                                                                     |
+| `S3_*`                                                         | stockage objet : point d'accès, identifiants, buckets                                                           |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`                          | courrier                                                                                                        |
+| `WEB_PORT`, `API_PORT`, `COLLAB_PORT`, `API_URL`, `WEB_ORIGIN` | ports et URL des services                                                                                       |
+| `COLLAB_PUBLIC_URL`                                            | URL WebSocket du serveur de coédition vue du navigateur (WP-10)                                                 |
+| `SESSION_SECRET`, `COLLAB_JWT_SECRET`                          | secrets (32 caractères minimum), WP-05 et WP-10                                                                 |
+| `MASTER_KEY`                                                   | clé de chiffrement des clés API des fournisseurs IA (32 caractères minimum), WP-06                              |
+| `AI_PROVIDER`, `ANTHROPIC_API_KEY`                             | fournisseur IA (`fake` par défaut)                                                                              |
+| `LOG_LEVEL`                                                    | niveau du journal pino : `fatal`, `error`, `warn`, `info` (défaut), `debug`, `trace`, `silent` (WP-25)          |
 | `AUTH_RATE_LIMIT_PER_MINUTE`                                   | appels par minute et par adresse sur `/auth/*` (30 par défaut) ; tests seulement, refusée en production (WP-26) |
-| `ACCEPTANCE_AI_MODEL`, `ACCEPTANCE_START`, `ACCEPTANCE_LIVE`   | modèle de `pnpm acceptance:live` ; reprise à l'étape n ; mode réel (posée par `acceptance:live`) (WP-26) |
-| `S3_PUBLIC_ENDPOINT`                                           | point d'accès S3 vu du navigateur, pour les URL présignées (WP-25) ; absent : `S3_ENDPOINT`            |
-| `ALLOW_DEMO_SECRETS`                                           | `1` autorise les secrets de démonstration en production (compose de démonstration seulement, WP-25)    |
-| `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`                          | Chromium du rendu PDF du worker (optionnelle, WP-15)                                                   |
-| `AI_PROVIDER_OVERRIDE`, `AI_RECORD`, `AI_RECORDINGS_DIR`       | force le factice ; mode enregistrement ; dossier des enregistrements (WP-09)                           |
-| `AI_PRICE_TABLE`, `AI_BASE_URL`                                | table de prix JSON (estimation du coût) ; URL de base du fournisseur (tests)                           |
+| `ACCEPTANCE_AI_MODEL`, `ACCEPTANCE_START`, `ACCEPTANCE_LIVE`   | modèle de `pnpm acceptance:live` ; reprise à l'étape n ; mode réel (posée par `acceptance:live`) (WP-26)        |
+| `S3_PUBLIC_ENDPOINT`                                           | point d'accès S3 vu du navigateur, pour les URL présignées (WP-25) ; absent : `S3_ENDPOINT`                     |
+| `ALLOW_DEMO_SECRETS`                                           | `1` autorise les secrets de démonstration en production (compose de démonstration seulement, WP-25)             |
+| `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`                          | Chromium du rendu PDF du worker (optionnelle, WP-15)                                                            |
+| `AI_PROVIDER_OVERRIDE`, `AI_RECORD`, `AI_RECORDINGS_DIR`       | force le factice ; mode enregistrement ; dossier des enregistrements (WP-09)                                    |
+| `AI_PRICE_TABLE`, `AI_BASE_URL`                                | table de prix JSON (estimation du coût) ; URL de base du fournisseur (tests)                                    |
 
 `POSTGRES_USER` et `POSTGRES_PASSWORD` ne servent qu'à docker compose.
 

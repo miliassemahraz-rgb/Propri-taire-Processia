@@ -51,6 +51,8 @@ pnpm test                 # Vitest à la racine (tests unitaires, sans service e
 pnpm test:int             # tests d'intégration (*.int.test.ts) : exige `pnpm services:up`
 pnpm build                # Turborepo : paquets, API, collab, web
 pnpm e2e                  # build du web et de l'API, base de test, Playwright (voir le RUNBOOK)
+pnpm acceptance           # scénario d'acceptation de l'incrément 1 (fournisseur factice, moins de 15 min)
+pnpm acceptance:live      # même scénario avec le fournisseur réel : clé et modèle exigés, manuel et payant
 pnpm dev                  # tous les `dev` (web 3000, API 3001, collab 3002)
 pnpm services:up|down     # docker compose : postgres, minio, mailpit
 pnpm db:migrate           # migrations (rôles, schéma, RLS) ; pnpm db:seed pour les données de démonstration
