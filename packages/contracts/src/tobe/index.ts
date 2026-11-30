@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { MissionPhase } from '../admin/index.js';
 import type { SubmissionDto } from '../validation/index.js';
 
 /**
@@ -155,6 +156,8 @@ export interface CloseToBeResult {
   rejectedCount: number;
   /** Diagrammes BPMN du TO-BE (L0, L1…, L2…), lisibles par `GET bpmn/:id?version=`. */
   diagrams: string[];
+  /** Phase de la mission après la clôture : `application` (WP-28, ADR 0038). */
+  phase: MissionPhase;
   submission: SubmissionDto;
 }
 

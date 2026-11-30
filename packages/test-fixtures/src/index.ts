@@ -9,3 +9,4 @@ export * from './pilot-flow.js';
 export * from './pilot-edit.js';
 export * from './pilot-diagnostic.js';
 export * from './pilot-optimisation.js';
+export * from './pilot-app.js';

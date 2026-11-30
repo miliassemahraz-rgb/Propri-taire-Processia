@@ -6,3 +6,4 @@ export * from './parse.js';
 export * from './json-schema.js';
 export * from './schema/index.js';
 export * from './testing/index.js';
+export * from './app/index.js';

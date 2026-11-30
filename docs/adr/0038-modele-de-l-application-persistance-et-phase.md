@@ -1,0 +1,34 @@
+# 0038. Modèle de l'application : document versionné, persistance et phase `application`
+
+- Statut : acceptée
+- Date : 2026-12-01
+- Références : `docs/specs/increment-2.md` section 2 et WP-28, ADR 0002, ADR 0003, ADR 0014, ADR 0030, [PO-300] à [PO-311], [PO-340] à [PO-343]
+
+## Contexte
+
+L'incrément 2 génère une application à partir du TO-BE clos. Le modèle de l'application (objets, rôles, écrans, circuits, règles, droits, notifications, pièces, indicateurs, exceptions, conservation, charte) est « la source de l'intention » : le code écrit par l'IA n'est pas reproductible, la traçabilité passe par ce modèle versionné (spécification 0.4). Il doit suivre les mêmes règles que le modèle métier : aucune sortie de l'IA ne le modifie sans décision humaine, tout est versionné, un retour arrière crée une nouvelle version, cloisonnement par mission (RLS).
+
+## Décision
+
+1. **Un second document, de même forme que le modèle métier.** `AppModel` (`packages/model/src/app`) : `{ schemaVersion, missionId, version, toBeVersion, elements, rejectedHypotheses }`, une table `elements` indexée par identifiant (UUID v7). Douze types d'éléments, tous avec `fromIds` (éléments du TO-BE dont ils découlent, UUID persistants), `provenance` et `status` du modèle métier (mêmes règles : une hypothèse porte une justification, seul le validateur valide, un élément validé dont le contenu change redevient confirmé avec `changedAfterValidation`). `toBeVersion` est la version du modèle métier à laquelle les `fromIds` se rapportent.
+   - Les sous-éléments (champs d'un objet, états et transitions d'un circuit, entrées et sorties d'une règle, restrictions de champs et délégations d'un droit) ne sont pas des éléments : ils portent une **clé technique** (`key`, minuscules et soulignés) stable, qui sert à les rapprocher d'une version à l'autre (`diffAppModel`) et nomme les colonnes, états et routes du code généré. Les références entre éléments sont des identifiants ; les références vers un sous-élément sont un couple (identifiant d'élément, clé).
+2. **Opérations pures, sans E/S** : `applyAppChangeSet` (ajout, mise à jour, retrait, `set_status`, `reject_hypothesis`, `set_to_be_version` ; identifiants temporaires `tmp:n` résolus ; codes `ENT-01`, `WFL-02`... attribués à la création ; intégrité référentielle des références entre éléments ; retirer un élément encore référencé est refusé), `checkAppCoherence`, `diffAppModel`, `rebaseAppChangeSet`, `buildAppRollback`. Elles réutilisent `transitionStatus`, `IntegrityError` et `deepEqual` du modèle métier. Le modèle d'application n'a pas de disposition (`layout`) ni de cascade `remove`.
+3. **Persistance** (migration `0006_app_models`). `app_models` : une ligne par mission (`mission_id` clé primaire, `head_version`, `to_be_version`) ; `app_model_versions` : clé (`mission_id`, `version`), `snapshot` complet (JSONB), `change_set`, `diff`, `cause` (contrainte `CHECK` sur les sept causes de `AppChangeSet`), `summary`, `author_id`, `ai_call_id`. Les deux tables portent la politique RLS `mission_isolation` (`FORCE ROW LEVEL SECURITY`) et figurent dans `MISSION_SCOPED_TABLES` et `PURGE_ORDER` (versions avant la ligne de tête, avant `ai_calls`). Une table `app_model_version_elements` (index d'historique par élément) n'est pas créée : l'historique d'un élément se lit dans les `diff` ; elle viendra si la page « Conception » (WP-29) en a besoin.
+4. **`AppModelService`** (`apps/api/src/application`), seul point d'écriture. Même mécanique que `ModelService` (ADR 0014) : la ligne `app_models` est créée si besoin puis verrouillée `FOR UPDATE` ; contrôle optimiste sur `baseVersion` ; un ChangeSet en retard est ramené sur la tête par `rebaseAppChangeSet` si aucun élément qu'il modifie, retire ou décide n'a changé depuis (sinon `409 STALE` avec les éléments en conflit) ; refus d'`applyAppChangeSet` : `422 CHANGESET_INVALID`. Un retour arrière (`buildAppRollback`) crée la version N+1 avec le contenu de la cible : jamais de suppression d'historique ; les hypothèses rejetées restent archivées ; un élément validé restauré à un contenu différent redevient confirmé. Aucune route HTTP dans ce lot : WP-29 les ajoute avec leur politique (`@Can`, `@RequiresPhase('application')`).
+5. **Phase `application`** (ordre : `analysis`, `mapping`, `transformation`, `application`, `generation`). La clôture de la validation du TO-BE (`ToBeService.close`) fait passer la mission en `application` dans la même transaction (jamais de recul d'une mission déjà plus loin) et l'enregistre dans le journal d'audit et dans `CloseToBeResult.phase`. Une soumission `to_be` close interdit tout retour à `transformation` (`PHASE_REGRESSION`), comme une validation de dossier ou d'AS-IS. `generation` (WP-33) reste la phase suivante, après validation de la conception (WP-30) ; son libellé passe de « Livrables » à « Génération de l'application ». `@RequiresPhase('application')` s'évalue après `@Can`, comme les autres verrous (`PHASE_LOCKED`).
+6. **Connexion des rôles (PO-314)** : un rôle externe se connecte par mot de passe seul, un rôle interne avec le double facteur ; le modèle porte la valeur (`authentication`) et la cohérence signale tout écart comme erreur.
+7. **Pas de notification `pg_notify`** pour le modèle de l'application dans ce lot : le serveur de coédition n'écoute que `mission_events` du modèle métier. WP-29 décidera d'un canal si la page « Conception » doit se mettre à jour en direct.
+
+## Alternatives écartées
+
+- **Stocker le modèle de l'application dans `model_versions`** (même table, éléments d'un autre type) : mélange deux cycles de vie (le TO-BE se clôt, la conception continue), alourdit le chargement de la tête (volumétrie, risque R-6) et fait dépendre `BusinessModel` d'un incrément qui n'existe pas encore pour tous.
+- **Un `AppElement` par sous-élément** (champs, états, transitions) : multiplie les identifiants et les références, et rend le dialogue et la différence plus lourds ; les clés techniques suffisent à les rapprocher.
+- **Verrou sur `missions` plutôt que sur `app_models`** : sérialiserait aussi les écritures du modèle métier, qui n'ont aucun rapport.
+- **Rebasage par fusion des champs** : un conflit sur un même élément reste un conflit à arbitrer par un humain.
+
+## Conséquences
+
+- `packages/model` exporte le méta-modèle de l'application (`App*`, `applyAppChangeSet`, `checkAppCoherence`, `diffAppModel`...) ; une évolution du schéma ajoutera une migration de données, comme pour le modèle métier (ADR 0002). Aucun JSON Schema n'est encore exporté pour `AppModel`.
+- Toute table cloisonnée suivante (WP-29 et suivants : propositions, dialogue, maquettes) s'ajoute à `MISSION_SCOPED_TABLES`, `PURGE_ORDER` et à la migration RLS.
+- `CloseToBeResult.phase` est un champ nouveau du contrat (additif).
+- Le compteur de migrations de `db.int.test.ts` passe à 7.

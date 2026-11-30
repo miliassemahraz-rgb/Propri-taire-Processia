@@ -21,7 +21,7 @@ import { errorMessage } from '../lib/errors';
 import { useSession } from '../lib/session';
 
 export function phaseTone(phase: MissionPhase): 'info' | 'warning' | 'success' {
-  if (phase === 'generation') return 'success';
+  if (phase === 'generation' || phase === 'application') return 'success';
   if (phase === 'transformation') return 'warning';
   return 'info';
 }

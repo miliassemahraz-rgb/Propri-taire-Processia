@@ -56,6 +56,13 @@ export const PHASE_AFTER_VALIDATION: Record<SubmissionKind, MissionPhase | null>
   to_be: null,
 };
 
+/**
+ * Phase de la mission une fois la validation du TO-BE close (WP-28, ADR 0038) : la mission entre
+ * dans la conception de l'application (incrément 2). Le TO-BE n'est pas « validé » en bloc : la
+ * clôture est la fin de sa validation élément par élément.
+ */
+export const PHASE_AFTER_TOBE_CLOSURE: MissionPhase = 'application';
+
 /** Phase minimale pour soumettre : l'AS-IS suit la cartographie, le TO-BE suit le diagnostic. */
 const MIN_PHASE_TO_SUBMIT: Record<SubmissionKind, MissionPhase> = {
   analysis_dossier: 'analysis',
