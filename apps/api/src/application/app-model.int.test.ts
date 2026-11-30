@@ -119,7 +119,7 @@ const first = (): AppChangeSet['ops'] => [
   { op: 'set_to_be_version', version: 3 },
 ];
 
-const head = (missionId = MISSION): Promise<{ version: number; model: AppModel }> =>
+const head = (missionId: string = MISSION): Promise<{ version: number; model: AppModel }> =>
   withMission(db, missionId, (tx) => service.getModel(tx, missionId));
 
 const ids: Record<string, string> = {};

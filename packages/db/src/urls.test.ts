@@ -31,6 +31,6 @@ describe('@processia/db : URL de connexion', () => {
 describe('@processia/db : schéma', () => {
   it('liste 15 tables cloisonnées, sans doublon', () => {
     expect(new Set(MISSION_SCOPED_TABLES).size).toBe(MISSION_SCOPED_TABLES.length);
-    expect(MISSION_SCOPED_TABLES).toHaveLength(15);
+    expect(MISSION_SCOPED_TABLES).toHaveLength(17);
   });
 });
