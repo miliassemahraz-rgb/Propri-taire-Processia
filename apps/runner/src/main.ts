@@ -2,7 +2,7 @@ import { loadEnv } from '@processia/config/env';
 import { createLogger } from '@processia/config/logger';
 import { runnerConfigFromEnv } from './config.js';
 import { createDriver } from './kubernetes.js';
-import { startRunnerQueue } from './queue.js';
+import { ownerConnectionString, startRunnerQueue } from './queue.js';
 import { Runner } from './runner.js';
 import { S3RunnerStorage } from './storage.js';
 
@@ -17,7 +17,11 @@ const runner = new Runner({ config, driver, storage: new S3RunnerStorage(env), l
 const swept = await driver.sweep(2 * 60 * 60 * 1000);
 if (swept > 0) logger.warn({ swept }, 'Ressources de tâches abandonnées supprimées');
 
-const queue = await startRunnerQueue({ env, runner, concurrency: config.concurrency, logger });
+const queue = await startRunnerQueue({
+  connectionString: ownerConnectionString(env),
+  runner, concurrency: config.concurrency,
+  logger,
+});
 const reaper = setInterval(() => {
   runner.reapExpiredEnvironments().catch((error: unknown) => {
     logger.error({ error: error instanceof Error ? error.name : 'erreur' }, 'Balayage des recettes');

@@ -8,11 +8,21 @@ import type { Runner } from './runner.js';
 /** Schéma PostgreSQL de pg-boss, partagé avec l'API et le worker (ADR 0016). */
 export const PGBOSS_SCHEMA = 'pgboss';
 
+/** Connexion du rôle propriétaire (même règle que l'API : ADR 0016). */
+export function ownerConnectionString(env: Env): string {
+  return resolveDbUrls({
+    NODE_ENV: env.NODE_ENV,
+    DATABASE_URL: env.DATABASE_URL,
+    DATABASE_OWNER_URL: env.DATABASE_OWNER_URL,
+    DATABASE_APP_URL: env.DATABASE_APP_URL,
+  }).owner;
+}
+
 export interface RunnerQueue {
   stop(): Promise<void>;
 }
 
-/** Résultat stocké dans la sortie du job pg-boss : le rapport complet est dans S3. */
+/** Résultat stocké dans la sortie du job pg-boss (`output`) : le rapport complet est dans S3. */
 export interface RunnerJobOutput {
   status: string;
   reportKey: string;
@@ -23,21 +33,20 @@ export interface RunnerJobOutput {
  * exécution de code n'est jamais rejouée sans décision de l'appelant. Le runner n'écoute aucun port.
  */
 export async function startRunnerQueue(options: {
-  env: Env;
+  /** Connexion du propriétaire du schéma `pgboss` (voir `ownerConnectionString`). */
+  connectionString: string;
   runner: Runner;
   concurrency: number;
   logger: Logger;
   /** Délai d'expiration d'un job, au-delà de la durée maximale d'une tâche. */
   expireInSeconds?: number;
 }): Promise<RunnerQueue> {
-  const { env, runner, logger } = options;
-  const urls = resolveDbUrls({
-    NODE_ENV: env.NODE_ENV,
-    DATABASE_URL: env.DATABASE_URL,
-    DATABASE_OWNER_URL: env.DATABASE_OWNER_URL,
-    DATABASE_APP_URL: env.DATABASE_APP_URL,
+  const { runner, logger } = options;
+  const boss = new PgBoss({
+    connectionString: options.connectionString,
+    schema: PGBOSS_SCHEMA,
+    max: 4,
   });
-  const boss = new PgBoss({ connectionString: urls.owner, schema: PGBOSS_SCHEMA, max: 4 });
   boss.on('error', (error: Error) => logger.error({ error: error.name }, 'Erreur pg-boss'));
   await boss.start();
   await boss.createQueue(RUNNER_QUEUE, {
@@ -47,16 +56,12 @@ export async function startRunnerQueue(options: {
   await boss.work(
     RUNNER_QUEUE,
     { pollingIntervalSeconds: 1, batchSize: 1, localConcurrency: options.concurrency },
-    async (jobs): Promise<RunnerJobOutput[]> => {
-      const outputs: RunnerJobOutput[] = [];
-      for (const job of jobs) {
-        const report = await runner.handle(job.data);
-        outputs.push({
-          status: report.status,
-          reportKey: runnerReportKey(report.missionId, report.taskId),
-        });
-      }
-      return outputs;
+    async (jobs): Promise<RunnerJobOutput> => {
+      // `batchSize: 1` : une seule tâche à la fois par consommateur.
+      const [job] = jobs;
+      if (job === undefined) throw new Error('Aucune tâche reçue.');
+      const report = await runner.handle(job.data);
+      return { status: report.status, reportKey: runnerReportKey(report.missionId, report.taskId) };
     },
   );
   return {
