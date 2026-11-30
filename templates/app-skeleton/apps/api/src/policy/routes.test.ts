@@ -21,7 +21,8 @@ function collectModules(module: object, seen = new Set<object>()): object[] {
 function listRoutes(): Route[] {
   const routes: Route[] = [];
   for (const module of collectModules(AppModule)) {
-    const controllers = (Reflect.getMetadata('controllers', module) as (new () => object)[] | undefined) ?? [];
+    const controllers =
+      (Reflect.getMetadata('controllers', module) as (new () => object)[] | undefined) ?? [];
     for (const controller of controllers) {
       const base = (Reflect.getMetadata('path', controller) as string | undefined) ?? '';
       for (const name of Object.getOwnPropertyNames(controller.prototype)) {
@@ -52,7 +53,9 @@ describe('politique de chaque route', () => {
   });
 
   it('chaque route déclare @Can, @Public, @SessionOnly ou @Authenticated', () => {
-    const missing = listRoutes().filter((route) => route.policy === undefined).map((route) => route.id);
+    const missing = listRoutes()
+      .filter((route) => route.policy === undefined)
+      .map((route) => route.id);
     expect(missing).toEqual([]);
   });
 
@@ -82,7 +85,9 @@ describe('politique de chaque route', () => {
   });
 
   it('toute route de dossier, de document ou d’administration exige une action de la matrice', () => {
-    const guarded = listRoutes().filter((route) => /\/(cases|documents|users|audit|retention|delegations)/.test(route.id));
+    const guarded = listRoutes().filter((route) =>
+      /\/(cases|documents|users|audit|retention|delegations)/.test(route.id),
+    );
     expect(guarded.length).toBeGreaterThan(15);
     for (const route of guarded) expect(route.policy?.kind, route.id).toBe('can');
   });

@@ -8,7 +8,10 @@ import { loadEnv } from '../config/env.js';
  */
 const env = loadEnv();
 const url = new URL(env.DATABASE_URL);
-if (env.NODE_ENV === 'production' || !['localhost', '127.0.0.1', 'postgres'].includes(url.hostname)) {
+if (
+  env.NODE_ENV === 'production' ||
+  !['localhost', '127.0.0.1', 'postgres'].includes(url.hostname)
+) {
   console.error('Refus : la réinitialisation ne vise qu’une base locale hors production.');
   process.exit(1);
 }

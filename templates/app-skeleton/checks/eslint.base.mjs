@@ -52,7 +52,13 @@ export function createConfig() {
     },
     {
       name: 'checks/console-allowed',
-      files: ['**/*.config.{js,mjs,cjs,ts}', 'apps/api/src/main.ts', 'apps/api/src/worker.ts', 'apps/api/src/cli/**', 'checks/**'],
+      files: [
+        '**/*.config.{js,mjs,cjs,ts}',
+        'apps/api/src/main.ts',
+        'apps/api/src/worker.ts',
+        'apps/api/src/cli/**',
+        'checks/**',
+      ],
       rules: { 'no-console': 'off' },
     },
     {
@@ -82,11 +88,17 @@ export function createConfig() {
           'error',
           {
             mode: 'jsx-only',
+            // Appels dont les arguments sont des identifiants techniques (droits, clés, chemins).
+            callees: {
+              exclude: ['t', 'can', 'tDynamic', 'replace', 'push', 'mark', 'api', 'useApiData'],
+            },
             'jsx-attributes': {
               exclude: [
                 'className',
                 'id',
                 'tone',
+                'kind',
+                'value',
                 'role',
                 'variant',
                 'slot',

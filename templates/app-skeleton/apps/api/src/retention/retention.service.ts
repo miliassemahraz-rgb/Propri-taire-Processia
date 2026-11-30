@@ -40,17 +40,26 @@ export class RetentionService {
   }
 
   async setPolicy(actorId: string, entity: string, months: number): Promise<void> {
-    if (!(RETENTION_ENTITIES as readonly string[]).includes(entity)) throw badRequest('UNKNOWN_ENTITY');
+    if (!(RETENTION_ENTITIES as readonly string[]).includes(entity))
+      throw badRequest('UNKNOWN_ENTITY');
     await this.db.query(
       `INSERT INTO retention_policies (entity, months) VALUES ($1, $2)
        ON CONFLICT (entity) DO UPDATE SET months = $2, updated_at = now()`,
       [entity, months],
     );
-    await this.audit.record({ actorId, action: 'retention.policy_changed', entityType: 'retention', entityId: entity, details: { months } });
+    await this.audit.record({
+      actorId,
+      action: 'retention.policy_changed',
+      entityType: 'retention',
+      entityId: entity,
+      details: { months },
+    });
   }
 
   /** Dossiers clos dont la durée de conservation est dépassée. */
-  dueCases(now: Date = new Date()): Promise<{ id: string; reference: string; retention_until: Date }[]> {
+  dueCases(
+    now: Date = new Date(),
+  ): Promise<{ id: string; reference: string; retention_until: Date }[]> {
     return this.db.query(
       `SELECT id, reference, retention_until FROM cases
        WHERE status = 'closed' AND retention_until IS NOT NULL AND retention_until <= $1 ORDER BY retention_until`,
@@ -59,8 +68,15 @@ export class RetentionService {
   }
 
   /** Purge définitive d'un dossier : documents S3, lignes, puis une trace minimale dans le journal. */
-  async purgeCase(actorId: string | null, caseId: string, confirmReference?: string): Promise<PurgeSummary> {
-    const row = await this.db.one<{ reference: string }>('SELECT reference FROM cases WHERE id = $1', [caseId]);
+  async purgeCase(
+    actorId: string | null,
+    caseId: string,
+    confirmReference?: string,
+  ): Promise<PurgeSummary> {
+    const row = await this.db.one<{ reference: string }>(
+      'SELECT reference FROM cases WHERE id = $1',
+      [caseId],
+    );
     if (row === undefined) throw notFound();
     if (confirmReference !== undefined && confirmReference !== row.reference) {
       throw badRequest('CONFIRMATION_MISMATCH');
@@ -73,7 +89,14 @@ export class RetentionService {
       }
       await client.query('DELETE FROM cases WHERE id = $1', [caseId]);
       await this.audit.record(
-        { actorId, action: 'case.purged', entityType: 'case', entityId: caseId, caseId, details: { reference: row.reference, objectsDeleted } },
+        {
+          actorId,
+          action: 'case.purged',
+          entityType: 'case',
+          entityId: caseId,
+          caseId,
+          details: { reference: row.reference, objectsDeleted },
+        },
         client,
       );
     });
@@ -81,7 +104,9 @@ export class RetentionService {
   }
 
   /** Passe de conservation du worker : dossiers échus, journal, notifications, sessions, courriels. */
-  async runScheduled(now: Date = new Date()): Promise<{ cases: number; auditRows: number; notifications: number }> {
+  async runScheduled(
+    now: Date = new Date(),
+  ): Promise<{ cases: number; auditRows: number; notifications: number }> {
     let cases = 0;
     for (const due of await this.dueCases(now)) {
       await this.purgeCase(null, due.id);
@@ -100,7 +125,9 @@ export class RetentionService {
       [now],
     );
     if (cases + auditRows + notifications > 0) {
-      this.logger.log(`Conservation : ${cases} dossier(s), ${auditRows} ligne(s) de journal, ${notifications} notification(s)`);
+      this.logger.log(
+        `Conservation : ${cases} dossier(s), ${auditRows} ligne(s) de journal, ${notifications} notification(s)`,
+      );
     }
     return { cases, auditRows, notifications };
   }

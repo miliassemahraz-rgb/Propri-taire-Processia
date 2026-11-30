@@ -64,7 +64,9 @@ export class CasesService {
   ): Promise<CaseRow> {
     const env = loadEnv();
     const id = await this.db.transaction(async (client) => {
-      const seq = await client.query<{ n: string }>(`SELECT nextval('case_reference_seq')::text AS n`);
+      const seq = await client.query<{ n: string }>(
+        `SELECT nextval('case_reference_seq')::text AS n`,
+      );
       const reference = `DOS-${String(seq.rows[0]?.n ?? '0').padStart(4, '0')}`;
       const created = await client.query<{ id: string }>(
         `INSERT INTO cases (reference, title, process_key, app_version, created_by)
@@ -72,12 +74,19 @@ export class CasesService {
         [reference, input.title, input.processKey ?? null, env.APP_VERSION, auth.userId],
       );
       const caseId = created.rows[0]?.id as string;
-      await client.query('INSERT INTO case_assignments (case_id, user_id, assigned_by) VALUES ($1, $2, $2)', [
-        caseId,
-        auth.userId,
-      ]);
+      await client.query(
+        'INSERT INTO case_assignments (case_id, user_id, assigned_by) VALUES ($1, $2, $2)',
+        [caseId, auth.userId],
+      );
       await this.audit.record(
-        { actorId: auth.userId, action: 'case.created', entityType: 'case', entityId: caseId, caseId, details: { reference, appVersion: env.APP_VERSION } },
+        {
+          actorId: auth.userId,
+          action: 'case.created',
+          entityType: 'case',
+          entityId: caseId,
+          caseId,
+          details: { reference, appVersion: env.APP_VERSION },
+        },
         client,
       );
       return caseId;
@@ -96,16 +105,29 @@ export class CasesService {
          retention_until = now() + ($2 || ' months')::interval WHERE id = $1`,
       [id, String(policy?.months ?? 120)],
     );
-    await this.audit.record({ actorId: auth.userId, action: 'case.closed', entityType: 'case', entityId: id, caseId: id });
+    await this.audit.record({
+      actorId: auth.userId,
+      action: 'case.closed',
+      entityType: 'case',
+      entityId: id,
+      caseId: id,
+    });
     for (const user of await this.assignees(id)) {
       if (user.id !== auth.userId) {
-        await this.notifications.notify(user.id, 'case_closed', { reference: current.reference }, { caseId: id, link: `/dossiers/${id}` });
+        await this.notifications.notify(
+          user.id,
+          'case_closed',
+          { reference: current.reference },
+          { caseId: id, link: `/dossiers/${id}` },
+        );
       }
     }
     return this.get(auth, id);
   }
 
-  assignees(caseId: string): Promise<{ id: string; display_name: string; kind: string; email: string }[]> {
+  assignees(
+    caseId: string,
+  ): Promise<{ id: string; display_name: string; kind: string; email: string }[]> {
     return this.db.query(
       `SELECT u.id, u.display_name, u.kind, u.email FROM case_assignments a JOIN users u ON u.id = a.user_id
        WHERE a.case_id = $1 AND u.active ORDER BY u.display_name`,
@@ -115,7 +137,10 @@ export class CasesService {
 
   async assign(auth: AuthContext, caseId: string, userId: string): Promise<void> {
     const current = await this.get(auth, caseId);
-    const user = await this.db.one<{ id: string; active: boolean }>('SELECT id, active FROM users WHERE id = $1', [userId]);
+    const user = await this.db.one<{ id: string; active: boolean }>(
+      'SELECT id, active FROM users WHERE id = $1',
+      [userId],
+    );
     if (user === undefined || !user.active) throw badRequest('USER_NOT_FOUND');
     const inserted = await this.db.query(
       `INSERT INTO case_assignments (case_id, user_id, assigned_by) VALUES ($1, $2, $3)
@@ -138,7 +163,14 @@ export class CasesService {
       {
         caseId,
         link: `/dossiers/${caseId}`,
-        email: { template: 'case_assigned', params: { reference: current.reference, title: current.title, link: `${loadEnv().WEB_PUBLIC_URL}/dossiers/${caseId}` } },
+        email: {
+          template: 'case_assigned',
+          params: {
+            reference: current.reference,
+            title: current.title,
+            link: `${loadEnv().WEB_PUBLIC_URL}/dossiers/${caseId}`,
+          },
+        },
       },
     );
   }
@@ -150,7 +182,14 @@ export class CasesService {
       [caseId, userId],
     );
     if (removed.length > 0) {
-      await this.audit.record({ actorId: auth.userId, action: 'case.unassigned', entityType: 'case', entityId: caseId, caseId, details: { userId } });
+      await this.audit.record({
+        actorId: auth.userId,
+        action: 'case.unassigned',
+        entityType: 'case',
+        entityId: caseId,
+        caseId,
+        details: { userId },
+      });
     }
   }
 

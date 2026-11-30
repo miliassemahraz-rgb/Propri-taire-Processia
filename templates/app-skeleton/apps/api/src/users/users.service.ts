@@ -47,7 +47,9 @@ export class UsersService {
   }
 
   /** Liste réduite (identifiant et nom) pour les affectations et les délégations. */
-  async directory(kind?: 'internal' | 'external'): Promise<{ id: string; display_name: string; kind: string }[]> {
+  async directory(
+    kind?: 'internal' | 'external',
+  ): Promise<{ id: string; display_name: string; kind: string }[]> {
     return this.db.query(
       `SELECT id, display_name, kind FROM users WHERE active AND ($1::text IS NULL OR kind = $1) ORDER BY display_name`,
       [kind ?? null],
@@ -71,7 +73,9 @@ export class UsersService {
     if (problem !== null) {
       throw badRequest(problem === 'too_short' ? 'PASSWORD_TOO_SHORT' : 'PASSWORD_COMPROMISED');
     }
-    const existing = await this.db.one('SELECT 1 FROM users WHERE lower(email) = lower($1)', [input.email]);
+    const existing = await this.db.one('SELECT 1 FROM users WHERE lower(email) = lower($1)', [
+      input.email,
+    ]);
     if (existing !== undefined) throw conflict('EMAIL_TAKEN');
     const passwordHash = await hashPassword(input.password);
     const id = await this.db.transaction(async (client) => {
@@ -81,15 +85,26 @@ export class UsersService {
       );
       const userId = created.rows[0]?.id as string;
       for (const role of input.roles) {
-        await client.query('INSERT INTO user_roles (user_id, role_key) VALUES ($1, $2)', [userId, role]);
+        await client.query('INSERT INTO user_roles (user_id, role_key) VALUES ($1, $2)', [
+          userId,
+          role,
+        ]);
       }
       await this.audit.record(
-        { actorId, action: 'user.created', entityType: 'user', entityId: userId, details: { kind: input.kind, roles: input.roles } },
+        {
+          actorId,
+          action: 'user.created',
+          entityType: 'user',
+          entityId: userId,
+          details: { kind: input.kind, roles: input.roles },
+        },
         client,
       );
       return userId;
     });
-    await this.email.enqueue(id, input.email, 'account_created', { displayName: input.displayName });
+    await this.email.enqueue(id, input.email, 'account_created', {
+      displayName: input.displayName,
+    });
     return this.get(id);
   }
 
@@ -118,7 +133,8 @@ export class UsersService {
     const roles = patch.roles ?? current.roles;
     const active = patch.active ?? current.active;
     this.checkRoles(current.kind, roles);
-    const losesAdmin = current.roles.includes('admin') && (!roles.includes('admin') || !active) && current.active;
+    const losesAdmin =
+      current.roles.includes('admin') && (!roles.includes('admin') || !active) && current.active;
     if (losesAdmin && (await this.otherActiveAdmins(id)) === 0) throw conflict('LAST_ADMIN');
     if (id === actorId && (!active || !roles.includes('admin'))) throw conflict('SELF_LOCKOUT');
 
@@ -130,11 +146,20 @@ export class UsersService {
       if (patch.roles !== undefined) {
         await client.query('DELETE FROM user_roles WHERE user_id = $1', [id]);
         for (const role of roles) {
-          await client.query('INSERT INTO user_roles (user_id, role_key) VALUES ($1, $2)', [id, role]);
+          await client.query('INSERT INTO user_roles (user_id, role_key) VALUES ($1, $2)', [
+            id,
+            role,
+          ]);
         }
       }
       await this.audit.record(
-        { actorId, action: 'user.updated', entityType: 'user', entityId: id, details: { active, roles } },
+        {
+          actorId,
+          action: 'user.updated',
+          entityType: 'user',
+          entityId: id,
+          details: { active, roles },
+        },
         client,
       );
     });
@@ -146,20 +171,34 @@ export class UsersService {
   async resetTotp(actorId: string, id: string): Promise<void> {
     const user = await this.get(id);
     if (user.kind !== 'internal') throw badRequest('TOTP_NOT_APPLICABLE');
-    await this.db.query('UPDATE users SET totp_secret_enc = NULL, totp_enrolled_at = NULL WHERE id = $1', [id]);
+    await this.db.query(
+      'UPDATE users SET totp_secret_enc = NULL, totp_enrolled_at = NULL WHERE id = $1',
+      [id],
+    );
     await this.sessions.destroyAllOf(id);
-    await this.audit.record({ actorId, action: 'user.totp_reset', entityType: 'user', entityId: id });
+    await this.audit.record({
+      actorId,
+      action: 'user.totp_reset',
+      entityType: 'user',
+      entityId: id,
+    });
   }
 
   async resetPassword(actorId: string, id: string, password: string): Promise<void> {
     await this.get(id);
     const problem = checkPasswordPolicy(password);
-    if (problem !== null) throw badRequest(problem === 'too_short' ? 'PASSWORD_TOO_SHORT' : 'PASSWORD_COMPROMISED');
+    if (problem !== null)
+      throw badRequest(problem === 'too_short' ? 'PASSWORD_TOO_SHORT' : 'PASSWORD_COMPROMISED');
     await this.db.query(
       'UPDATE users SET password_hash = $2, failed_logins = 0, locked_until = NULL, updated_at = now() WHERE id = $1',
       [id, await hashPassword(password)],
     );
     await this.sessions.destroyAllOf(id);
-    await this.audit.record({ actorId, action: 'user.password_reset', entityType: 'user', entityId: id });
+    await this.audit.record({
+      actorId,
+      action: 'user.password_reset',
+      entityType: 'user',
+      entityId: id,
+    });
   }
 }

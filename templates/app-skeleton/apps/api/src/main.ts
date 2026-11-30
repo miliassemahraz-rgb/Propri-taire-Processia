@@ -13,7 +13,8 @@ async function main(): Promise<void> {
   configureApp(app, env.AUTH_RATE_LIMIT_PER_MINUTE);
   const result = await bootstrap(app.get(DbService).pool);
   const logger = new Logger('Bootstrap');
-  if (result.migrations.length > 0) logger.log(`Migrations appliquées : ${result.migrations.join(', ')}`);
+  if (result.migrations.length > 0)
+    logger.log(`Migrations appliquées : ${result.migrations.join(', ')}`);
   if (result.adminCreated) logger.log('Premier administrateur créé');
   app.enableShutdownHooks();
   await app.listen(env.API_PORT, '0.0.0.0');

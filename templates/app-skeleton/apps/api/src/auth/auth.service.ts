@@ -48,10 +48,9 @@ export class AuthService {
   ) {}
 
   async login(email: string, password: string): Promise<LoginResult> {
-    const user = await this.db.one<UserRow>(
-      'SELECT * FROM users WHERE lower(email) = lower($1)',
-      [email],
-    );
+    const user = await this.db.one<UserRow>('SELECT * FROM users WHERE lower(email) = lower($1)', [
+      email,
+    ]);
     if (user === undefined) {
       await verifyPassword(DUMMY_HASH, password);
       await this.audit.record({ action: 'auth.login_failed', details: { reason: 'unknown' } });
@@ -64,14 +63,23 @@ export class AuthService {
     const ok = await verifyPassword(user.password_hash, password);
     if (!ok || !user.active) {
       if (!ok) await this.registerFailure(user);
-      else await this.audit.record({ actorId: user.id, action: 'auth.login_failed', details: { reason: 'inactive' } });
+      else
+        await this.audit.record({
+          actorId: user.id,
+          action: 'auth.login_failed',
+          details: { reason: 'inactive' },
+        });
       throw unauthorized('INVALID_CREDENTIALS');
     }
     await this.db.query('UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = $1', [
       user.id,
     ]);
     const stage =
-      user.kind === 'external' ? 'full' : user.totp_enrolled_at === null ? 'totp_enrol' : 'totp_verify';
+      user.kind === 'external'
+        ? 'full'
+        : user.totp_enrolled_at === null
+          ? 'totp_enrol'
+          : 'totp_verify';
     const session = await this.sessions.create(user.id, stage);
     await this.audit.record({
       actorId: user.id,
@@ -83,10 +91,11 @@ export class AuthService {
   private async registerFailure(user: UserRow): Promise<void> {
     const failures = user.failed_logins + 1;
     const lock = failures >= MAX_FAILURES ? new Date(Date.now() + LOCK_MS) : null;
-    await this.db.query(
-      'UPDATE users SET failed_logins = $2, locked_until = $3 WHERE id = $1',
-      [user.id, lock === null ? failures : 0, lock],
-    );
+    await this.db.query('UPDATE users SET failed_logins = $2, locked_until = $3 WHERE id = $1', [
+      user.id,
+      lock === null ? failures : 0,
+      lock,
+    ]);
     await this.audit.record({
       actorId: user.id,
       action: lock === null ? 'auth.login_failed' : 'auth.account_locked',
@@ -165,7 +174,8 @@ export class AuthService {
       throw unauthorized('INVALID_CREDENTIALS');
     }
     const problem = checkPasswordPolicy(next);
-    if (problem !== null) throw badRequest(problem === 'too_short' ? 'PASSWORD_TOO_SHORT' : 'PASSWORD_COMPROMISED');
+    if (problem !== null)
+      throw badRequest(problem === 'too_short' ? 'PASSWORD_TOO_SHORT' : 'PASSWORD_COMPROMISED');
     await this.db.query('UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1', [
       ctx.userId,
       await hashPassword(next),

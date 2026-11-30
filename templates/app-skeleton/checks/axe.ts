@@ -11,6 +11,8 @@ export async function expectNoBlockingA11yViolations(page: Page, label: string):
     .analyze();
   const blocking = results.violations
     .filter((violation) => BLOCKING.includes(violation.impact ?? ''))
-    .map((violation) => `${violation.id} (${violation.impact}) : ${violation.nodes.length} élément(s)`);
+    .map(
+      (violation) => `${violation.id} (${violation.impact}) : ${violation.nodes.length} élément(s)`,
+    );
   expect(blocking, `Violations d'accessibilité sur « ${label} »`).toEqual([]);
 }

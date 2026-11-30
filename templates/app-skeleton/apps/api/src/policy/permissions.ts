@@ -39,7 +39,13 @@ export const ROLE_PERMISSIONS: Record<RoleKey, readonly Action[]> = {
     'audit.read',
     'delegation.manage',
   ],
-  collaborator: ['case.read', 'case.create', 'document.read', 'document.upload', 'delegation.manage'],
+  collaborator: [
+    'case.read',
+    'case.create',
+    'document.read',
+    'document.upload',
+    'delegation.manage',
+  ],
   client: ['case.read', 'document.read', 'document.upload'],
 };
 

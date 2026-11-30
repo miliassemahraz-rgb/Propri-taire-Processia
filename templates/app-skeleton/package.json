@@ -29,8 +29,10 @@
     "dev": "pnpm --parallel --filter @app/api --filter @app/web dev"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@eslint/js": "9.39.5",
     "@next/eslint-plugin-next": "16.4.6",
+    "@playwright/test": "1.65.1",
     "@types/node": "22.20.7",
     "eslint": "9.39.5",
     "eslint-config-prettier": "10.1.8",

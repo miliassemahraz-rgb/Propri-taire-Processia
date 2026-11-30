@@ -8,7 +8,10 @@ import { allows, ACTIONS } from '../policy/permissions.js';
 import { authOf, SESSION_COOKIE, type AuthedRequest } from './auth-context.js';
 import { AuthService, type LoginResult } from './auth.service.js';
 
-const loginSchema = z.object({ email: z.string().email().max(254), password: z.string().min(1).max(200) });
+const loginSchema = z.object({
+  email: z.string().email().max(254),
+  password: z.string().min(1).max(200),
+});
 const codeSchema = z.object({ code: z.string().regex(/^\d{6}$/) });
 const passwordSchema = z.object({
   current: z.string().min(1).max(200),
@@ -17,7 +20,9 @@ const passwordSchema = z.object({
 
 function cookieSecure(): boolean {
   const env = loadEnv();
-  return env.COOKIE_SECURE === undefined ? env.NODE_ENV === 'production' : env.COOKIE_SECURE === 'true';
+  return env.COOKIE_SECURE === undefined
+    ? env.NODE_ENV === 'production'
+    : env.COOKIE_SECURE === 'true';
 }
 
 function setSession(response: Response, result: LoginResult): void {
@@ -52,7 +57,8 @@ export class AuthController {
     const profile = await this.auth.profile(ctx);
     return {
       ...profile,
-      permissions: ctx.stage === 'full' ? ACTIONS.filter((action) => allows(ctx.roles, action)) : [],
+      permissions:
+        ctx.stage === 'full' ? ACTIONS.filter((action) => allows(ctx.roles, action)) : [],
     };
   }
 

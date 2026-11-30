@@ -3,7 +3,8 @@ import { notFound } from '../common/errors.js';
 import { DbService } from '../db/db.service.js';
 import { EmailService } from './email.service.js';
 
-export type NotificationKind = 'case_assigned' | 'document_uploaded' | 'delegation_received' | 'case_closed';
+export type NotificationKind =
+  'case_assigned' | 'document_uploaded' | 'delegation_received' | 'case_closed';
 
 export interface NotifyOptions {
   caseId?: string;

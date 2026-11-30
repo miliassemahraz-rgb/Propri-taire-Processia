@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { base32Decode, base32Encode, generateTotpSecret, otpauthUri, totpCode, verifyTotp } from './totp.js';
+import {
+  base32Decode,
+  base32Encode,
+  generateTotpSecret,
+  otpauthUri,
+  totpCode,
+  verifyTotp,
+} from './totp.js';
 
 // Secret de test de la RFC 6238 : "12345678901234567890" (ASCII).
 const RFC_SECRET = base32Encode(Buffer.from('12345678901234567890'));

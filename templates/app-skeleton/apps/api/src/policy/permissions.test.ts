@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { ACTIONS, ALL_CASES_ROLES, allows, NON_DELEGABLE_ROLES, ROLE_KEYS, ROLE_PERMISSIONS, seesAllCases } from './permissions.js';
+import {
+  ACTIONS,
+  ALL_CASES_ROLES,
+  allows,
+  NON_DELEGABLE_ROLES,
+  ROLE_KEYS,
+  ROLE_PERMISSIONS,
+  seesAllCases,
+} from './permissions.js';
 import { readCookie } from './policy.guard.js';
 
 describe('matrice des droits', () => {
@@ -8,8 +16,18 @@ describe('matrice des droits', () => {
   });
 
   it('le client externe n’administre rien et n’accède qu’aux dossiers et documents', () => {
-    expect([...ROLE_PERMISSIONS.client].sort()).toEqual(['case.read', 'document.read', 'document.upload']);
-    for (const action of ['user.read', 'user.manage', 'audit.read', 'case.assign', 'registry.read'] as const) {
+    expect([...ROLE_PERMISSIONS.client].sort()).toEqual([
+      'case.read',
+      'document.read',
+      'document.upload',
+    ]);
+    for (const action of [
+      'user.read',
+      'user.manage',
+      'audit.read',
+      'case.assign',
+      'registry.read',
+    ] as const) {
       expect(allows(['client'], action)).toBe(false);
     }
   });

@@ -33,6 +33,10 @@ const schema = z.object({
   WEB_PUBLIC_URL: z.string().url().default('http://localhost:53000'),
   /** Cookie `Secure` : vrai par défaut en production (à désactiver pour une démonstration en http). */
   COOKIE_SECURE: z.enum(['true', 'false']).optional(),
+  /** Autorise les secrets de démonstration en production (démonstration locale uniquement). */
+  ALLOW_DEMO_SECRETS: boolean,
+  /** Port de la sonde de santé du worker (vivacité seulement, aucune donnée). */
+  WORKER_HEALTH_PORT: z.coerce.number().int().positive().default(53002),
   API_PORT: z.coerce.number().int().positive().default(53001),
   AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(20),
   /** Durée maximale d'une session, en heures. */
@@ -44,7 +48,7 @@ const schema = z.object({
 export type Env = z.infer<typeof schema>;
 
 /** Secrets de démonstration, refusés en production. */
-const DEMO_SECRETS = ['dev-only-session-secret', 'dev-only-master-key'];
+const DEMO_PREFIXES = ['dev-only-', 'demo-'];
 
 export function parseEnv(source: Record<string, string | undefined>): Env {
   const result = schema.safeParse(source);
@@ -54,10 +58,11 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
     throw new Error(`Configuration invalide : ${names}`);
   }
   const env = result.data;
-  if (env.NODE_ENV === 'production') {
-    if (DEMO_SECRETS.some((demo) => env.SESSION_SECRET.startsWith(demo) || env.MASTER_KEY.startsWith(demo))) {
-      throw new Error('Configuration invalide : secrets de démonstration en production');
-    }
+  if (env.NODE_ENV === 'production' && !env.ALLOW_DEMO_SECRETS) {
+    const demo = [env.SESSION_SECRET, env.MASTER_KEY].some((secret) =>
+      DEMO_PREFIXES.some((prefix) => secret.startsWith(prefix)),
+    );
+    if (demo) throw new Error('Configuration invalide : secrets de démonstration en production');
   }
   return env;
 }

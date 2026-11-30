@@ -38,9 +38,7 @@ export class DocumentsController {
 
   @Post('cases/:id/documents')
   @Can('document.upload')
-  @UseInterceptors(
-    FileInterceptor('file', { limits: { fileSize: HARD_LIMIT_BYTES, files: 1 } }),
-  )
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: HARD_LIMIT_BYTES, files: 1 } }))
   upload(
     @Req() request: AuthedRequest,
     @Param('id', ParseUUIDPipe) id: string,

@@ -1,4 +1,10 @@
-import { type ArgumentsHost, Catch, type ExceptionFilter, HttpException, Logger } from '@nestjs/common';
+import {
+  type ArgumentsHost,
+  Catch,
+  type ExceptionFilter,
+  HttpException,
+  Logger,
+} from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import type { INestApplication } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -10,7 +16,11 @@ export function createRateLimiter(
   limit: number,
   windowMs = 60_000,
   now: () => number = Date.now,
-): (request: Pick<Request, 'ip'>, response: Pick<Response, 'setHeader'>, next: NextFunction) => void {
+): (
+  request: Pick<Request, 'ip'>,
+  response: Pick<Response, 'setHeader'>,
+  next: NextFunction,
+) => void {
   const hits = new Map<string, { count: number; resetAt: number }>();
   return (request, _response, next) => {
     const key = request.ip ?? 'unknown';
@@ -43,11 +53,16 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const response = host.switchToHttp().getResponse<Response>();
     if (exception instanceof HttpException) {
       const body = exception.getResponse();
-      response.status(exception.getStatus()).json(typeof body === 'string' ? { code: 'ERROR' } : body);
+      response
+        .status(exception.getStatus())
+        .json(typeof body === 'string' ? { code: 'ERROR' } : body);
       return;
     }
     const name = exception instanceof Error ? exception.name : 'UnknownError';
-    const code = exception instanceof Error && 'code' in exception ? String((exception as { code: unknown }).code) : '-';
+    const code =
+      exception instanceof Error && 'code' in exception
+        ? String((exception as { code: unknown }).code)
+        : '-';
     this.logger.error(`Erreur interne : ${name} (${code})`);
     response.status(500).json({ code: 'INTERNAL_ERROR' });
   }

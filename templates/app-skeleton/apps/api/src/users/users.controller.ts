@@ -90,6 +90,10 @@ export class UsersController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: unknown,
   ) {
-    await this.users.resetPassword(authOf(request).userId, id, parse(passwordSchema, body).password);
+    await this.users.resetPassword(
+      authOf(request).userId,
+      id,
+      parse(passwordSchema, body).password,
+    );
   }
 }

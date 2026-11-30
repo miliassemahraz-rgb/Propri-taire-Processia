@@ -1,0 +1,172 @@
+# Pile complète de l'application : `docker compose up --build --wait`.
+# Pour le développement, seuls les services d'infrastructure sont lancés (`pnpm services:up`) ;
+# l'API, le worker et le web tournent alors sur l'hôte (`pnpm dev`).
+#
+# Les ports hôtes sont décalés (55432, 59000, 51025, 58025, 53001, 53000) pour ne pas heurter les
+# services d'une autre pile ; ils se changent par variables d'environnement.
+name: app-skeleton
+
+x-app-env: &app-env
+  NODE_ENV: production
+  APP_NAME: ${APP_NAME:-Application}
+  APP_VERSION: ${APP_VERSION:-1.0.0}
+  DATABASE_URL: postgres://app:${POSTGRES_PASSWORD:-app-dev-password}@postgres:5432/app
+  S3_ENDPOINT: http://minio:9000
+  S3_ACCESS_KEY: ${S3_ACCESS_KEY:-app}
+  S3_SECRET_KEY: ${S3_SECRET_KEY:-app-dev-secret}
+  S3_FORCE_PATH_STYLE: 'true'
+  S3_BUCKET_DOCUMENTS: ${S3_BUCKET_DOCUMENTS:-app-documents}
+  SMTP_HOST: ${SMTP_HOST:-mailpit}
+  SMTP_PORT: ${SMTP_PORT:-1025}
+  SMTP_SECURE: ${SMTP_SECURE:-false}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  MAIL_FROM: ${MAIL_FROM:-Application <no-reply@application.local>}
+  # Secrets : valeurs de démonstration. Le paquet généré (processia-app install) les remplace par
+  # des secrets aléatoires ; l'API refuse les valeurs de démonstration quand NODE_ENV=production
+  # et que ALLOW_DEMO_SECRETS n'est pas posée à 'true' (démonstration locale uniquement).
+  SESSION_SECRET: ${SESSION_SECRET:-demo-session-secret-change-me-0000000000}
+  MASTER_KEY: ${MASTER_KEY:-demo-master-key-change-me-00000000000000}
+  BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-admin@application.local}
+  BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-Motdepasse-de-dev-2026}
+  WEB_PUBLIC_URL: ${WEB_PUBLIC_URL:-http://localhost:53000}
+  # Démonstration en http : le cookie de session ne peut pas être « Secure ».
+  COOKIE_SECURE: ${COOKIE_SECURE:-false}
+  API_PORT: '53001'
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-app-dev-password}
+      POSTGRES_DB: app
+    ports:
+      - '${PG_PORT:-55432}:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U app -d app']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Fork communautaire de MinIO (mêmes binaires, `mc` inclus) : les images officielles ne sont plus
+  # publiées sur Docker Hub. MINIO_IMAGE=quay.io/minio/minio:latest pour l'image officielle.
+  minio:
+    image: ${MINIO_IMAGE:-pgsty/minio:RELEASE.2026-08-04T00-00-00Z}
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-app}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-app-dev-secret}
+    ports:
+      - '${S3_PORT:-59000}:9000'
+      - '${S3_CONSOLE_PORT:-59001}:9001'
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ['CMD', 'mc', 'ready', 'local']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Crée le bucket privé, puis reste en vie pour être déclaré « sain » (`up --wait` échoue si un
+  # service se termine).
+  minio-init:
+    image: ${MINIO_IMAGE:-pgsty/minio:RELEASE.2026-08-04T00-00-00Z}
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-app}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-app-dev-secret}
+      S3_BUCKET_DOCUMENTS: ${S3_BUCKET_DOCUMENTS:-app-documents}
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - |
+        set -e
+        mc alias set local http://minio:9000 "$$S3_ACCESS_KEY" "$$S3_SECRET_KEY"
+        mc mb --ignore-existing "local/$$S3_BUCKET_DOCUMENTS"
+        mc anonymous set none "local/$$S3_BUCKET_DOCUMENTS"
+        touch /tmp/buckets-ready
+        exec sleep infinity
+    healthcheck:
+      test: ['CMD', 'test', '-f', '/tmp/buckets-ready']
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  # SMTP de développement et de recette : tous les courriels y sont captés (interface sur 58025).
+  # En production, le client fournit son SMTP (SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD).
+  mailpit:
+    image: axllent/mailpit:v1.34.0
+    ports:
+      - '${SMTP_HOST_PORT:-51025}:1025'
+      - '${MAILPIT_UI_PORT:-58025}:8025'
+    healthcheck:
+      test: ['CMD', '/mailpit', 'readyz']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build:
+      context: .
+      target: api
+    environment:
+      <<: *app-env
+      ALLOW_DEMO_SECRETS: 'true'
+    ports:
+      - '${API_HOST_PORT:-53001}:53001'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio-init:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:53001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  worker:
+    build:
+      context: .
+      target: worker
+    environment:
+      <<: *app-env
+      ALLOW_DEMO_SECRETS: 'true'
+    depends_on:
+      api:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      target: web
+      args:
+        API_URL: http://api:53001
+    environment:
+      API_URL: http://api:53001
+    ports:
+      - '${WEB_HOST_PORT:-53000}:53000'
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:53000/connexion').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  postgres-data:
+  minio-data:

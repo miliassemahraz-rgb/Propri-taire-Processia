@@ -26,9 +26,9 @@ describe('configuration', () => {
   });
 
   it('nomme les variables invalides sans citer leurs valeurs', () => {
-    expect(() => parseEnv({ ...validEnv, SESSION_SECRET: 'court-secret-confidentiel' })).toThrowError(
-      /SESSION_SECRET/,
-    );
+    expect(() =>
+      parseEnv({ ...validEnv, SESSION_SECRET: 'court-secret-confidentiel' }),
+    ).toThrowError(/SESSION_SECRET/);
     try {
       parseEnv({ ...validEnv, SESSION_SECRET: 'court-secret-confidentiel' });
     } catch (error) {
@@ -38,7 +38,11 @@ describe('configuration', () => {
 
   it('refuse les secrets de démonstration en production', () => {
     expect(() =>
-      parseEnv({ ...validEnv, NODE_ENV: 'production', SESSION_SECRET: 'dev-only-session-secret-change-me-0000' }),
+      parseEnv({
+        ...validEnv,
+        NODE_ENV: 'production',
+        SESSION_SECRET: 'dev-only-session-secret-change-me-0000',
+      }),
     ).toThrowError(/démonstration/);
   });
 });
@@ -61,7 +65,12 @@ describe('documents', () => {
 
 describe('courriels', () => {
   it('rend un gabarit avec ses paramètres', () => {
-    const mail = renderMail('case_assigned', { appName: 'App', link: 'http://x/dossiers/1', reference: 'DOS-1', title: 'T' });
+    const mail = renderMail('case_assigned', {
+      appName: 'App',
+      link: 'http://x/dossiers/1',
+      reference: 'DOS-1',
+      title: 'T',
+    });
     expect(mail.subject).toContain('DOS-1');
     expect(mail.text).toContain('http://x/dossiers/1');
   });

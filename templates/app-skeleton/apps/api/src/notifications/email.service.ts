@@ -81,7 +81,10 @@ export class EmailService {
           subject: mail.subject,
           text: mail.text,
         });
-        await this.db.query('UPDATE email_outbox SET sent_at = now(), attempts = attempts + 1 WHERE id = $1', [row.id]);
+        await this.db.query(
+          'UPDATE email_outbox SET sent_at = now(), attempts = attempts + 1 WHERE id = $1',
+          [row.id],
+        );
         sent += 1;
       } catch (error) {
         await this.registerFailure(row, now, error);
@@ -92,7 +95,10 @@ export class EmailService {
 
   private async registerFailure(row: OutboxRow, now: Date, error: unknown): Promise<void> {
     const attempts = row.attempts + 1;
-    const code = error instanceof Error && 'code' in error ? String((error as { code: unknown }).code) : 'SEND_FAILED';
+    const code =
+      error instanceof Error && 'code' in error
+        ? String((error as { code: unknown }).code)
+        : 'SEND_FAILED';
     const delay = RETRY_DELAYS_MS[attempts - 1];
     // Journal sans adresse ni texte : l'identifiant et le code de l'erreur seulement.
     this.logger.warn(`Courriel ${row.id} : échec ${attempts}/${MAX_ATTEMPTS} (${code})`);

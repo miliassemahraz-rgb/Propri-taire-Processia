@@ -40,7 +40,11 @@ export default tseslint.config(
       // A02 Défaillances cryptographiques : algorithmes faibles et hasard non cryptographique.
       'no-restricted-properties': [
         'error',
-        { object: 'Math', property: 'random', message: 'Math.random n’est pas cryptographique : utiliser node:crypto.' },
+        {
+          object: 'Math',
+          property: 'random',
+          message: 'Math.random n’est pas cryptographique : utiliser node:crypto.',
+        },
       ],
       'no-restricted-imports': [
         'error',

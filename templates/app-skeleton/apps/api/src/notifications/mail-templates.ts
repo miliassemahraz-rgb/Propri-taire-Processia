@@ -3,7 +3,8 @@
  * web a son propre catalogue (`apps/web/src/i18n/fr.json`). Un gabarit ne reçoit que des
  * paramètres simples (références, titres) : jamais de contenu de document.
  */
-export type MailTemplate = 'account_created' | 'case_assigned' | 'document_uploaded' | 'delegation_received';
+export type MailTemplate =
+  'account_created' | 'case_assigned' | 'document_uploaded' | 'delegation_received';
 
 export interface MailParams {
   appName: string;

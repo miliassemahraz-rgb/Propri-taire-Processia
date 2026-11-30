@@ -40,25 +40,41 @@ export class DelegationsService {
 
   async create(
     auth: AuthContext,
-    input: { delegateId: string; roleKey: string; startsAt: Date; endsAt: Date; reason?: string | undefined },
+    input: {
+      delegateId: string;
+      roleKey: string;
+      startsAt: Date;
+      endsAt: Date;
+      reason?: string | undefined;
+    },
   ): Promise<DelegationRow> {
     // Seuls les rôles propres se délèguent (pas de chaîne de délégations).
     const own = await this.roles.ownRoles(auth.userId);
     if (!own.includes(input.roleKey)) throw forbidden('ROLE_NOT_HELD');
-    if ((NON_DELEGABLE_ROLES as readonly string[]).includes(input.roleKey)) throw badRequest('ROLE_NOT_DELEGABLE');
+    if ((NON_DELEGABLE_ROLES as readonly string[]).includes(input.roleKey))
+      throw badRequest('ROLE_NOT_DELEGABLE');
     if (input.endsAt <= input.startsAt) throw badRequest('INVALID_PERIOD');
-    if (input.endsAt.getTime() - input.startsAt.getTime() > MAX_DELEGATION_MS) throw badRequest('PERIOD_TOO_LONG');
+    if (input.endsAt.getTime() - input.startsAt.getTime() > MAX_DELEGATION_MS)
+      throw badRequest('PERIOD_TOO_LONG');
     if (input.delegateId === auth.userId) throw badRequest('INVALID_DELEGATE');
     const delegate = await this.db.one<{ kind: string; active: boolean; email: string }>(
       'SELECT kind, active, email FROM users WHERE id = $1',
       [input.delegateId],
     );
-    if (delegate === undefined || !delegate.active || delegate.kind !== 'internal') throw badRequest('INVALID_DELEGATE');
+    if (delegate === undefined || !delegate.active || delegate.kind !== 'internal')
+      throw badRequest('INVALID_DELEGATE');
 
     const created = await this.db.one<{ id: string }>(
       `INSERT INTO delegations (delegator_id, delegate_id, role_key, starts_at, ends_at, reason)
        VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-      [auth.userId, input.delegateId, input.roleKey, input.startsAt, input.endsAt, input.reason ?? null],
+      [
+        auth.userId,
+        input.delegateId,
+        input.roleKey,
+        input.startsAt,
+        input.endsAt,
+        input.reason ?? null,
+      ],
     );
     const id = created?.id as string;
     await this.audit.record({
@@ -71,12 +87,21 @@ export class DelegationsService {
     await this.notifications.notify(
       input.delegateId,
       'delegation_received',
-      { delegator: auth.displayName, role: input.roleKey, endsAt: input.endsAt.toISOString().slice(0, 10) },
+      {
+        delegator: auth.displayName,
+        role: input.roleKey,
+        endsAt: input.endsAt.toISOString().slice(0, 10),
+      },
       {
         link: '/delegations',
         email: {
           template: 'delegation_received',
-          params: { delegator: auth.displayName, role: input.roleKey, endsAt: input.endsAt.toISOString().slice(0, 10), link: `${loadEnv().WEB_PUBLIC_URL}/delegations` },
+          params: {
+            delegator: auth.displayName,
+            role: input.roleKey,
+            endsAt: input.endsAt.toISOString().slice(0, 10),
+            link: `${loadEnv().WEB_PUBLIC_URL}/delegations`,
+          },
         },
       },
     );
@@ -96,11 +121,22 @@ export class DelegationsService {
   }
 
   async revoke(auth: AuthContext, id: string): Promise<void> {
-    const row = await this.db.one<{ delegator_id: string }>('SELECT delegator_id FROM delegations WHERE id = $1', [id]);
+    const row = await this.db.one<{ delegator_id: string }>(
+      'SELECT delegator_id FROM delegations WHERE id = $1',
+      [id],
+    );
     if (row === undefined) throw notFound();
     // Le délégant révoque la sienne ; l'administrateur peut révoquer n'importe laquelle.
     if (row.delegator_id !== auth.userId && !allows(auth.roles, 'user.manage')) throw notFound();
-    await this.db.query('UPDATE delegations SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1', [id]);
-    await this.audit.record({ actorId: auth.userId, action: 'delegation.revoked', entityType: 'delegation', entityId: id });
+    await this.db.query(
+      'UPDATE delegations SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1',
+      [id],
+    );
+    await this.audit.record({
+      actorId: auth.userId,
+      action: 'delegation.revoked',
+      entityType: 'delegation',
+      entityId: id,
+    });
   }
 }

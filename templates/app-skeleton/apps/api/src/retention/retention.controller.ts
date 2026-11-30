@@ -26,22 +26,37 @@ export class RetentionController {
   @Get()
   @Can('retention.manage')
   async overview() {
-    const [policies, dueCases] = await Promise.all([this.retention.policies(), this.retention.dueCases()]);
+    const [policies, dueCases] = await Promise.all([
+      this.retention.policies(),
+      this.retention.dueCases(),
+    ]);
     return { policies, dueCases };
   }
 
   @Put('policies/:entity')
   @Can('retention.manage')
   @HttpCode(204)
-  async setPolicy(@Req() request: AuthedRequest, @Param('entity') entity: string, @Body() body: unknown) {
-    await this.retention.setPolicy(authOf(request).userId, entity, parse(policySchema, body).months);
+  async setPolicy(
+    @Req() request: AuthedRequest,
+    @Param('entity') entity: string,
+    @Body() body: unknown,
+  ) {
+    await this.retention.setPolicy(
+      authOf(request).userId,
+      entity,
+      parse(policySchema, body).months,
+    );
   }
 
   /** Purge définitive d'un dossier : la référence du dossier doit être retapée. */
   @Post('cases/:id/purge')
   @Can('retention.manage')
   @HttpCode(200)
-  purge(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+  purge(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
     return this.retention.purgeCase(authOf(request).userId, id, parse(purgeSchema, body).reference);
   }
 }

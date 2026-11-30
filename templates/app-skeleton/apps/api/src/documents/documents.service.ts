@@ -34,11 +34,13 @@ export const ALLOWED_MIME_TYPES = new Set([
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 ]);
 
+// eslint-disable-next-line no-control-regex
+const FORBIDDEN_NAME_CHARS = /[\u0000-\u001f\u007f"<>|:*?]/g;
+
 /** Nom de fichier assaini : pas de chemin, pas de caractères de contrôle, longueur bornée. */
 export function sanitizeFileName(name: string): string {
-  // eslint-disable-next-line no-control-regex
-  const base = name.split(/[\\/]/).pop()?.replace(/[\u0000-\u001f\u007f"<>|:*?]/g, '_').trim() ?? '';
-  return base.slice(0, 180);
+  const base = name.split(/[\\/]/).pop() ?? '';
+  return base.replace(FORBIDDEN_NAME_CHARS, '_').trim().slice(0, 180);
 }
 
 export function storageKeyOf(caseId: string): string {
@@ -78,7 +80,8 @@ export class DocumentsService {
     if (name === '') throw badRequest('INVALID_FILE_NAME');
     if (!ALLOWED_MIME_TYPES.has(file.mimetype)) throw badRequest('FILE_TYPE_NOT_ALLOWED');
     if (file.buffer.length === 0) throw badRequest('FILE_EMPTY');
-    if (file.buffer.length > loadEnv().DOCUMENT_MAX_MB * 1024 * 1024) throw badRequest('FILE_TOO_LARGE');
+    if (file.buffer.length > loadEnv().DOCUMENT_MAX_MB * 1024 * 1024)
+      throw badRequest('FILE_TOO_LARGE');
 
     const key = storageKeyOf(caseId);
     await this.storage.put(key, file.buffer, file.mimetype);
@@ -107,7 +110,13 @@ export class DocumentsService {
         {
           caseId,
           link: `/dossiers/${caseId}`,
-          email: { template: 'document_uploaded', params: { reference: found.reference, link: `${loadEnv().WEB_PUBLIC_URL}/dossiers/${caseId}` } },
+          email: {
+            template: 'document_uploaded',
+            params: {
+              reference: found.reference,
+              link: `${loadEnv().WEB_PUBLIC_URL}/dossiers/${caseId}`,
+            },
+          },
         },
       );
     }
@@ -126,7 +135,10 @@ export class DocumentsService {
       mime_type: string;
       size_bytes: string;
       storage_key: string;
-    }>('SELECT case_id, name, mime_type, size_bytes::text, storage_key FROM documents WHERE id = $1', [documentId]);
+    }>(
+      'SELECT case_id, name, mime_type, size_bytes::text, storage_key FROM documents WHERE id = $1',
+      [documentId],
+    );
     if (row === undefined) throw notFound();
     await this.cases.get(auth, row.case_id);
     await this.audit.record({

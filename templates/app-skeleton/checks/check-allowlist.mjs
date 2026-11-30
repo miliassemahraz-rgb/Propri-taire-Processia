@@ -28,7 +28,12 @@ const missing = {};
 for (const file of manifests()) {
   const manifest = JSON.parse(readFileSync(file, 'utf8'));
   const label = file.slice(root.length + 1);
-  for (const field of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
+  for (const field of [
+    'dependencies',
+    'devDependencies',
+    'optionalDependencies',
+    'peerDependencies',
+  ]) {
     for (const [name, version] of Object.entries(manifest[field] ?? {})) {
       if (name.startsWith('@processia/')) {
         problems.push(`${label}: ${name} est interdit (le projet est autonome)`);
@@ -40,14 +45,17 @@ for (const file of manifests()) {
       } else if (!EXACT.test(version)) {
         problems.push(`${label}: ${name} doit avoir une version exacte (reçu « ${version} »)`);
       } else if (allowed[name] !== version) {
-        problems.push(`${label}: ${name}@${version} diffère de la liste blanche (${allowed[name]})`);
+        problems.push(
+          `${label}: ${name}@${version} diffère de la liste blanche (${allowed[name]})`,
+        );
       }
     }
   }
   for (const field of ['overrides', 'resolutions']) {
     if (manifest[field] !== undefined) problems.push(`${label}: « ${field} » est interdit`);
   }
-  if (manifest.pnpm?.overrides !== undefined) problems.push(`${label}: pnpm.overrides est interdit`);
+  if (manifest.pnpm?.overrides !== undefined)
+    problems.push(`${label}: pnpm.overrides est interdit`);
 }
 
 if (process.argv.includes('--list')) {
@@ -60,4 +68,6 @@ if (problems.length > 0) {
   for (const problem of problems) console.error(`  - ${problem}`);
   process.exit(1);
 }
-console.log(`Liste blanche des dépendances : conforme (${Object.keys(allowed).length} paquets autorisés).`);
+console.log(
+  `Liste blanche des dépendances : conforme (${Object.keys(allowed).length} paquets autorisés).`,
+);
