@@ -206,6 +206,10 @@ export const notifications = pgTable(
     emailedAt: tstz('emailed_at'),
     /** Courriel à envoyer pour cette notification (sinon `emailedAt` reste vide sans objet). */
     emailPending: boolean('email_pending').notNull().default(false),
+    /** Envois tentés et échoués (WP-27, ADR 0037) : borne les reprises. */
+    emailAttempts: integer('email_attempts').notNull().default(0),
+    /** Prochaine tentative après un échec (délai croissant) ; `null` : à envoyer sans attendre. */
+    emailNextAttemptAt: tstz('email_next_attempt_at'),
   },
   (t) => [
     index('notifications_user_idx').on(t.userId, t.readAt),

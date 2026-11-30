@@ -12,7 +12,7 @@ import {
   type PlainTx,
 } from '@processia/db';
 import { t } from '@processia/i18n';
-import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, lte, or } from 'drizzle-orm';
 import { MailService } from '../auth/services.js';
 import { DB } from '../db/db.module.js';
 import { ENV } from '../env.js';
@@ -20,6 +20,15 @@ import { ENV } from '../env.js';
 /** Intervalle de relève de la boîte d'envoi des courriels (le worker, PO-19 : envoi immédiat). */
 export const EMAIL_POLL_INTERVAL_MS = 1000;
 const BATCH = 20;
+/** Nombre total d'essais d'envoi d'un courriel avant abandon (WP-27, PO-143, ADR 0037). */
+export const EMAIL_MAX_ATTEMPTS = 5;
+/** Délai avant le deuxième essai ; il double ensuite à chaque échec (30 s, 1, 2 puis 4 min). */
+export const EMAIL_RETRY_BASE_MS = 30_000;
+
+/** Délai avant le prochain essai, après `failures` échecs consécutifs (au moins 1). */
+export function emailRetryDelayMs(failures: number): number {
+  return EMAIL_RETRY_BASE_MS * 2 ** Math.max(0, failures - 1);
+}
 const EXCERPT_LENGTH = 200;
 
 export interface NewNotification {
@@ -118,10 +127,12 @@ export class NotificationsService implements OnModuleDestroy {
   }
 
   /**
-   * Envoie les courriels en attente (un seul passage à la fois). Un échec d'envoi est journalisé
-   * et la ligne est abandonnée (pas de boucle de reprise infinie).
+   * Envoie les courriels dus (un seul passage à la fois). Un échec d'envoi (SMTP indisponible) est
+   * repris avec un délai croissant, jusqu'à `EMAIL_MAX_ATTEMPTS` essais, puis abandonné et
+   * journalisé (WP-27, PO-143). Un courriel sans objet (compte désactivé, type sans courriel) est
+   * clos sans reprise. `now` est injectable pour les tests.
    */
-  async dispatchPending(): Promise<number> {
+  async dispatchPending(now: Date = new Date()): Promise<number> {
     if (this.running) return 0;
     this.running = true;
     try {
@@ -131,20 +142,58 @@ export class NotificationsService implements OnModuleDestroy {
           const rows = await tx
             .select()
             .from(notifications)
-            .where(eq(notifications.emailPending, true))
+            .where(
+              and(
+                eq(notifications.emailPending, true),
+                or(
+                  isNull(notifications.emailNextAttemptAt),
+                  lte(notifications.emailNextAttemptAt, now),
+                ),
+              ),
+            )
             .orderBy(asc(notifications.createdAt))
             .limit(BATCH)
             .for('update', { skipLocked: true });
           for (const row of rows) {
             let delivered = false;
+            let failed = false;
             try {
               delivered = await this.sendEmail(tx, row);
             } catch (error) {
-              this.logger.error(`Courriel ${row.kind} (${row.id}) non envoyé : ${String(error)}`);
+              failed = true;
+              // Ni adresse ni texte du courriel dans le journal : seulement le type d'erreur.
+              const reason = error instanceof Error ? error.name : 'unknown';
+              this.logger.warn(
+                `Courriel ${row.kind} (${row.id}) non envoyé, essai ${row.emailAttempts + 1} sur ${EMAIL_MAX_ATTEMPTS} : ${reason}`,
+              );
+            }
+            if (failed) {
+              const attempts = row.emailAttempts + 1;
+              const abandoned = attempts >= EMAIL_MAX_ATTEMPTS;
+              if (abandoned) {
+                this.logger.error(
+                  `Courriel ${row.kind} (${row.id}) abandonné après ${attempts} essais.`,
+                );
+              }
+              await tx
+                .update(notifications)
+                .set({
+                  emailAttempts: attempts,
+                  emailPending: !abandoned,
+                  emailNextAttemptAt: abandoned
+                    ? null
+                    : new Date(now.getTime() + emailRetryDelayMs(attempts)),
+                })
+                .where(eq(notifications.id, row.id));
+              continue;
             }
             await tx
               .update(notifications)
-              .set({ emailPending: false, ...(delivered ? { emailedAt: new Date() } : {}) })
+              .set({
+                emailPending: false,
+                emailNextAttemptAt: null,
+                ...(delivered ? { emailedAt: now } : {}),
+              })
               .where(eq(notifications.id, row.id));
             if (delivered) sent += 1;
           }

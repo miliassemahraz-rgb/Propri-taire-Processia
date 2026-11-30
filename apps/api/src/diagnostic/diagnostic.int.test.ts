@@ -16,6 +16,7 @@ import {
   FINDING_FAMILIES,
   diagramOfElement,
   buildOutline,
+  listDiagrams,
   type Activity,
   type BusinessModel,
   type Element,
@@ -236,6 +237,41 @@ describe('WP-21 : validation de l’AS-IS et diagnostic', () => {
       `${base}/submissions/${dossierSubmissionId}/mapping`,
     );
     expect(dossier.status).toBe(404);
+  });
+
+  it('le validateur lit le BPMN de la version figée, pas celui de la tête (WP-27, PO-184)', async () => {
+    const mapping = (await validator.call('GET', `${base}/submissions/${asIsSubmissionId}/mapping`))
+      .body as SubmissionMappingDto;
+    const l0 = await validator.call('GET', `${base}/submissions/${asIsSubmissionId}/bpmn/L0`);
+    expect(l0.status, JSON.stringify(l0.body)).toBe(200);
+    expect(l0.body).toMatchObject({ diagram: 'L0', version: mapping.version });
+    expect(l0.body.xml).toContain('<bpmn:definitions');
+    // Un niveau 2 de la version figée (un processus de la cartographie livrée).
+    const level2 = listDiagrams(mapping.model).find((d) => d.startsWith('L2:'));
+    expect(level2).toBeDefined();
+    const l2 = await validator.call(
+      'GET',
+      `${base}/submissions/${asIsSubmissionId}/bpmn/${encodeURIComponent(level2 as string)}`,
+    );
+    expect(l2.status, JSON.stringify(l2.body)).toBe(200);
+    expect(l2.body.xml).toContain('<bpmn:process');
+    // Un diagramme inconnu, ou la soumission du dossier d'analyse : 404.
+    expect(
+      (
+        await validator.call(
+          'GET',
+          `${base}/submissions/${asIsSubmissionId}/bpmn/L2:00000000-0000-7000-8000-000000000001`,
+        )
+      ).status,
+    ).toBe(404);
+    expect(
+      (await validator.call('GET', `${base}/submissions/${dossierSubmissionId}/bpmn/L0`)).status,
+    ).toBe(404);
+    // La route de la tête reste fermée au validateur (403).
+    expect((await validator.call('GET', `${base}/bpmn/L0`)).status).toBe(403);
+    // Le consultant lit la même version figée.
+    const mine = await consultantA.call('GET', `${base}/submissions/${asIsSubmissionId}/bpmn/L0`);
+    expect(mine.body.xml).toBe(l0.body.xml);
   });
 
   it('critère 1 : la soumission non validée ne suffit pas, le diagnostic reste verrouillé (409)', async () => {

@@ -301,15 +301,27 @@ export class ToBeService {
             at: at.toISOString(),
           });
           if (!composed.ok) {
+            const codeOf = (id: string): string | undefined =>
+              (head.elements[id] as Optimisation | undefined)?.code;
             if (composed.error.code === 'CLOSURE_BLOCKED') {
               throw conflict('CLOSURE_BLOCKED', {
                 blockers: composed.error.blockers.map((b) => ({
                   code: b.code,
-                  optimisation: (head.elements[b.optimisationId] as Optimisation | undefined)?.code,
+                  optimisation: codeOf(b.optimisationId),
+                  ...(b.code === 'DEPENDENCY_NOT_ACCEPTED'
+                    ? { dependencies: b.dependencyIds.map(codeOf) }
+                    : {}),
                 })),
               });
             }
-            throw conflict('COMPOSITION_FAILED', { detail: composed.error.code });
+            // Recomposition impossible : de quoi guider le validateur (message dans l'interface).
+            const failed = composed.error;
+            throw conflict('COMPOSITION_FAILED', {
+              detail: failed.code,
+              ...('optimisationId' in failed
+                ? { optimisation: codeOf(failed.optimisationId) }
+                : {}),
+            });
           }
           // Disposition des diagrammes du TO-BE : les positions se lisent ensuite par version.
           const { layoutOps } = await toBpmnCombined(composed.model);

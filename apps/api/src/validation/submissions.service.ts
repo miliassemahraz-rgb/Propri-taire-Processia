@@ -4,6 +4,7 @@ import {
   MISSION_MESSAGES_CHANNEL,
   NOTIFICATION_KINDS,
   PRESIGNED_URL_TTL_SECONDS,
+  type BpmnDiagramDto,
   type CreateSubmissionRequest,
   type DeliverablesPreviewDto,
   type ExcludedHypothesisDto,
@@ -34,11 +35,13 @@ import {
 import { t, type MessageKey } from '@processia/i18n';
 import {
   diffModels,
+  listDiagrams,
   rejectedOptimisationIds,
   type BusinessModel,
   type ChangeSet,
   type Element,
 } from '@processia/model';
+import { toBpmn } from '@processia/bpmn';
 import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { AuthError } from '../auth/errors.js';
 import { CLOCK, type Clock } from '../auth/services.js';
@@ -61,6 +64,9 @@ import {
 
 type SubmissionRow = typeof validationSubmissions.$inferSelect;
 
+/** Nombre maximal de BPMN de versions figées gardés en mémoire. */
+const BPMN_CACHE_LIMIT = 100;
+
 /** Qui lit : le validateur ne voit jamais le détail des hypothèses ni les soumissions retirées. */
 export interface Viewer {
   userId: string;
@@ -79,6 +85,8 @@ const kindLabel = (kind: SubmissionKind): string => t(`validation.kind.${kind}` 
 @Injectable()
 export class SubmissionsService {
   private readonly logger = new Logger(SubmissionsService.name);
+  /** BPMN des versions figées lues par le validateur (une version figée ne change jamais). */
+  private readonly bpmnCache = new Map<string, string>();
 
   constructor(
     @Inject(DB) private readonly db: Database,
@@ -192,6 +200,37 @@ export class SubmissionsService {
       const model = await this.models.loadModel(tx, ctx.missionId, row.modelVersion);
       return { version: row.modelVersion, model: deliveredModel(model) };
     });
+  }
+
+  /**
+   * BPMN 2.0 d'un diagramme de la version figée d'un AS-IS soumis (WP-27, PO-184), sur le même
+   * modèle livré que `mapping` : le validateur voit le « BPMN complet » de ce qu'il valide, jamais
+   * la tête. Les positions sont calculées (aucune disposition enregistrée n'est lue) et rien n'est
+   * écrit. Une version figée ne change pas : le XML est gardé en mémoire par version et diagramme.
+   */
+  async bpmn(
+    ctx: MissionContext,
+    viewer: Viewer,
+    id: string,
+    diagram: string,
+  ): Promise<BpmnDiagramDto> {
+    const { version, model } = await ctx.run(async (tx) => {
+      const row = await this.load(tx, id, viewer);
+      if (row.kind !== 'as_is') throw new AuthError('NOT_FOUND');
+      const loaded = await this.models.loadModel(tx, ctx.missionId, row.modelVersion);
+      return { version: row.modelVersion, model: deliveredModel(loaded) };
+    });
+    if (!listDiagrams(model).includes(diagram)) throw new AuthError('NOT_FOUND');
+    const key = `${ctx.missionId}:${version}:${diagram}`;
+    const cached = this.bpmnCache.get(key);
+    if (cached !== undefined) return { diagram, version, xml: cached };
+    const { xml } = await toBpmn(model, diagram);
+    if (this.bpmnCache.size >= BPMN_CACHE_LIMIT) {
+      const oldest = this.bpmnCache.keys().next();
+      if (!oldest.done) this.bpmnCache.delete(oldest.value);
+    }
+    this.bpmnCache.set(key, xml);
+    return { diagram, version, xml };
   }
 
   async downloadUrl(

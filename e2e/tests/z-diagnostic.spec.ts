@@ -243,6 +243,19 @@ test.describe('validation de l’AS-IS et diagnostic', () => {
     // Aucune hypothèse dans la version figée : aucun marqueur « Hypothèse ».
     await expect(mapping.getByText('Hypothèse', { exact: true })).toHaveCount(0);
 
+    // BPMN complet de la version figée (WP-27, PO-184) : une forme par étape du niveau 2.
+    const stepCount = await mapping.getByTestId('simple-card').count();
+    await page.getByTestId('frozen-view-bpmn').click();
+    const canvas = mapping.getByTestId('bpmn-canvas');
+    await expect(canvas).toHaveAttribute('data-diagram', /^L2:/, { timeout: 30_000 });
+    await expect(
+      canvas.locator(
+        '.djs-element.djs-shape[data-element-id^="Activity_"]:not([data-element-id$="_label"]), .djs-element.djs-shape[data-element-id^="Event_"]:not([data-element-id$="_label"]), .djs-element.djs-shape[data-element-id^="Gateway_"]:not([data-element-id$="_label"])',
+      ),
+    ).toHaveCount(stepCount);
+    await expectNoSeriousViolations(page);
+    await page.getByTestId('frozen-view-simple').click();
+
     // Alternative textuelle.
     await page.getByTestId('frozen-view-text').click();
     await expect(mapping.getByTestId('text-view')).toBeVisible();

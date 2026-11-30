@@ -42,13 +42,26 @@ describe('scénario du pilote (CDC 8)', () => {
     for (const c of out.candidates) expect(text).toContain(c.quote.toLowerCase());
   });
 
-  it('le second document ne produit que l’affirmation contradictoire', () => {
-    const out = pilotExtractionChunkScenario(chunkRequest(PILOT_CONTRADICTORY_DOCUMENT)) as {
+  it('le second document ne produit que l’affirmation contradictoire quand le modèle connaît P04', () => {
+    const out = pilotExtractionChunkScenario({
+      ...chunkRequest(PILOT_CONTRADICTORY_DOCUMENT),
+      context: 'Éléments déjà connus (1) :\nP04 | activity/macro | Gestion de la relation client',
+    }) as {
       candidates: { label: string; activity: { responsible: string } }[];
     };
     expect(out.candidates).toHaveLength(1);
     expect(out.candidates[0]?.label).toBe('Relances clients');
     expect(out.candidates[0]?.activity.responsible).toBe('Collaborateur comptable');
+  });
+
+  it('sans modèle connu, infère le macroprocessus parent (sans citation) plutôt que d’échouer', () => {
+    const out = pilotExtractionChunkScenario(chunkRequest(PILOT_CONTRADICTORY_DOCUMENT)) as {
+      candidates: { code?: string; quote?: string; rationale?: string; label: string }[];
+    };
+    expect(out.candidates).toHaveLength(2);
+    const macro = out.candidates.find((c) => c.code === 'P04');
+    expect(macro?.quote).toBeUndefined();
+    expect(macro?.rationale).toContain(macro?.label);
   });
 
   it('réconcilie : un écart quand deux responsables différents sont désignés', () => {

@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { ToBeOptimisationDto, ToBeReviewDto, ToBeState } from '@processia/contracts';
+import { ApiRequestError } from './api';
 import {
   blockerText,
   cascadeItemText,
+  closeGuidance,
+  closeGuidanceText,
+  type CloseGuidance,
   needsAlternative,
   pendingDependencies,
   rangeText,
@@ -149,5 +153,62 @@ describe('needsAlternative', () => {
   it('plus rien à proposer une fois la validation close', () => {
     expect(needsAlternative({ ...review([refused]), status: 'closed' })).toEqual([]);
     expect(needsAlternative({ ...review([refused]), compositionVersion: 7 })).toEqual([]);
+  });
+});
+
+describe('closeGuidance (clôture bloquée, WP-27)', () => {
+  const conflict = (details: unknown) => new ApiRequestError('CONFLICT', 409, details);
+
+  it('clôture bloquée : optimisations à décider et dépendances non acceptées, par code', () => {
+    const guidance = closeGuidance(
+      conflict({
+        reason: 'CLOSURE_BLOCKED',
+        blockers: [
+          { code: 'UNDECIDED', optimisation: 'OPT-02' },
+          { code: 'DEPENDENCY_NOT_ACCEPTED', optimisation: 'OPT-03', dependencies: ['OPT-01'] },
+        ],
+      }),
+    );
+    expect(guidance).toEqual({
+      kind: 'blocked',
+      blockers: [
+        { code: 'UNDECIDED', optimisation: 'OPT-02', dependencies: [] },
+        { code: 'DEPENDENCY_NOT_ACCEPTED', optimisation: 'OPT-03', dependencies: ['OPT-01'] },
+      ],
+    });
+    const text = closeGuidanceText(guidance as CloseGuidance);
+    expect(text.title).toBe('La clôture est bloquée');
+    expect(text.lines).toEqual([
+      'OPT-02 reste à décider.',
+      'OPT-03 est acceptée alors que OPT-01 ne le sont pas encore.',
+    ]);
+    expect(text.next).toContain('vos décisions sont conservées');
+  });
+
+  it('recomposition impossible : la cause et l’optimisation en cause sont nommées', () => {
+    const guidance = closeGuidance(
+      conflict({ reason: 'COMPOSITION_FAILED', detail: 'APPLY_FAILED', optimisation: 'OPT-04' }),
+    );
+    expect(guidance).toEqual({
+      kind: 'composition',
+      cause: 'APPLY_FAILED',
+      optimisation: 'OPT-04',
+    });
+    const text = closeGuidanceText(guidance as CloseGuidance);
+    expect(text.title).toBe('Le TO-BE n’a pas pu être recomposé');
+    expect(text.lines[0]).toContain('OPT-04');
+    expect(text.next).toContain('Prévenez le consultant');
+    expect(text.next).toContain('OPT-04');
+  });
+
+  it('une cause inconnue reste guidée ; une autre erreur n’est pas une clôture bloquée', () => {
+    expect(closeGuidance(conflict({ reason: 'COMPOSITION_FAILED', detail: 'AUTRE' }))).toEqual({
+      kind: 'composition',
+      cause: 'OTHER',
+      optimisation: null,
+    });
+    expect(closeGuidance(conflict({ reason: 'NOT_SUBMITTED' }))).toBeNull();
+    expect(closeGuidance(new Error('réseau'))).toBeNull();
+    expect(closeGuidance(new ApiRequestError('FORBIDDEN', 403))).toBeNull();
   });
 });
