@@ -1,0 +1,33 @@
+{
+  "name": "@processia/runner",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Runner : exécution du code non fiable généré par l'IA dans un bac à sable (WP-32)",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "dev": "tsc-watch -p tsconfig.build.json --onSuccess \"node --env-file-if-exists=../../.env dist/main.js\"",
+    "start": "node dist/main.js",
+    "image:build": "node scripts/build-image.mjs"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "3.1178.0",
+    "@processia/config": "workspace:*",
+    "@processia/contracts": "workspace:*",
+    "@processia/db": "workspace:*",
+    "pg-boss": "12.40.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "tsc-watch": "7.2.1"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "types": "./dist/index.d.ts",
+  "main": "./dist/index.js"
+}

@@ -14,3 +14,4 @@ export * from './dialogue/index.js';
 export * from './diagnostic/index.js';
 export * from './optimisations/index.js';
 export * from './tobe/index.js';
+export * from './runner/index.js';

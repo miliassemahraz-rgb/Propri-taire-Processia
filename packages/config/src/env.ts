@@ -86,6 +86,38 @@ export const envSchema = z.object({
    */
   AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).max(100_000).optional(),
 
+  // Runner (WP-32, ADR 0042) : exécution du code généré dans un bac à sable.
+  /** Pilote du bac à sable : `docker` (développement) ; `kubernetes` est prévu pour WP-41. */
+  RUNNER_DRIVER: z.enum(['docker', 'kubernetes']).default('docker'),
+  /** Image de construction (Node, pnpm, Chromium) : voir `apps/runner/image/Dockerfile`. */
+  RUNNER_IMAGE: z.string().min(1).default('processia-runner-build:1'),
+  /** Préfixe des conteneurs, réseaux et projets du runner (les tests utilisent `runner-test-`). */
+  RUNNER_RESOURCE_PREFIX: z
+    .string()
+    .regex(/^[a-z][a-z0-9-]{1,30}-$/)
+    .default('runner-'),
+  /** Registre npm en amont du miroir en liste blanche. */
+  RUNNER_NPM_UPSTREAM: z.string().url().default('https://registry.npmjs.org'),
+  /** Liste blanche des dépendances ; absent : `apps/runner/allowlist/dependencies.json`. */
+  RUNNER_ALLOWLIST_PATH: z.string().min(1).optional(),
+  /** Tâches exécutées en parallèle par ce processus. */
+  RUNNER_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(2),
+  /** Accepte une source `local` (chemin de l'hôte) : développement et tests seulement. */
+  RUNNER_ALLOW_LOCAL_SOURCES: envBoolean.default(false),
+  RUNNER_POSTGRES_IMAGE: z.string().min(1).default('postgres:17'),
+  RUNNER_MINIO_IMAGE: z.string().min(1).default('pgsty/minio:RELEASE.2026-08-04T00-00-00Z'),
+  /** Image de la passerelle qui publie le port d'un environnement de recette. */
+  RUNNER_GATEWAY_IMAGE: z.string().min(1).default('node:22-bookworm-slim'),
+  /** Préfixes d'images acceptés dans un compose de recette, séparés par des virgules. */
+  RUNNER_RECETTE_IMAGE_PREFIXES: z
+    .string()
+    .min(1)
+    .default('node:,postgres:,pgsty/minio,axllent/mailpit,processia-app-'),
+  RUNNER_RECETTE_PORT_MIN: z.coerce.number().int().min(1024).max(65_535).default(18_000),
+  RUNNER_RECETTE_PORT_MAX: z.coerce.number().int().min(1024).max(65_535).default(18_999),
+  /** Durée de vie maximale d'un environnement de recette (secondes) : 4 heures par défaut. */
+  RUNNER_RECETTE_TTL_SECONDS: z.coerce.number().int().min(60).max(86_400).default(14_400),
+
   // Export PDF (WP-15) : Chromium du worker. Absent : celui que Playwright a installé.
   PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: z.string().min(1).optional(),
 });

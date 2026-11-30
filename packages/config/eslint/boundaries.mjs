@@ -38,6 +38,7 @@ export const allowedDependencies = {
     'test-fixtures',
   ],
   'apps/collab': ['config', 'contracts', 'db', 'model', 'policy', 'test-fixtures'],
+  'apps/runner': ['config', 'contracts', 'db'],
   e2e: ['test-fixtures'],
 };
 
