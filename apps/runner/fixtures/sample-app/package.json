@@ -1,0 +1,24 @@
+{
+  "name": "sample-app",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Projet d'exemple des tests du runner (WP-32) : ne ressemble au squelette de WP-31 que par ses scripts",
+  "scripts": {
+    "typecheck": "node --check src/index.js",
+    "lint": "node scripts/lint.mjs",
+    "test": "node scripts/run-tests.mjs",
+    "build": "node scripts/build.mjs",
+    "probe:network": "node probes/network.mjs",
+    "probe:write": "node probes/write.mjs",
+    "probe:forkbomb": "node probes/forkbomb.mjs",
+    "probe:shellbomb": "sh probes/shellbomb.sh",
+    "probe:timeout": "node probes/timeout.mjs",
+    "probe:oom": "node probes/oom.mjs",
+    "probe:env": "node probes/env.mjs",
+    "probe:services": "node probes/services.mjs"
+  },
+  "dependencies": {
+    "tiny-lib": "^1.0.0"
+  }
+}
