@@ -382,6 +382,7 @@ export function DiagnosticPage() {
       {running !== null ? (
         <div role="status" className="stack-sm" data-testid="diagnostic-progress">
           <ProgressMeter
+            announce
             value={running.progress / 100}
             label={t('diagnostic.progress')}
             valueText={t('diagnostic.progressText', { percent: running.progress })}

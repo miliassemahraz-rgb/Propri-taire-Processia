@@ -17,6 +17,7 @@ import { MissionsModule } from './missions/missions.module.js';
 import { ModelModule } from './model/model.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { PolicyModule } from './policy/policy.module.js';
+import { RetentionModule } from './retention/retention.module.js';
 import { SourcesModule } from './sources/sources.module.js';
 import { UsersModule } from './users/users.module.js';
 import { ValidationModule } from './validation/validation.module.js';
@@ -43,6 +44,7 @@ import { ValidationModule } from './validation/validation.module.js';
     DialogueModule,
     DiagnosticModule,
     OptimisationsModule,
+    RetentionModule,
     HealthModule,
   ],
 })

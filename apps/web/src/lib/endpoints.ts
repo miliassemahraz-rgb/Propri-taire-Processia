@@ -3,6 +3,8 @@ import {
   aiStatusSchema,
   assignableUserSchema,
   clientSchema,
+  purgeReportSchema,
+  retentionItemSchema,
   collabTokenResponseSchema,
   createInvitationResponseSchema,
   createMissionResponseSchema,
@@ -133,6 +135,19 @@ export const endpoints = {
     apiRequest(`/users/${id}`, { method: 'PATCH', body, schema: userSummarySchema }),
   unlockUser: (id: string) =>
     apiRequest(`/users/${id}/unlock`, { method: 'POST', body: {}, schema: userSummarySchema }),
+  listRetention: () => apiRequest('/admin/retention', { schema: z.array(retentionItemSchema) }),
+  setRetention: (missionId: string, retentionUntil: string | null) =>
+    apiRequest(`/missions/${missionId}/retention`, {
+      method: 'PUT',
+      body: { retentionUntil },
+      schema: retentionItemSchema,
+    }),
+  purgeMission: (missionId: string, confirmName: string) =>
+    apiRequest(`/missions/${missionId}/purge`, {
+      method: 'POST',
+      body: { confirmName },
+      schema: purgeReportSchema,
+    }),
   listClients: () => apiRequest('/clients', { schema: z.array(clientSchema) }),
   createClient: (body: CreateClientRequest) =>
     apiRequest('/clients', { method: 'POST', body, schema: clientSchema }),

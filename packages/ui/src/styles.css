@@ -220,6 +220,11 @@ a:hover {
 .pr-option[data-hovered] {
   background: var(--pr-accent-bg);
 }
+/* Le focus clavier d'une option ne repose pas sur la seule couleur de fond (RGAA 10.7). */
+.pr-option[data-focus-visible] {
+  outline: 3px solid var(--pr-accent);
+  outline-offset: -3px;
+}
 .pr-option[data-selected] {
   font-weight: 600;
 }
@@ -436,6 +441,10 @@ a:hover {
 .pr-tabpanel {
   padding-top: 16px;
   outline: none;
+}
+.pr-tabpanel[data-focus-visible] {
+  outline: 3px solid var(--pr-accent);
+  outline-offset: 2px;
 }
 
 /* Choix segmenté */

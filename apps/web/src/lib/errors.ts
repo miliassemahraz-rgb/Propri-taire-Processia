@@ -51,6 +51,12 @@ export function errorMessage(error: unknown): string {
   if (error instanceof ApiRequestError) {
     // Une analyse est déjà en cours : le conflit a une cause précise (WP-12).
     const reason = (error.details as { reason?: unknown } | undefined)?.reason;
+    if (error.code === 'CONFLICT' && reason === 'RUNS_IN_PROGRESS') {
+      return t('errors.RUNS_IN_PROGRESS');
+    }
+    if (error.code === 'VALIDATION_ERROR' && reason === 'CONFIRMATION_MISMATCH') {
+      return t('errors.CONFIRMATION_MISMATCH');
+    }
     if (error.code === 'CONFLICT' && reason === 'ANALYSIS_IN_PROGRESS') {
       return t('errors.ANALYSIS_IN_PROGRESS');
     }

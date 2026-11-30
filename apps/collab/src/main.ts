@@ -1,8 +1,10 @@
 import { loadEnv } from '@processia/config/env';
+import { createLogger } from '@processia/config/logger';
 import { closeDb, createDb, resolveDbUrls } from '@processia/db';
 import { createCollabServer } from './server.js';
 
 const env = loadEnv();
+const logger = createLogger({ service: 'collab', level: env.LOG_LEVEL });
 const urls = resolveDbUrls({
   NODE_ENV: env.NODE_ENV,
   DATABASE_URL: env.DATABASE_URL,
@@ -15,10 +17,11 @@ const server = createCollabServer({
   db,
   jwtSecret: env.COLLAB_JWT_SECRET,
   listenUrl: urls.app,
+  logger,
 });
 
 await server.listen();
-console.info(`Serveur de coédition Processia à l'écoute sur le port ${env.COLLAB_PORT}`);
+logger.info({ port: env.COLLAB_PORT }, 'Serveur de coédition Processia à l’écoute');
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {

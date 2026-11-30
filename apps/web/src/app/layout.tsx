@@ -6,6 +6,9 @@ import '@processia/ui/styles.css';
 import './globals.css';
 import { Providers } from '../components/providers';
 
+// La CSP à nonce de `src/proxy.ts` change à chaque requête : aucune page n'est prérendue (ADR 0032).
+export const dynamic = 'force-dynamic';
+
 export const metadata: Metadata = {
   title: { default: t('app.name'), template: `%s · ${t('app.name')}` },
   description: t('app.tagline'),

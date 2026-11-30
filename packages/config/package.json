@@ -13,6 +13,10 @@
       "types": "./dist/env.d.ts",
       "default": "./dist/env.js"
     },
+    "./logger": {
+      "types": "./dist/logger.d.ts",
+      "default": "./dist/logger.js"
+    },
     "./eslint": "./eslint/index.mjs",
     "./prettier": "./prettier/index.mjs",
     "./tsconfig/*": "./tsconfig/*"
@@ -29,6 +33,7 @@
     "eslint-plugin-i18next": "6.1.5",
     "eslint-plugin-jsx-a11y": "6.10.2",
     "globals": "17.14.0",
+    "pino": "10.4.0",
     "typescript-eslint": "8.74.0",
     "zod": "4.6.7"
   }

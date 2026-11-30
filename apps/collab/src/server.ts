@@ -8,6 +8,7 @@ import {
   type ModelVersionMessage,
   type WorkspaceFlushedMessage,
 } from '@processia/contracts';
+import { maskText, type Logger } from '@processia/config/logger';
 import type { Database } from '@processia/db';
 import * as Y from 'yjs';
 import { authorize, CollabDenied } from './access.js';
@@ -19,6 +20,8 @@ export interface CollabOptions {
   port: number;
   address?: string;
   quiet?: boolean;
+  /** Journal pino (WP-25) ; absent : avertissements sur la sortie d'erreur, masqués. */
+  logger?: Logger;
   /** Connexion applicative (rôle `processia_app`, soumis à la RLS). */
   db: Database;
   /** Secret HS256 des jetons de coédition (`COLLAB_JWT_SECRET`). */
@@ -55,7 +58,10 @@ export function createCollabServer(options: CollabOptions) {
   const queues = new Map<string, Promise<void>>();
   let listener: NotificationListener | null = null;
   const log = (message: string): void => {
-    if (options.quiet !== true) console.warn(message);
+    if (options.quiet === true) return;
+    // Les messages d'erreur peuvent citer des requêtes SQL et leurs paramètres : toujours masqués.
+    if (options.logger !== undefined) options.logger.warn({ context: 'collab' }, maskText(message));
+    else console.warn(maskText(message));
   };
 
   const extension: Extension = {

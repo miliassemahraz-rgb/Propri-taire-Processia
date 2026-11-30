@@ -76,6 +76,8 @@
     "UNSUPPORTED_FILE_TYPE": "Ce type de fichier n’est pas pris en charge, ou son contenu ne correspond pas à son extension.",
     "NETWORK": "Le serveur est injoignable. Vérifiez votre connexion et réessayez.",
     "UNKNOWN": "Une erreur inattendue est survenue. Réessayez.",
+    "RUNS_IN_PROGRESS": "Une exécution (analyse, export) est en cours sur cette mission. Attendez sa fin avant de purger.",
+    "CONFIRMATION_MISMATCH": "Le nom saisi ne correspond pas à celui de la mission.",
     "ANALYSIS_IN_PROGRESS": "Une analyse est déjà en cours pour cette mission. Patientez jusqu’à sa fin.",
     "ALREADY_DECIDED": "Cet élément a déjà été décidé par un autre consultant.",
     "QUESTION_NOT_OPEN": "Cette question a déjà reçu une réponse ou a été passée.",
@@ -187,6 +189,7 @@
       "adminUsers": "Utilisateurs",
       "adminClients": "Clients",
       "adminAi": "Fournisseur IA",
+      "adminRetention": "Conservation",
       "analysis": "Analyse",
       "deliverables": "Livrables",
       "validation": "Validation",
@@ -242,6 +245,7 @@
     "adminUsers": "Utilisateurs",
     "adminClients": "Clients",
     "adminAi": "Fournisseur IA",
+    "adminRetention": "Conservation des données",
     "notFound": "Page introuvable",
     "missionAnalysis": "Analyse de la mission",
     "missionDeliverables": "Livrables de la mission",
@@ -371,6 +375,34 @@
     "removeShort": "Retirer"
   },
   "admin": {
+    "retention": {
+      "heading": "Conservation des données",
+      "intro": "Chaque mission a une échéance de conservation, fixée à sa création d’après la durée du client. Une fois l’échéance passée, un administrateur peut purger la mission : ses données, ses fichiers et ses documents de coédition sont supprimés définitivement. Seule une trace minimale (identifiants et compteurs) reste dans le journal d’audit.",
+      "empty": "Aucune mission n’est conservée.",
+      "table": {
+        "caption": "Missions et échéances de conservation",
+        "name": "Mission",
+        "client": "Client",
+        "phase": "Phase",
+        "until": "Conservée jusqu’au",
+        "state": "État",
+        "actions": "Actions"
+      },
+      "none": "Sans échéance",
+      "expired": "Échéance dépassée",
+      "active": "Conservée",
+      "purge": "Purger",
+      "purgeFor": "Purger la mission {name}",
+      "dialog": {
+        "title": "Purger la mission {name}",
+        "warning": "Cette action est définitive. Toutes les données de la mission sont supprimées : versions du modèle, sources, documents, exports, commentaires, affectations. Elle ne peut pas être annulée.",
+        "early": "L’échéance de conservation de cette mission n’est pas encore passée.",
+        "confirmLabel": "Pour confirmer, saisissez le nom exact de la mission",
+        "confirm": "Purger définitivement",
+        "cancel": "Annuler"
+      },
+      "purged": "La mission {name} est purgée ({rows} lignes et {objects} fichiers supprimés)."
+    },
     "users": {
       "heading": "Utilisateurs",
       "intro": "Comptes de l’application. L’invitation envoie un lien à usage unique (72 heures).",

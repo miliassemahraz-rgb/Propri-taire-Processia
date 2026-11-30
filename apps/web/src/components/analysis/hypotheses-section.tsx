@@ -297,6 +297,7 @@ export function HypothesesSection({ missionId, model, canEdit, onDecide, onSelec
       {running !== null ? (
         <div role="status" className="stack-sm">
           <ProgressMeter
+            announce
             value={running.progress / 100}
             label={t('analysis.hypotheses.progress')}
             valueText={t('analysis.analyze.progressText', { percent: running.progress })}

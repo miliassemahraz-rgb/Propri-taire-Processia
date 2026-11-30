@@ -5,22 +5,27 @@
  */
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
+import { loadEnv } from '@processia/config/env';
+import { createLogger } from '@processia/config/logger';
 import { AppModule } from './app.module.js';
 import { JobsService } from './jobs/jobs.service.js';
+import { PinoNestLogger } from './logging/nest-logger.js';
 import { NotificationsService } from './notifications/notifications.service.js';
 
 async function bootstrap(): Promise<void> {
+  const env = loadEnv();
+  const logger = createLogger({ service: 'worker', level: env.LOG_LEVEL });
   const app = await NestFactory.createApplicationContext(AppModule, {
-    logger: ['log', 'warn', 'error'],
+    logger: new PinoNestLogger(logger),
   });
   app.enableShutdownHooks();
   await app.get(JobsService).startConsuming();
   // Courriels de la boîte d'envoi (PO-19) : envoyés après la validation des transactions.
   app.get(NotificationsService).startDispatching();
-  console.info('Worker Processia démarré : tâches pg-boss en cours de consommation.');
+  logger.info('Worker Processia démarré : tâches pg-boss en cours de consommation');
 }
 
 bootstrap().catch((error: unknown) => {
-  console.error(error);
+  console.error(error instanceof Error ? `${error.name} : ${error.message.slice(0, 300)}` : error);
   process.exit(1);
 });

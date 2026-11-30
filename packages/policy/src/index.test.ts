@@ -38,6 +38,7 @@ const EXPECTED: Record<Action, Row> = {
   'export.create': [true, true, true, 'own'],
   'history.rollback': [false, true, true, false],
   'model.publish_template': [true, false, false, false],
+  'mission.purge': [true, false, false, false],
 };
 
 // Actions portées par le rôle global du compte.
@@ -48,6 +49,7 @@ const GLOBAL = new Set<Action>([
   'clients.manage',
   'mission.create',
   'model.publish_template',
+  'mission.purge',
 ]);
 
 describe('matrice des droits 3.5', () => {

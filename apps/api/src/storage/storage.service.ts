@@ -1,6 +1,8 @@
 import {
   DeleteObjectCommand,
+  DeleteObjectsCommand,
   GetObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -38,16 +40,22 @@ export function artifactKey(missionId: string, artifactId: string, filename: str
 @Injectable()
 export class StorageService implements OnModuleDestroy {
   private readonly client: S3Client;
+  /** Client dont le point d'accès est celui du navigateur : signe les URL de téléchargement. */
+  private readonly signingClient: S3Client;
   private readonly sourcesBucket: string;
   private readonly artifactsBucket: string;
 
   constructor(@Inject(ENV) env: Env) {
-    this.client = new S3Client({
-      endpoint: env.S3_ENDPOINT,
+    const config = {
       region: env.S3_REGION,
       forcePathStyle: env.S3_FORCE_PATH_STYLE,
       credentials: { accessKeyId: env.S3_ACCESS_KEY, secretAccessKey: env.S3_SECRET_KEY },
-    });
+    };
+    this.client = new S3Client({ ...config, endpoint: env.S3_ENDPOINT });
+    this.signingClient =
+      env.S3_PUBLIC_ENDPOINT === undefined
+        ? this.client
+        : new S3Client({ ...config, endpoint: env.S3_PUBLIC_ENDPOINT });
     this.sourcesBucket = env.S3_BUCKET_SOURCES;
     this.artifactsBucket = env.S3_BUCKET_ARTIFACTS;
   }
@@ -82,7 +90,7 @@ export class StorageService implements OnModuleDestroy {
     expiresInSeconds: number = PRESIGNED_URL_TTL_SECONDS,
   ): Promise<string> {
     return getSignedUrl(
-      this.client,
+      this.signingClient,
       new GetObjectCommand({
         Bucket: this.sourcesBucket,
         Key: key,
@@ -120,7 +128,7 @@ export class StorageService implements OnModuleDestroy {
     expiresInSeconds: number = PRESIGNED_URL_TTL_SECONDS,
   ): Promise<string> {
     return getSignedUrl(
-      this.client,
+      this.signingClient,
       new GetObjectCommand({
         Bucket: this.artifactsBucket,
         Key: key,
@@ -131,7 +139,63 @@ export class StorageService implements OnModuleDestroy {
     );
   }
 
+  /** Préfixe de tous les objets d'une mission, dans les deux buckets (clés `missions/<id>/...`). */
+  static missionPrefix(missionId: string): string {
+    return `missions/${missionId}/`;
+  }
+
+  /** Clés des objets d'une mission dans un bucket (liste paginée). */
+  private async listKeys(bucket: string, prefix: string): Promise<string[]> {
+    const keys: string[] = [];
+    let token: string | undefined;
+    do {
+      const page = await this.client.send(
+        new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: token }),
+      );
+      for (const object of page.Contents ?? []) if (object.Key !== undefined) keys.push(object.Key);
+      token = page.IsTruncated === true ? page.NextContinuationToken : undefined;
+    } while (token !== undefined);
+    return keys;
+  }
+
+  /** Nombre d'objets d'une mission (sources et exports) : sert à vérifier une purge. */
+  async countMissionObjects(missionId: string): Promise<number> {
+    const prefix = StorageService.missionPrefix(missionId);
+    const [sources, artifacts] = await Promise.all([
+      this.listKeys(this.sourcesBucket, prefix),
+      this.listKeys(this.artifactsBucket, prefix),
+    ]);
+    return sources.length + artifacts.length;
+  }
+
+  /**
+   * Supprime tous les objets d'une mission dans les deux buckets, y compris ceux qu'aucune ligne
+   * ne référence plus (WP-25, purge). Idempotent. Retourne le nombre d'objets supprimés.
+   */
+  async deleteMissionObjects(missionId: string): Promise<number> {
+    const prefix = StorageService.missionPrefix(missionId);
+    let deleted = 0;
+    for (const bucket of [this.sourcesBucket, this.artifactsBucket]) {
+      const keys = await this.listKeys(bucket, prefix);
+      for (let i = 0; i < keys.length; i += 1000) {
+        const batch = keys.slice(i, i + 1000);
+        const result = await this.client.send(
+          new DeleteObjectsCommand({
+            Bucket: bucket,
+            Delete: { Objects: batch.map((Key) => ({ Key })), Quiet: true },
+          }),
+        );
+        if ((result.Errors ?? []).length > 0) {
+          throw new Error(`Suppression S3 incomplète dans ${bucket}.`);
+        }
+        deleted += batch.length;
+      }
+    }
+    return deleted;
+  }
+
   onModuleDestroy(): void {
     this.client.destroy();
+    if (this.signingClient !== this.client) this.signingClient.destroy();
   }
 }

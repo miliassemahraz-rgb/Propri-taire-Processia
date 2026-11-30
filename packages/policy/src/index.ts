@@ -27,6 +27,7 @@ export const ACTIONS = [
   'export.create',
   'history.rollback',
   'model.publish_template',
+  'mission.purge',
 ] as const;
 export type Action = (typeof ACTIONS)[number];
 
@@ -59,6 +60,8 @@ export const ACTION_SCOPE: Record<Action, 'global' | 'mission'> = {
   'export.create': 'mission',
   'history.rollback': 'mission',
   'model.publish_template': 'global',
+  // Conservation (WP-25) : échéances et purge d'une mission, réservées à l'administrateur.
+  'mission.purge': 'global',
 };
 
 function cells(
@@ -89,6 +92,7 @@ export const MATRIX: Record<Action, Record<Persona, Cell>> = {
   'export.create': cells(true, true, true, 'own'),
   'history.rollback': cells(false, true, true, false),
   'model.publish_template': cells(true, false, false, false),
+  'mission.purge': cells(true, false, false, false),
 };
 
 export interface Subject {

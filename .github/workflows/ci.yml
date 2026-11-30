@@ -96,3 +96,35 @@ jobs:
       - uses: actions/checkout@v4
       - name: actionlint
         run: docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12 -color
+
+  images:
+    name: Images de production (WP-25)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Construction des images
+        run: |
+          set -e
+          for target in api worker collab web; do
+            docker build --target "$target" -t "processia-$target:prod" .
+          done
+
+      - name: Démarrage de la démonstration (fournisseur factice)
+        run: docker compose -f docker-compose.prod.yml up -d --wait --no-build
+
+      - name: Santé de la pile
+        run: |
+          curl --fail --silent http://localhost:3000/api/health
+          curl --fail --silent --head http://localhost:3000/connexion | grep -i '^content-security-policy'
+
+      - name: Journaux en cas d'échec
+        if: failure()
+        run: docker compose -f docker-compose.prod.yml logs --no-color --tail=100
+
+      - name: Arrêt
+        if: always()
+        run: docker compose -f docker-compose.prod.yml down -v

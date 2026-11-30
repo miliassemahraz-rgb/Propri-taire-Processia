@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Label,
   Radio,
@@ -32,14 +32,38 @@ export interface ProgressMeterProps {
   tone?: 'info' | 'success';
   /** Texte affiché à côté de la barre (par défaut le pourcentage). */
   valueText?: string;
+  /**
+   * Annonce la progression aux lecteurs d'écran (région `status` polie), à chaque palier de 25 %
+   * seulement pour ne pas saturer la voix. À activer pour une exécution en cours (analyse, export),
+   * pas pour un taux de complétude statique.
+   */
+  announce?: boolean;
 }
 
 /** Jauge de progression (rôle `progressbar` annoncé avec sa valeur). */
-export function ProgressMeter({ value, label, tone = 'info', valueText }: ProgressMeterProps) {
+export function ProgressMeter({
+  value,
+  label,
+  tone = 'info',
+  valueText,
+  announce = false,
+}: ProgressMeterProps) {
   const clamped = Math.min(1, Math.max(0, value));
   const percent = Math.round(clamped * 100);
+  const step = percent >= 100 ? 100 : Math.floor(percent / 25) * 25;
+  const latest = useRef('');
+  latest.current = `${label} : ${valueText ?? `${percent} %`}`;
+  const [announcement, setAnnouncement] = useState('');
+  useEffect(() => {
+    if (announce) setAnnouncement(latest.current);
+  }, [announce, step]);
   return (
     <div className="pr-meter">
+      {announce ? (
+        <span className="pr-visually-hidden" role="status" aria-live="polite" aria-atomic="true">
+          {announcement}
+        </span>
+      ) : null}
       <div
         className="pr-meter-track"
         role="progressbar"

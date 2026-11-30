@@ -197,6 +197,7 @@ export function ExportPanel({ missionId, version, kind = 'dossier', blocked = fa
             {t('deliverables.export.running', { format: formatName(run.format) })}
           </p>
           <ProgressMeter
+            announce
             value={run.progress / 100}
             label={t('deliverables.export.progressLabel', { format: formatName(run.format) })}
             valueText={t('deliverables.export.progressText', { percent: run.progress })}

@@ -378,6 +378,7 @@ export function CartographyPage() {
       {running !== null ? (
         <div role="status" className="stack-sm" data-testid="flow-progress">
           <ProgressMeter
+            announce
             value={running.progress / 100}
             label={t('cartography.progress')}
             valueText={t('cartography.progressText', { percent: running.progress })}

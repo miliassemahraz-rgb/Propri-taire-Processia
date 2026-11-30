@@ -25,7 +25,7 @@ import {
   type UpdateMissionRequest,
 } from '@processia/contracts';
 import type { Request } from 'express';
-import { CurrentAuth, originOf, ZodPipe } from '../auth/http.js';
+import { Authenticated, CurrentAuth, originOf, ZodPipe } from '../auth/http.js';
 import type { AuthContext } from '../auth/sessions.service.js';
 import { Can, CurrentMission } from '../policy/decorators.js';
 import { MissionContext } from '../policy/mission-context.js';
@@ -40,6 +40,7 @@ export class MissionsController {
   constructor(@Inject(MissionsService) private readonly missions: MissionsService) {}
 
   /** Liste de suivi : les missions visibles du demandeur, avec leur avancement. */
+  @Authenticated()
   @Get()
   list(@CurrentAuth() auth: AuthContext): Promise<MissionSummary[]> {
     return this.missions.list(auth);
@@ -56,6 +57,7 @@ export class MissionsController {
   }
 
   /** Visible par tout membre (le validateur compris) ; l'avancement est omis pour lui. */
+  @Authenticated()
   @Get(':missionId')
   get(
     @CurrentMission() ctx: MissionContext,

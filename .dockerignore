@@ -6,3 +6,9 @@
 .env
 playwright-report
 test-results
+.claude
+.github
+e2e/test-results
+e2e/playwright-report
+**/*.tsbuildinfo
+docs/wp/*.png

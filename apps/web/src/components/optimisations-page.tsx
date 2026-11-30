@@ -272,6 +272,7 @@ export function OptimisationsPage() {
       {running !== null ? (
         <div role="status" className="stack-sm" data-testid="optimisations-progress">
           <ProgressMeter
+            announce
             value={running.progress / 100}
             label={t('optimisations.progress')}
             valueText={t('optimisations.progressText', { percent: running.progress })}

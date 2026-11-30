@@ -211,3 +211,37 @@ export const assignableUserSchema = z.object({
   assignableRoles: z.array(missionRoleSchema),
 });
 export type AssignableUser = z.infer<typeof assignableUserSchema>;
+
+// ---------- Conservation et purge (WP-25) ----------
+
+/** Une mission avec son échéance de conservation (page d'administration « Conservation »). */
+export const retentionItemSchema = z.object({
+  id: uuid,
+  name: z.string(),
+  clientName: z.string(),
+  phase: missionPhaseSchema,
+  createdAt: z.string(),
+  retentionUntil: z.string().nullable(),
+  /** L'échéance est dépassée : la mission peut être purgée. */
+  expired: z.boolean(),
+});
+export type RetentionItem = z.infer<typeof retentionItemSchema>;
+
+export const setRetentionRequestSchema = z.object({
+  /** Nouvelle échéance (ISO 8601) ; `null` : aucune échéance. */
+  retentionUntil: z.string().datetime({ offset: true }).nullable(),
+});
+export type SetRetentionRequest = z.infer<typeof setRetentionRequestSchema>;
+
+/** La purge est irréversible : le nom de la mission doit être retapé. */
+export const purgeMissionRequestSchema = z.object({ confirmName: z.string().min(1).max(200) });
+export type PurgeMissionRequest = z.infer<typeof purgeMissionRequestSchema>;
+
+export const purgeReportSchema = z.object({
+  missionId: uuid,
+  /** Lignes supprimées par table. */
+  rows: z.record(z.string(), z.number().int()),
+  /** Objets S3 supprimés (sources et exports). */
+  objects: z.number().int(),
+});
+export type PurgeReport = z.infer<typeof purgeReportSchema>;
