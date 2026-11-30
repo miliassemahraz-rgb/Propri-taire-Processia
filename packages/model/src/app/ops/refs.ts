@@ -109,7 +109,10 @@ export function appElementsAffectedBy(
   const wanted = businessIds instanceof Set ? businessIds : new Set(businessIds);
   const out: AppElement[] = [];
   for (const el of Object.values(model.elements)) {
-    if (el.fromIds.some((id) => wanted.has(id)) || subItemFromIds(el).some((id) => wanted.has(id))) {
+    if (
+      el.fromIds.some((id) => wanted.has(id)) ||
+      subItemFromIds(el).some((id) => wanted.has(id))
+    ) {
       out.push(el);
     }
   }

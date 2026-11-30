@@ -35,8 +35,10 @@ function without(model: AppModel, ...ids: string[]): AppModel {
   for (const id of ids) delete elements[id];
   return { ...model, elements };
 }
-const codes = (model: AppModel, toBe?: Parameters<typeof checkAppCoherence>[1]): AppCoherenceCode[] =>
-  checkAppCoherence(model, toBe).map((i) => i.code);
+const codes = (
+  model: AppModel,
+  toBe?: Parameters<typeof checkAppCoherence>[1],
+): AppCoherenceCode[] => checkAppCoherence(model, toBe).map((i) => i.code);
 function get<K extends AppElement['kind']>(
   model: AppModel,
   id: string | undefined,
@@ -54,7 +56,10 @@ describe('checkAppCoherence : modèle cohérent', () => {
 
   it('est déterministe et indépendant de l’ordre d’insertion', () => {
     const { model } = smallModel();
-    const broken = patched(model, { ...get(model, Object.keys(model.elements)[0], 'app_role'), authentication: 'password' });
+    const broken = patched(model, {
+      ...get(model, Object.keys(model.elements)[0], 'app_role'),
+      authentication: 'password',
+    });
     const reversed: AppModel = {
       ...broken,
       elements: Object.fromEntries(Object.entries(broken.elements).reverse()),
@@ -68,7 +73,9 @@ describe('checkAppCoherence : références et clés', () => {
   it('signale une référence vers un élément absent, ou d’un mauvais type', () => {
     const { model, ids } = smallModel();
     const screen = get(model, ids.list, 'app_screen');
-    expect(codes(patched(model, { ...screen, entityId: '01900000-0099-7000-8000-00000000ffff' }))).toContain('DANGLING_REFERENCE');
+    expect(
+      codes(patched(model, { ...screen, entityId: '01900000-0099-7000-8000-00000000ffff' })),
+    ).toContain('DANGLING_REFERENCE');
     const wrong = checkAppCoherence(patched(model, { ...screen, entityId: ids.role })).filter(
       (i) => i.severity === 'error',
     );
@@ -129,9 +136,18 @@ describe('checkAppCoherence : références et clés', () => {
 describe('checkAppCoherence : objets, rôles, écrans', () => {
   it('signale un objet sans champ, sans écran, sans droit de lecture', () => {
     const { model, ids } = smallModel();
-    const lonely = buildAppEntity({ id: appTestId(), key: 'vide', fields: [], fromIds: [BUSINESS_ID] });
+    const lonely = buildAppEntity({
+      id: appTestId(),
+      key: 'vide',
+      fields: [],
+      fromIds: [BUSINESS_ID],
+    });
     const found = codes(patched(model, lonely));
-    expect(found).toEqual(['ENTITY_WITHOUT_FIELDS', 'ENTITY_WITHOUT_PERMISSION', 'ENTITY_WITHOUT_SCREEN']);
+    expect(found).toEqual([
+      'ENTITY_WITHOUT_FIELDS',
+      'ENTITY_WITHOUT_PERMISSION',
+      'ENTITY_WITHOUT_SCREEN',
+    ]);
     // Retirer l'écran de l'objet de départ : l'objet et les deux rôles n'ont plus d'écran.
     expect(codes(without(model, ids.list as string))).toEqual([
       'ROLE_WITHOUT_SCREEN',
@@ -160,8 +176,12 @@ describe('checkAppCoherence : objets, rôles, écrans', () => {
     const { model, ids } = smallModel();
     const internal = get(model, ids.role, 'app_role');
     const external = get(model, ids.client, 'app_role');
-    expect(codes(patched(model, { ...internal, authentication: 'password' }))).toEqual(['ROLE_AUTH_MISMATCH']);
-    expect(codes(patched(model, { ...external, authentication: 'password_totp' }))).toEqual(['ROLE_AUTH_MISMATCH']);
+    expect(codes(patched(model, { ...internal, authentication: 'password' }))).toEqual([
+      'ROLE_AUTH_MISMATCH',
+    ]);
+    expect(codes(patched(model, { ...external, authentication: 'password_totp' }))).toEqual([
+      'ROLE_AUTH_MISMATCH',
+    ]);
   });
 
   it('signale un rôle sans écran, sauf l’administrateur', () => {
@@ -184,8 +204,20 @@ describe('checkAppCoherence : objets, rôles, écrans', () => {
       'ENTITY_WITHOUT_SCREEN',
       'SCREEN_WITHOUT_TARGET',
     ]);
-    const tasks = buildAppScreen({ id: appTestId(), key: 't', type: 'tasks', roleIds: [ids.role as string], fromIds: [BUSINESS_ID] });
-    const dash = buildAppScreen({ id: appTestId(), key: 'd', type: 'dashboard', roleIds: [ids.role as string], fromIds: [BUSINESS_ID] });
+    const tasks = buildAppScreen({
+      id: appTestId(),
+      key: 't',
+      type: 'tasks',
+      roleIds: [ids.role as string],
+      fromIds: [BUSINESS_ID],
+    });
+    const dash = buildAppScreen({
+      id: appTestId(),
+      key: 'd',
+      type: 'dashboard',
+      roleIds: [ids.role as string],
+      fromIds: [BUSINESS_ID],
+    });
     expect(checkAppCoherence(patched(model, tasks, dash)).map((i) => [i.code, i.path])).toEqual([
       ['SCREEN_WITHOUT_TARGET', 'workflowId'],
       ['SCREEN_WITHOUT_TARGET', 'indicatorIds'],
@@ -204,25 +236,41 @@ describe('checkAppCoherence : circuits', () => {
     const { model, ids } = smallModel();
     const wf = get(model, ids.workflow, 'app_workflow');
     const role = ids.role as string;
-    const t = (key: string, from: string, to: string) => ({ key, label: key, from, to, roleIds: [role] });
+    const t = (key: string, from: string, to: string) => ({
+      key,
+      label: key,
+      from,
+      to,
+      roleIds: [role],
+    });
 
-    const noInitial = checkAppCoherence(patched(model, { ...wf, states: wf.states.map((s) => ({ ...s, initial: false })) }));
+    const noInitial = checkAppCoherence(
+      patched(model, { ...wf, states: wf.states.map((s) => ({ ...s, initial: false })) }),
+    );
     expect(noInitial.map((i) => i.code)).toContain('WORKFLOW_INITIAL_STATE');
-    const two = checkAppCoherence(patched(model, { ...wf, states: wf.states.map((s) => ({ ...s, initial: true })) }));
+    const two = checkAppCoherence(
+      patched(model, { ...wf, states: wf.states.map((s) => ({ ...s, initial: true })) }),
+    );
     expect(two.map((i) => i.code)).toContain('WORKFLOW_INITIAL_STATE');
 
-    const noFinal = codes(patched(model, { ...wf, states: wf.states.map((s) => ({ ...s, final: false })) }));
+    const noFinal = codes(
+      patched(model, { ...wf, states: wf.states.map((s) => ({ ...s, final: false })) }),
+    );
     expect(noFinal).toContain('WORKFLOW_WITHOUT_FINAL_STATE');
 
     // b est un état sans sortie non final ; c est inatteignable.
-    const dead = checkAppCoherence(patched(model, { ...wf, states, transitions: [t('x', 'a', 'b')] }));
+    const dead = checkAppCoherence(
+      patched(model, { ...wf, states, transitions: [t('x', 'a', 'b')] }),
+    );
     expect(dead.map((i) => [i.code, i.path])).toEqual([
       ['STATE_DEAD_END', 'states[b]'],
       ['STATE_UNREACHABLE', 'states[c]'],
     ]);
     // Un circuit complet ne produit rien.
     expect(
-      checkAppCoherence(patched(model, { ...wf, states, transitions: [t('x', 'a', 'b'), t('y', 'b', 'c')] })),
+      checkAppCoherence(
+        patched(model, { ...wf, states, transitions: [t('x', 'a', 'b'), t('y', 'b', 'c')] }),
+      ),
     ).toEqual([]);
   });
 
@@ -233,12 +281,23 @@ describe('checkAppCoherence : circuits', () => {
       patched(model, {
         ...wf,
         states: [
-          { key: 'ouvert', label: 'Ouvert', initial: true, task: { label: 'Faire', assigneeRoleIds: [] } },
+          {
+            key: 'ouvert',
+            label: 'Ouvert',
+            initial: true,
+            task: { label: 'Faire', assigneeRoleIds: [] },
+          },
           { key: 'clos', label: 'Clos', final: true },
         ],
         transitions: [
           { key: 'clore', label: 'Clore', from: 'ouvert', to: 'clos', roleIds: [] },
-          { key: 'perdu', label: 'Perdu', from: 'ouvert', to: 'inconnu', roleIds: [ids.role as string] },
+          {
+            key: 'perdu',
+            label: 'Perdu',
+            from: 'ouvert',
+            to: 'inconnu',
+            roleIds: [ids.role as string],
+          },
         ],
       }),
     );
@@ -259,18 +318,21 @@ describe('checkAppCoherence : circuits', () => {
       fromIds: [BUSINESS_ID],
     });
     const found = checkAppCoherence(
-      patched(
-        model,
-        rule,
-        { ...wf, transitions: wf.transitions.map((t) => ({ ...t, ruleId: rule.id })) },
-      ),
+      patched(model, rule, {
+        ...wf,
+        transitions: wf.transitions.map((t) => ({ ...t, ruleId: rule.id })),
+      }),
     );
     expect(found.map((i) => i.code)).toEqual(['RULE_TRANSITION_MISMATCH']);
   });
 });
 
 describe('checkAppCoherence : règles', () => {
-  function ruleOn(model: AppModel, entityId: string, over: Partial<ReturnType<typeof buildAppRule>>) {
+  function ruleOn(
+    model: AppModel,
+    entityId: string,
+    over: NonNullable<Parameters<typeof buildAppRule>[0]>,
+  ) {
     return buildAppRule({
       id: appTestId(),
       key: 'r',
@@ -297,18 +359,26 @@ describe('checkAppCoherence : règles', () => {
       ['RULE_INCOMPLETE', 'rows'],
     ]);
     const bad = checkAppCoherence(
-      patched(model, ruleOn(model, entity, { rows: [{ when: { inconnu: 1 }, then: { autre: true } }] })),
+      patched(
+        model,
+        ruleOn(model, entity, { rows: [{ when: { inconnu: 1 }, then: { autre: true } }] }),
+      ),
     );
     expect(bad.map((i) => i.message).join('\n')).toMatch(/entrée inconnue « inconnu »/);
     expect(bad.map((i) => i.message).join('\n')).toMatch(/sortie inconnue « autre »/);
-    expect(bad.map((i) => i.message).join('\n')).toMatch(/ne renseigne pas la sortie « validation »/);
+    expect(bad.map((i) => i.message).join('\n')).toMatch(
+      /ne renseigne pas la sortie « validation »/,
+    );
   });
 
   it('signale des lignes ambiguës en politique « unique »', () => {
     const { model, ids } = smallModel();
     const row = { when: { montant: 10 }, then: { validation: true } };
     const found = checkAppCoherence(
-      patched(model, ruleOn(model, ids.entity as string, { hitPolicy: 'unique', rows: [row, row] })),
+      patched(
+        model,
+        ruleOn(model, ids.entity as string, { hitPolicy: 'unique', rows: [row, row] }),
+      ),
     );
     expect(found.map((i) => i.code)).toEqual(['RULE_AMBIGUOUS']);
   });
@@ -319,7 +389,11 @@ describe('checkAppCoherence : règles', () => {
       patched(
         model,
         ruleOn(model, ids.entity as string, {
-          attachedTo: { kind: 'transition', workflowId: ids.workflow as string, transitionKey: 'absente' },
+          attachedTo: {
+            kind: 'transition',
+            workflowId: ids.workflow as string,
+            transitionKey: 'absente',
+          },
         }),
         ruleOn(model, ids.entity as string, {
           key: 's',
@@ -347,19 +421,39 @@ describe('checkAppCoherence : droits', () => {
       actions: [],
       fromIds: [BUSINESS_ID],
     });
-    expect(codes(patched(model, twin))).toEqual(['PERMISSION_DUPLICATE', 'PERMISSION_WITHOUT_ACTIONS']);
+    expect(codes(patched(model, twin))).toEqual([
+      'PERMISSION_DUPLICATE',
+      'PERMISSION_WITHOUT_ACTIONS',
+    ]);
 
     const delegating = {
       ...permission,
       delegations: [
-        { toRoleId: permission.roleId, actions: ['read' as const], maxDays: 5, requiresApproval: false },
-        { toRoleId: ids.client as string, actions: ['delete' as const], maxDays: 5, requiresApproval: true },
+        {
+          toRoleId: permission.roleId,
+          actions: ['read' as const],
+          maxDays: 5,
+          requiresApproval: false,
+        },
+        {
+          toRoleId: ids.client as string,
+          actions: ['delete' as const],
+          maxDays: 5,
+          requiresApproval: true,
+        },
       ],
     };
     expect(codes(patched(model, delegating))).toEqual(['DELEGATION_INVALID', 'DELEGATION_INVALID']);
     const fine = {
       ...permission,
-      delegations: [{ toRoleId: ids.client as string, actions: ['read' as const], maxDays: 5, requiresApproval: true }],
+      delegations: [
+        {
+          toRoleId: ids.client as string,
+          actions: ['read' as const],
+          maxDays: 5,
+          requiresApproval: true,
+        },
+      ],
     };
     expect(codes(patched(model, fine))).toEqual([]);
   });
@@ -369,13 +463,17 @@ describe('checkAppCoherence : notifications, indicateurs, exceptions', () => {
   it('signale une notification sans destinataire ni canal, ou vers un état ou une transition inconnus', () => {
     const { model, ids } = smallModel();
     const workflowId = ids.workflow as string;
-    const n = (key: string, over: Partial<ReturnType<typeof buildAppNotification>>) =>
+    const n = (key: string, over: NonNullable<Parameters<typeof buildAppNotification>[0]>) =>
       buildAppNotification({ id: appTestId(), key, fromIds: [BUSINESS_ID], ...over });
     const found = checkAppCoherence(
       patched(
         model,
         n('a', { event: { kind: 'transition', workflowId, transitionKey: 'absente' } }),
-        n('b', { event: { kind: 'state_entered', workflowId, stateKey: 'absent' }, recipients: [], channels: [] }),
+        n('b', {
+          event: { kind: 'state_entered', workflowId, stateKey: 'absent' },
+          recipients: [],
+          channels: [],
+        }),
         n('c', {
           event: { kind: 'overdue', workflowId, stateKey: 'ouvert' },
           recipients: [{ kind: 'field', entityId: ids.entity as string, fieldKey: 'absent' }],
@@ -389,7 +487,12 @@ describe('checkAppCoherence : notifications, indicateurs, exceptions', () => {
       'UNKNOWN_STATE_REFERENCE',
       'UNKNOWN_TRANSITION_REFERENCE',
     ]);
-    const doc = buildAppDocumentType({ id: appTestId(), key: 'p', fromIds: [BUSINESS_ID], uploadRoleIds: [ids.role as string] });
+    const doc = buildAppDocumentType({
+      id: appTestId(),
+      key: 'p',
+      fromIds: [BUSINESS_ID],
+      uploadRoleIds: [ids.role as string],
+    });
     const ok = buildAppNotification({
       id: appTestId(),
       key: 'd',
@@ -402,14 +505,18 @@ describe('checkAppCoherence : notifications, indicateurs, exceptions', () => {
   it('signale un indicateur dont la mesure est incomplète, un état inconnu, des seuils inversés', () => {
     const { model, ids } = smallModel();
     const workflowId = ids.workflow as string;
-    const kpi = (key: string, over: Partial<ReturnType<typeof buildAppIndicator>>) =>
+    const kpi = (key: string, over: NonNullable<Parameters<typeof buildAppIndicator>[0]>) =>
       buildAppIndicator({ id: appTestId(), key, workflowId, fromIds: [BUSINESS_ID], ...over });
     const found = checkAppCoherence(
       patched(
         model,
         kpi('a', { measure: 'avg_duration', fromStateKey: 'ouvert' }),
         kpi('b', { measure: 'count_in_state', stateKey: 'absent' }),
-        kpi('c', { measure: 'overdue_count', stateKey: 'ouvert', thresholds: { warning: 9, critical: 3 } }),
+        kpi('c', {
+          measure: 'overdue_count',
+          stateKey: 'ouvert',
+          thresholds: { warning: 9, critical: 3 },
+        }),
       ),
     );
     expect(found.map((i) => i.code).sort()).toEqual([
@@ -464,7 +571,9 @@ describe('checkAppCoherence : lien avec le TO-BE', () => {
     const { model, ids } = smallModel();
     const role = get(model, ids.role, 'app_role');
     const { rationale: _r, ...provenance } = role.provenance;
-    expect(codes(patched(model, { ...role, fromIds: [], provenance }))).toEqual(['FROM_IDS_MISSING']);
+    expect(codes(patched(model, { ...role, fromIds: [], provenance }))).toEqual([
+      'FROM_IDS_MISSING',
+    ]);
     expect(codes(patched(model, { ...role, fromIds: [] }))).toEqual([]);
   });
 
@@ -479,7 +588,9 @@ describe('checkAppCoherence : lien avec le TO-BE', () => {
       layout: {},
     };
     const found = checkAppCoherence(model, { toBe });
-    expect(found.filter((i) => i.code === 'FROM_ID_UNKNOWN')).toHaveLength(Object.keys(model.elements).length - 1);
+    expect(found.filter((i) => i.code === 'FROM_ID_UNKNOWN')).toHaveLength(
+      Object.keys(model.elements).length - 1,
+    );
     const withGone = checkAppCoherence(
       patched(model, { ...get(model, ids.role, 'app_role'), fromIds: [businessTestId(7)] }),
       { toBe },

@@ -362,7 +362,9 @@ export function applyAppChangeSet(
     rejectedHypotheses: rejected,
   };
   const diff = diffAppModel(model, next);
-  const before = new Set(checkAppCoherence(model).map((i) => `${i.code}|${i.elementId}|${i.path ?? ''}`));
+  const before = new Set(
+    checkAppCoherence(model).map((i) => `${i.code}|${i.elementId}|${i.path ?? ''}`),
+  );
   const warnings = checkAppCoherence(next).filter(
     (i) => !before.has(`${i.code}|${i.elementId}|${i.path ?? ''}`),
   );

@@ -22,6 +22,8 @@ describe('ordre de purge', () => {
       ['questions', 'sources'],
       ['source_chunks', 'sources'],
       ['model_versions', 'ai_calls'],
+      ['app_model_versions', 'app_models'],
+      ['app_model_versions', 'ai_calls'],
       ['change_proposals', 'ai_calls'],
     ];
     for (const [child, parent] of references) expect(before(child, parent), child).toBe(true);

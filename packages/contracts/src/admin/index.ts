@@ -6,7 +6,13 @@ import { globalRoleSchema, MISSION_ROLES } from '../auth/index.js';
 export const missionRoleSchema = z.enum(MISSION_ROLES);
 export type MissionRoleValue = z.infer<typeof missionRoleSchema>;
 
-export const MISSION_PHASES = ['analysis', 'mapping', 'transformation', 'generation'] as const;
+export const MISSION_PHASES = [
+  'analysis',
+  'mapping',
+  'transformation',
+  'application',
+  'generation',
+] as const;
 export const missionPhaseSchema = z.enum(MISSION_PHASES);
 export type MissionPhase = z.infer<typeof missionPhaseSchema>;
 

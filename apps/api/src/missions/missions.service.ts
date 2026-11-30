@@ -24,7 +24,7 @@ import {
 } from '@processia/db';
 import { completeness, overallCompleteness, parseModel } from '@processia/model';
 import { can, type GlobalRole, type MissionRole } from '@processia/policy';
-import { and, asc, count, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, isNull, or, sql } from 'drizzle-orm';
 import { AuthError } from '../auth/errors.js';
 import { AuditService, CLOCK, type Clock } from '../auth/services.js';
 import type { AuthContext } from '../auth/sessions.service.js';
@@ -54,13 +54,13 @@ const ASSIGNABLE: Record<Exclude<GlobalRole, 'admin'>, readonly MissionRole[]> =
 /**
  * Phase minimale imposée par la validation du client d'un livrable (PO-31) : une soumission
  * `validated` de ce type interdit tout retour en deçà. Dossier d'analyse validé : plus de retour à
- * `analysis` ; AS-IS validé : plus de retour à `mapping` ; TO-BE validé : plus de retour à
- * `transformation`.
+ * `analysis` ; AS-IS validé : plus de retour à `mapping` ; TO-BE clos : plus de retour à
+ * `transformation` (la phase est alors `application`).
  */
 const MIN_PHASE_AFTER_VALIDATION: Record<string, MissionPhase> = {
   analysis_dossier: 'mapping',
   as_is: 'transformation',
-  to_be: 'generation',
+  to_be: 'application',
 };
 
 function isUniqueViolation(error: unknown): boolean {
@@ -266,7 +266,14 @@ export class MissionsService {
         .where(
           and(
             eq(validationSubmissions.missionId, missionId),
-            eq(validationSubmissions.status, 'validated'),
+            // Le TO-BE se valide élément par élément : sa clôture (`closed`) en tient lieu (WP-28).
+            or(
+              eq(validationSubmissions.status, 'validated'),
+              and(
+                eq(validationSubmissions.kind, 'to_be'),
+                eq(validationSubmissions.status, 'closed'),
+              ),
+            ),
           ),
         ),
     );

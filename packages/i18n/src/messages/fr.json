@@ -177,7 +177,8 @@
     "analysis": "Analyse",
     "mapping": "Cartographie",
     "transformation": "Diagnostic et TO-BE",
-    "generation": "Livrables"
+    "application": "Conception de l’application",
+    "generation": "Génération de l’application"
   },
   "shell": {
     "brand": "Processia",

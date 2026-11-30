@@ -87,7 +87,9 @@ export function appBase(prefix: string, options: AppBaseOptions = {}) {
 }
 
 type Over<T> = Partial<Omit<T, keyof AppBaseOptions>> & AppBaseOptions;
-const split = <T extends object>(over: Over<T>): [AppBaseOptions, Partial<Omit<T, keyof AppBaseOptions>>] => {
+const split = <T extends object>(
+  over: Over<T>,
+): [AppBaseOptions, Partial<Omit<T, keyof AppBaseOptions>>] => {
   const { id, code, label, fromIds, status, rationale, author, createdInVersion, ...rest } =
     over as AppBaseOptions & Record<string, unknown>;
   return [

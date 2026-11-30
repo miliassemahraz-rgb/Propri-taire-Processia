@@ -7,7 +7,6 @@ import {
 } from '../../schema/ids.js';
 import { ProvenanceSchema, StatusInfoSchema } from '../../schema/provenance.js';
 
-
 /**
  * Identifiant technique stable d'un sous-élément (champ, état, transition, entrée de règle...) :
  * il sert de clé de correspondance entre deux versions du modèle (`diffAppModel`) et de nom dans

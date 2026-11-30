@@ -54,6 +54,7 @@ let baseUrl: string;
 let admin: pg.Pool;
 let consultantA: TestClient;
 let validator: TestClient;
+let adminC: TestClient;
 const client = () => new TestClient(() => baseUrl);
 
 beforeAll(async () => {
@@ -78,6 +79,7 @@ beforeAll(async () => {
   await app.get(JobsService).startConsuming();
   consultantA = await client().signIn('consultante1@processia.local');
   validator = await client().signIn('validateur@processia.local');
+  adminC = await client().signIn('admin@processia.local');
 }, 60_000);
 
 afterAll(async () => {
@@ -534,6 +536,15 @@ describe('WP-23 : validation du TO-BE élément par élément', () => {
     expect(result.acceptedCount).toBe(acceptedIds.size);
     expect(result.rejectedCount).toBe(3);
     expect(result.submission).toMatchObject({ status: 'closed', comment: 'Merci' });
+    // WP-28 : la clôture du TO-BE fait entrer la mission dans la phase `application`.
+    expect(result.phase).toBe('application');
+    const phase = await admin.query(`select phase from missions where id = $1`, [MISSION]);
+    expect(phase.rows[0]).toMatchObject({ phase: 'application' });
+    const regress = await adminC.call('PATCH', `/missions/${MISSION}`, {
+      phase: 'transformation',
+    });
+    expect(regress.status).toBe(409);
+    expect(regress.body.code).toBe('PHASE_REGRESSION');
 
     // Version `to_be_composition`, lisible comme version du modèle.
     const versions = await admin.query(

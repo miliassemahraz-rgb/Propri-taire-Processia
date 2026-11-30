@@ -12,7 +12,11 @@ import {
 import { smallModel } from '../testing/small-model.js';
 import { applyAppChangeSet } from './apply.js';
 
-const opts = { newId: sequentialIdGenerator(0x99), at: '2026-12-02T10:00:00.000Z', userId: 'user-1' };
+const opts = {
+  newId: sequentialIdGenerator(0x99),
+  at: '2026-12-02T10:00:00.000Z',
+  userId: 'user-1',
+};
 
 function cs(model: { version: number }, ops: AppChangeSet['ops']): AppChangeSet {
   return { baseVersion: model.version, ops, cause: 'manual_edit', summary: 'test' };
@@ -29,7 +33,9 @@ describe('applyAppChangeSet', () => {
     expect(res.model.version).toBe(model.version + 1);
     expect(model.version).toBe(1); // le modèle d'origine n'est pas modifié
     expect(res.diff.added).toHaveLength(1);
-    const added = Object.values(res.model.elements).find((e) => e.kind === 'app_entity' && e.key === 'piece');
+    const added = Object.values(res.model.elements).find(
+      (e) => e.kind === 'app_entity' && e.key === 'piece',
+    );
     expect(added?.code).toBe('ENT-02');
     expect(added?.meta).toEqual({ createdInVersion: 2, updatedInVersion: 2 });
     expect(AppModelSchema.safeParse(res.model).success).toBe(true);
@@ -55,8 +61,12 @@ describe('applyAppChangeSet', () => {
       opts,
     );
     if (!res.ok) throw new Error(JSON.stringify(res.errors));
-    const created = Object.values(res.model.elements).find((e) => e.kind === 'app_screen' && e.key === 'pieces');
-    const createdEntity = Object.values(res.model.elements).find((e) => e.kind === 'app_entity' && e.key === 'piece');
+    const created = Object.values(res.model.elements).find(
+      (e) => e.kind === 'app_screen' && e.key === 'pieces',
+    );
+    const createdEntity = Object.values(res.model.elements).find(
+      (e) => e.kind === 'app_entity' && e.key === 'piece',
+    );
     expect(created?.kind === 'app_screen' && created.entityId).toBe(createdEntity?.id);
   });
 
@@ -119,7 +129,10 @@ describe('applyAppChangeSet', () => {
           op: 'update',
           id: entity.id,
           set: {
-            fields: [...entity.fields, { key: 'siren', label: 'SIREN', type: 'text', required: true }],
+            fields: [
+              ...entity.fields,
+              { key: 'siren', label: 'SIREN', type: 'text', required: true },
+            ],
           },
         },
       ]),
@@ -166,10 +179,18 @@ describe('applyAppChangeSet', () => {
         },
       },
     };
-    const tags = applyAppChangeSet(validated, cs(validated, [{ op: 'update', id, set: { tags: ['x'] } }]), opts);
+    const tags = applyAppChangeSet(
+      validated,
+      cs(validated, [{ op: 'update', id, set: { tags: ['x'] } }]),
+      opts,
+    );
     if (!tags.ok) throw new Error(JSON.stringify(tags.errors));
     expect(tags.model.elements[id]?.status.value).toBe('validated');
-    const label = applyAppChangeSet(validated, cs(validated, [{ op: 'update', id, set: { label: 'Autre' } }]), opts);
+    const label = applyAppChangeSet(
+      validated,
+      cs(validated, [{ op: 'update', id, set: { label: 'Autre' } }]),
+      opts,
+    );
     if (!label.ok) throw new Error(JSON.stringify(label.errors));
     expect(label.model.elements[id]?.status).toMatchObject({
       value: 'confirmed',
@@ -179,12 +200,20 @@ describe('applyAppChangeSet', () => {
 
   it('retire un élément non référencé, refuse de retirer un élément référencé', () => {
     const { model, ids } = smallModel();
-    const free = applyAppChangeSet(model, cs(model, [{ op: 'remove', id: ids.list as string }]), opts);
+    const free = applyAppChangeSet(
+      model,
+      cs(model, [{ op: 'remove', id: ids.list as string }]),
+      opts,
+    );
     if (!free.ok) throw new Error(JSON.stringify(free.errors));
-    expect(ids.list as string in free.model.elements).toBe(false);
+    expect((ids.list as string) in free.model.elements).toBe(false);
     expect(free.diff.removed.map((e) => e.id)).toEqual([ids.list]);
 
-    const blocked = applyAppChangeSet(model, cs(model, [{ op: 'remove', id: ids.role as string }]), opts);
+    const blocked = applyAppChangeSet(
+      model,
+      cs(model, [{ op: 'remove', id: ids.role as string }]),
+      opts,
+    );
     expect(blocked).toMatchObject({ ok: false });
     if (!blocked.ok) {
       expect(blocked.errors.map((e) => e.code)).toContain('REFERENCED_ELEMENT');
@@ -222,7 +251,10 @@ describe('applyAppChangeSet', () => {
       entityId: '01900000-0099-7000-8000-00000000ffff',
     });
     const res = applyAppChangeSet(model, cs(model, [{ op: 'add', element: screen }]), opts);
-    expect(res).toMatchObject({ ok: false, errors: [{ code: 'UNKNOWN_REFERENCE', path: 'entityId' }] });
+    expect(res).toMatchObject({
+      ok: false,
+      errors: [{ code: 'UNKNOWN_REFERENCE', path: 'entityId' }],
+    });
   });
 
   it('transitions de statut : hypothèse confirmée, rejetée, archivée dans rejectedHypotheses', () => {
@@ -261,7 +293,7 @@ describe('applyAppChangeSet', () => {
     );
     if (!decided.ok) throw new Error(JSON.stringify(decided.errors));
     expect(decided.model.elements[first?.id as string]?.status.value).toBe('confirmed');
-    expect(second?.id as string in decided.model.elements).toBe(false);
+    expect((second?.id as string) in decided.model.elements).toBe(false);
     expect(decided.model.rejectedHypotheses).toMatchObject([
       { by: 'user-1', reason: 'Hors périmètre', element: { id: second?.id } },
     ]);
@@ -285,7 +317,12 @@ describe('applyAppChangeSet', () => {
     const { model } = smallModel();
     const res = applyAppChangeSet(
       model,
-      { baseVersion: 1, ops: [{ op: 'set_to_be_version', version: 7 }], cause: 'to_be_sync', summary: 'x' },
+      {
+        baseVersion: 1,
+        ops: [{ op: 'set_to_be_version', version: 7 }],
+        cause: 'to_be_sync',
+        summary: 'x',
+      },
       opts,
     );
     if (!res.ok) throw new Error(JSON.stringify(res.errors));

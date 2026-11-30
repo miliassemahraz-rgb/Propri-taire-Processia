@@ -20,7 +20,13 @@ import { bytea, citext, createdAt, pk, tsvector, tstz, type Json } from './types
 export const GLOBAL_ROLES = ['admin', 'mission_manager', 'consultant', 'client_validator'] as const;
 export const USER_STATUSES = ['invited', 'active', 'disabled'] as const;
 export const MISSION_ROLES = ['manager', 'consultant', 'validator'] as const;
-export const MISSION_PHASES = ['analysis', 'mapping', 'transformation', 'generation'] as const;
+export const MISSION_PHASES = [
+  'analysis',
+  'mapping',
+  'transformation',
+  'application',
+  'generation',
+] as const;
 export const AI_PROVIDERS = ['fake', 'anthropic'] as const;
 export const VERSION_CHANGES = ['added', 'updated', 'removed', 'status'] as const;
 export const PROPOSAL_STATUSES = ['pending', 'applied', 'discarded', 'stale'] as const;
@@ -309,6 +315,43 @@ export const modelVersionElements = pgTable(
   ],
 );
 
+/**
+ * Modèle de l'application d'une mission (WP-28) : une ligne par mission qui porte la tête, les
+ * versions sont dans `app_model_versions`. La ligne est verrouillée (`FOR UPDATE`) pendant une
+ * écriture, comme `missions` pour le modèle métier (ADR 0038).
+ */
+export const appModels = pgTable('app_models', {
+  missionId: uuid('mission_id')
+    .primaryKey()
+    .references(() => missions.id, { onDelete: 'cascade' }),
+  headVersion: integer('head_version').notNull().default(0),
+  /** Version du modèle métier (TO-BE recomposé) à laquelle la tête se rapporte. */
+  toBeVersion: integer('to_be_version').notNull().default(0),
+  createdAt: createdAt(),
+  updatedAt: tstz('updated_at').notNull().defaultNow(),
+});
+
+export const appModelVersions = pgTable(
+  'app_model_versions',
+  {
+    missionId: uuid('mission_id')
+      .notNull()
+      .references(() => appModels.missionId, { onDelete: 'cascade' }),
+    version: integer('version').notNull(),
+    parentVersion: integer('parent_version'),
+    /** Instantané complet du modèle de l'application (`AppModel` de `@processia/model`). */
+    snapshot: jsonb('snapshot').$type<Json>().notNull(),
+    changeSet: jsonb('change_set').$type<Json>(),
+    diff: jsonb('diff').$type<Json>(),
+    cause: text('cause').notNull(),
+    summary: text('summary'),
+    authorId: uuid('author_id').references(() => users.id),
+    aiCallId: uuid('ai_call_id').references(() => aiCalls.id),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.missionId, t.version] })],
+);
+
 export const changeProposals = pgTable(
   'change_proposals',
   {
@@ -539,6 +582,8 @@ export const yjsDocuments = pgTable('yjs_documents', {
  */
 export const MISSION_SCOPED_TABLES = [
   'model_versions',
+  'app_models',
+  'app_model_versions',
   'model_version_elements',
   'change_proposals',
   'dialogue_messages',

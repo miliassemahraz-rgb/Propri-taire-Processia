@@ -8,6 +8,7 @@ import {
   type CloseToBeResult,
   type DecideOptimisationRequest,
   type DecideOptimisationResult,
+  type MissionPhase,
   type SubmissionStatus,
   type SubmissionUpdatedMessage,
   type ToBeClosureBlockerDto,
@@ -21,6 +22,7 @@ import {
 import {
   auditLog,
   missionMembers,
+  missions,
   modelVersions,
   optimisationDecisions,
   users,
@@ -51,6 +53,7 @@ import { ModelService } from '../model/model.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import type { MissionContext } from '../policy/mission-context.js';
 import { loadDecisions, type StoredDecision } from './decisions.js';
+import { PHASE_AFTER_TOBE_CLOSURE, phaseRank } from './scope.js';
 import { SubmissionsService, type Viewer } from './submissions.service.js';
 
 type SubmissionRow = typeof validationSubmissions.$inferSelect;
@@ -355,6 +358,19 @@ export class ToBeService {
         })
         .where(eq(validationSubmissions.id, row.id))
         .returning();
+      // La mission entre dans la conception de l'application (jamais de retour en arrière ici).
+      const [mission] = await tx
+        .select({ phase: missions.phase })
+        .from(missions)
+        .where(eq(missions.id, ctx.missionId));
+      let phase = (mission?.phase ?? ctx.phase) as MissionPhase;
+      if (phaseRank(phase) < phaseRank(PHASE_AFTER_TOBE_CLOSURE)) {
+        await tx
+          .update(missions)
+          .set({ phase: PHASE_AFTER_TOBE_CLOSURE })
+          .where(eq(missions.id, ctx.missionId));
+        phase = PHASE_AFTER_TOBE_CLOSURE;
+      }
       await tx.insert(auditLog).values({
         actorId: user.id,
         missionId: ctx.missionId,
@@ -365,6 +381,7 @@ export class ToBeService {
           version: commit.version,
           accepted: built.acceptedCount,
           rejected: built.rejectedCount,
+          phase,
         },
       });
       await this.notifications.create(tx, {
@@ -388,6 +405,7 @@ export class ToBeService {
         acceptedCount: built.acceptedCount,
         rejectedCount: built.rejectedCount,
         diagrams: Object.keys(built.model.layout).sort(),
+        phase,
         submission,
       };
     });

@@ -3,8 +3,7 @@ import { formatIssues, type ParseIssue } from '../parse.js';
 import { AppModelSchema, CURRENT_APP_SCHEMA_VERSION, type AppModel } from './schema/app-model.js';
 
 export type ParseAppModelResult =
-  | { ok: true; model: AppModel }
-  | { ok: false; errors: ParseIssue[] };
+  { ok: true; model: AppModel } | { ok: false; errors: ParseIssue[] };
 
 /**
  * Valide un instantané JSON du modèle de l'application. Version 1 : aucune migration ; une
@@ -16,7 +15,10 @@ export function parseAppModel(json: unknown): ParseAppModelResult {
   }
   const declared = (json as { schemaVersion?: unknown }).schemaVersion;
   if (typeof declared !== 'number' || !Number.isInteger(declared)) {
-    return { ok: false, errors: [{ path: 'schemaVersion', message: 'schemaVersion absent ou invalide' }] };
+    return {
+      ok: false,
+      errors: [{ path: 'schemaVersion', message: 'schemaVersion absent ou invalide' }],
+    };
   }
   if (declared > CURRENT_APP_SCHEMA_VERSION) {
     return {

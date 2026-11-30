@@ -210,15 +210,16 @@ export function checkAppCoherence(
       }
     }
   }
-  const duplicateItems = (
-    el: AppElement,
-    collection: string,
-    keys: readonly string[],
-  ): void => {
+  const duplicateItems = (el: AppElement, collection: string, keys: readonly string[]): void => {
     const seen = new Set<string>();
     for (const k of keys) {
       if (seen.has(k)) {
-        error(el, 'DUPLICATE_KEY', `${label(el)} : « ${k} » est répété dans ${collection}.`, `${collection}[${k}]`);
+        error(
+          el,
+          'DUPLICATE_KEY',
+          `${label(el)} : « ${k} » est répété dans ${collection}.`,
+          `${collection}[${k}]`,
+        );
       }
       seen.add(k);
     }
@@ -229,7 +230,12 @@ export function checkAppCoherence(
     const e = get(entityId);
     return e?.kind === 'app_entity' ? new Set(e.fields.map((f) => f.key)) : undefined;
   };
-  const unknownField = (el: AppElement, entityId: string | undefined, key: string, path: string) => {
+  const unknownField = (
+    el: AppElement,
+    entityId: string | undefined,
+    key: string,
+    path: string,
+  ) => {
     const keys = fieldKeysOf(entityId);
     if (keys === undefined || keys.has(key)) return;
     error(
@@ -241,21 +247,44 @@ export function checkAppCoherence(
   };
 
   for (const entity of entities) {
-    duplicateItems(entity, 'fields', entity.fields.map((f) => f.key));
-    duplicateItems(entity, 'constraints', entity.constraints.map((c) => c.key));
+    duplicateItems(
+      entity,
+      'fields',
+      entity.fields.map((f) => f.key),
+    );
+    duplicateItems(
+      entity,
+      'constraints',
+      entity.constraints.map((c) => c.key),
+    );
     if (entity.fields.length === 0) {
       warn(entity, 'ENTITY_WITHOUT_FIELDS', `${label(entity)} n'a aucun champ.`);
     }
     for (const f of entity.fields) {
       const where = `fields[${f.key}]`;
       if (f.type === 'enum' && (f.enumValues === undefined || f.enumValues.length === 0)) {
-        error(entity, 'FIELD_TYPE_MISMATCH', `${label(entity)} : le champ « ${f.key} » est une énumération sans valeur.`, where);
+        error(
+          entity,
+          'FIELD_TYPE_MISMATCH',
+          `${label(entity)} : le champ « ${f.key} » est une énumération sans valeur.`,
+          where,
+        );
       }
       if (f.type === 'reference' && f.referenceEntityId === undefined) {
-        error(entity, 'FIELD_TYPE_MISMATCH', `${label(entity)} : le champ « ${f.key} » est une référence sans objet visé.`, where);
+        error(
+          entity,
+          'FIELD_TYPE_MISMATCH',
+          `${label(entity)} : le champ « ${f.key} » est une référence sans objet visé.`,
+          where,
+        );
       }
       if (f.type === 'document' && f.documentTypeId === undefined) {
-        error(entity, 'FIELD_TYPE_MISMATCH', `${label(entity)} : le champ « ${f.key} » est un document sans type de pièce.`, where);
+        error(
+          entity,
+          'FIELD_TYPE_MISMATCH',
+          `${label(entity)} : le champ « ${f.key} » est un document sans type de pièce.`,
+          where,
+        );
       }
     }
     for (const c of entity.constraints) {
@@ -265,16 +294,26 @@ export function checkAppCoherence(
     if (!hasScreen) {
       warn(entity, 'ENTITY_WITHOUT_SCREEN', `${label(entity)} n'a aucun écran.`);
     }
-    const readable = permissions.some((p) => p.entityId === entity.id && p.actions.includes('read'));
+    const readable = permissions.some(
+      (p) => p.entityId === entity.id && p.actions.includes('read'),
+    );
     if (!readable) {
-      warn(entity, 'ENTITY_WITHOUT_PERMISSION', `${label(entity)} : aucun rôle n'a le droit de le lire.`);
+      warn(
+        entity,
+        'ENTITY_WITHOUT_PERMISSION',
+        `${label(entity)} : aucun rôle n'a le droit de le lire.`,
+      );
     }
     const personal = entity.fields.some((f) => f.personalData === true);
     const retained = retentions.some(
       (r) => r.subject.kind === 'entity' && r.subject.entityId === entity.id,
     );
     if (personal && !retained) {
-      warn(entity, 'ENTITY_WITHOUT_RETENTION', `${label(entity)} contient des données personnelles sans durée de conservation.`);
+      warn(
+        entity,
+        'ENTITY_WITHOUT_RETENTION',
+        `${label(entity)} contient des données personnelles sans durée de conservation.`,
+      );
     }
   }
 
@@ -301,24 +340,45 @@ export function checkAppCoherence(
     if (screen.roleIds.length === 0) {
       warn(screen, 'SCREEN_WITHOUT_ROLE', `${label(screen)} n'est accessible à aucun rôle.`);
     }
-    const needsEntity = screen.type === 'list' || screen.type === 'detail' || screen.type === 'form';
+    const needsEntity =
+      screen.type === 'list' || screen.type === 'detail' || screen.type === 'form';
     if (needsEntity && screen.entityId === undefined) {
       warn(screen, 'SCREEN_WITHOUT_TARGET', `${label(screen)} n'affiche aucun objet.`, 'entityId');
     }
     if (screen.type === 'tasks' && screen.workflowId === undefined) {
-      warn(screen, 'SCREEN_WITHOUT_TARGET', `${label(screen)} n'indique aucun circuit.`, 'workflowId');
+      warn(
+        screen,
+        'SCREEN_WITHOUT_TARGET',
+        `${label(screen)} n'indique aucun circuit.`,
+        'workflowId',
+      );
     }
     if (screen.type === 'dashboard' && (screen.indicatorIds ?? []).length === 0) {
-      warn(screen, 'SCREEN_WITHOUT_TARGET', `${label(screen)} n'affiche aucun indicateur.`, 'indicatorIds');
+      warn(
+        screen,
+        'SCREEN_WITHOUT_TARGET',
+        `${label(screen)} n'affiche aucun indicateur.`,
+        'indicatorIds',
+      );
     }
-    duplicateItems(screen, 'fields', screen.fields.map((f) => f.fieldKey));
-    for (const f of screen.fields) unknownField(screen, screen.entityId, f.fieldKey, `fields[${f.fieldKey}]`);
+    duplicateItems(
+      screen,
+      'fields',
+      screen.fields.map((f) => f.fieldKey),
+    );
+    for (const f of screen.fields)
+      unknownField(screen, screen.entityId, f.fieldKey, `fields[${f.fieldKey}]`);
   }
 
   // ------------------------------------------------------------------ circuits
   const stateKeys = (wf: AppElement | undefined): ReadonlySet<string> | undefined =>
     wf?.kind === 'app_workflow' ? new Set(wf.states.map((s) => s.key)) : undefined;
-  const unknownState = (el: AppElement, workflowId: string | undefined, key: string, path: string) => {
+  const unknownState = (
+    el: AppElement,
+    workflowId: string | undefined,
+    key: string,
+    path: string,
+  ) => {
     const keys = stateKeys(get(workflowId));
     if (keys === undefined || keys.has(key)) return;
     error(
@@ -330,8 +390,16 @@ export function checkAppCoherence(
   };
 
   for (const wf of workflows as AppWorkflow[]) {
-    duplicateItems(wf, 'states', wf.states.map((s) => s.key));
-    duplicateItems(wf, 'transitions', wf.transitions.map((t) => t.key));
+    duplicateItems(
+      wf,
+      'states',
+      wf.states.map((s) => s.key),
+    );
+    duplicateItems(
+      wf,
+      'transitions',
+      wf.transitions.map((t) => t.key),
+    );
     const keys = new Set(wf.states.map((s) => s.key));
     const initial = wf.states.filter((s) => s.initial === true);
     if (initial.length !== 1) {
@@ -349,11 +417,21 @@ export function checkAppCoherence(
       const where = `transitions[${t.key}]`;
       for (const end of [t.from, t.to]) {
         if (!keys.has(end)) {
-          error(wf, 'UNKNOWN_STATE_REFERENCE', `${label(wf)} : la transition « ${t.key} » vise l'état inconnu « ${end} ».`, where);
+          error(
+            wf,
+            'UNKNOWN_STATE_REFERENCE',
+            `${label(wf)} : la transition « ${t.key} » vise l'état inconnu « ${end} ».`,
+            where,
+          );
         }
       }
       if (t.roleIds.length === 0) {
-        warn(wf, 'TRANSITION_WITHOUT_ROLE', `${label(wf)} : la transition « ${t.key} » n'est autorisée à aucun rôle.`, where);
+        warn(
+          wf,
+          'TRANSITION_WITHOUT_ROLE',
+          `${label(wf)} : la transition « ${t.key} » n'est autorisée à aucun rôle.`,
+          where,
+        );
       }
       if (t.ruleId !== undefined) {
         const rule = get(t.ruleId);
@@ -365,7 +443,12 @@ export function checkAppCoherence(
             rule.attachedTo.transitionKey === t.key
           )
         ) {
-          warn(wf, 'RULE_TRANSITION_MISMATCH', `${label(wf)} : la règle ${label(rule)} de la transition « ${t.key} » n'est pas rattachée à cette transition.`, where);
+          warn(
+            wf,
+            'RULE_TRANSITION_MISMATCH',
+            `${label(wf)} : la règle ${label(rule)} de la transition « ${t.key} » n'est pas rattachée à cette transition.`,
+            where,
+          );
         }
       }
     }
@@ -382,13 +465,28 @@ export function checkAppCoherence(
     }
     for (const s of wf.states) {
       if (initial.length === 1 && !reached.has(s.key)) {
-        warn(wf, 'STATE_UNREACHABLE', `${label(wf)} : l'état « ${s.key} » n'est atteignable depuis aucune transition.`, `states[${s.key}]`);
+        warn(
+          wf,
+          'STATE_UNREACHABLE',
+          `${label(wf)} : l'état « ${s.key} » n'est atteignable depuis aucune transition.`,
+          `states[${s.key}]`,
+        );
       }
       if (s.final !== true && (next.get(s.key) ?? []).length === 0) {
-        warn(wf, 'STATE_DEAD_END', `${label(wf)} : l'état « ${s.key} » n'a aucune sortie et n'est pas final.`, `states[${s.key}]`);
+        warn(
+          wf,
+          'STATE_DEAD_END',
+          `${label(wf)} : l'état « ${s.key} » n'a aucune sortie et n'est pas final.`,
+          `states[${s.key}]`,
+        );
       }
       if (s.task !== undefined && s.task.assigneeRoleIds.length === 0) {
-        warn(wf, 'TASK_WITHOUT_ASSIGNEE', `${label(wf)} : la tâche de l'état « ${s.key} » n'est affectée à aucun rôle.`, `states[${s.key}]`);
+        warn(
+          wf,
+          'TASK_WITHOUT_ASSIGNEE',
+          `${label(wf)} : la tâche de l'état « ${s.key} » n'est affectée à aucun rôle.`,
+          `states[${s.key}]`,
+        );
       }
     }
   }
@@ -402,15 +500,29 @@ export function checkAppCoherence(
       if (wf?.kind === 'app_workflow') {
         entityId = wf.entityId;
         if (!wf.transitions.some((t) => t.key === target.transitionKey)) {
-          error(rule, 'UNKNOWN_TRANSITION_REFERENCE', `${label(rule)} : la transition « ${target.transitionKey} » n'existe pas dans ${label(wf)}.`, 'attachedTo');
+          error(
+            rule,
+            'UNKNOWN_TRANSITION_REFERENCE',
+            `${label(rule)} : la transition « ${target.transitionKey} » n'existe pas dans ${label(wf)}.`,
+            'attachedTo',
+          );
         }
       }
     } else {
       entityId = target.entityId;
-      if (target.kind === 'field') unknownField(rule, target.entityId, target.fieldKey, 'attachedTo');
+      if (target.kind === 'field')
+        unknownField(rule, target.entityId, target.fieldKey, 'attachedTo');
     }
-    duplicateItems(rule, 'inputs', rule.inputs.map((c) => c.key));
-    duplicateItems(rule, 'outputs', rule.outputs.map((c) => c.key));
+    duplicateItems(
+      rule,
+      'inputs',
+      rule.inputs.map((c) => c.key),
+    );
+    duplicateItems(
+      rule,
+      'outputs',
+      rule.outputs.map((c) => c.key),
+    );
     for (const c of rule.inputs) {
       if (c.fieldKey !== undefined) unknownField(rule, entityId, c.fieldKey, `inputs[${c.key}]`);
     }
@@ -425,19 +537,27 @@ export function checkAppCoherence(
     rule.rows.forEach((row, i) => {
       const where = `rows[${i + 1}]`;
       for (const k of Object.keys(row.when)) {
-        if (!inKeys.has(k)) incomplete(`la ligne ${i + 1} teste l'entrée inconnue « ${k} ».`, where);
+        if (!inKeys.has(k))
+          incomplete(`la ligne ${i + 1} teste l'entrée inconnue « ${k} ».`, where);
       }
       for (const k of Object.keys(row.then)) {
-        if (!outKeys.has(k)) incomplete(`la ligne ${i + 1} renseigne la sortie inconnue « ${k} ».`, where);
+        if (!outKeys.has(k))
+          incomplete(`la ligne ${i + 1} renseigne la sortie inconnue « ${k} ».`, where);
       }
       for (const k of outKeys) {
-        if (!(k in row.then)) incomplete(`la ligne ${i + 1} ne renseigne pas la sortie « ${k} ».`, where);
+        if (!(k in row.then))
+          incomplete(`la ligne ${i + 1} ne renseigne pas la sortie « ${k} ».`, where);
       }
       const signature = JSON.stringify(
         [...inKeys].sort(compareNatural).map((k) => row.when[k] ?? null),
       );
       if (rule.hitPolicy === 'unique' && seenWhen.has(signature)) {
-        warn(rule, 'RULE_AMBIGUOUS', `${label(rule)} : la ligne ${i + 1} répète des conditions déjà utilisées (politique « unique »).`, where);
+        warn(
+          rule,
+          'RULE_AMBIGUOUS',
+          `${label(rule)} : la ligne ${i + 1} répète des conditions déjà utilisées (politique « unique »).`,
+          where,
+        );
       }
       seenWhen.add(signature);
     });
@@ -450,7 +570,11 @@ export function checkAppCoherence(
     const first = pairs.get(pair);
     if (first === undefined) pairs.set(pair, p);
     else {
-      warn(p, 'PERMISSION_DUPLICATE', `${label(p)} répète le droit ${label(first)} (même rôle, même objet).`);
+      warn(
+        p,
+        'PERMISSION_DUPLICATE',
+        `${label(p)} répète le droit ${label(first)} (même rôle, même objet).`,
+      );
     }
     if (p.actions.length === 0) {
       warn(p, 'PERMISSION_WITHOUT_ACTIONS', `${label(p)} n'accorde aucune action.`, 'actions');
@@ -461,11 +585,21 @@ export function checkAppCoherence(
     for (const d of p.delegations) {
       const where = `delegations[${d.toRoleId}]`;
       if (d.toRoleId === p.roleId) {
-        warn(p, 'DELEGATION_INVALID', `${label(p)} : un rôle ne peut pas se déléguer ses droits.`, where);
+        warn(
+          p,
+          'DELEGATION_INVALID',
+          `${label(p)} : un rôle ne peut pas se déléguer ses droits.`,
+          where,
+        );
       }
       const extra = d.actions.filter((a) => !p.actions.includes(a));
       if (extra.length > 0) {
-        warn(p, 'DELEGATION_INVALID', `${label(p)} : la délégation dépasse les droits du rôle (${extra.join(', ')}).`, where);
+        warn(
+          p,
+          'DELEGATION_INVALID',
+          `${label(p)} : la délégation dépasse les droits du rôle (${extra.join(', ')}).`,
+          where,
+        );
       }
     }
   }
@@ -473,7 +607,12 @@ export function checkAppCoherence(
   // ------------------------------------------------------------------ notifications
   for (const n of notifications as AppNotification[]) {
     if (n.recipients.length === 0) {
-      warn(n, 'NOTIFICATION_WITHOUT_RECIPIENT', `${label(n)} n'a aucun destinataire.`, 'recipients');
+      warn(
+        n,
+        'NOTIFICATION_WITHOUT_RECIPIENT',
+        `${label(n)} n'a aucun destinataire.`,
+        'recipients',
+      );
     }
     if (n.channels.length === 0) {
       warn(n, 'NOTIFICATION_WITHOUT_CHANNEL', `${label(n)} n'a aucun canal d'envoi.`, 'channels');
@@ -482,7 +621,12 @@ export function checkAppCoherence(
     if (ev.kind === 'transition') {
       const wf = get(ev.workflowId);
       if (wf?.kind === 'app_workflow' && !wf.transitions.some((t) => t.key === ev.transitionKey)) {
-        error(n, 'UNKNOWN_TRANSITION_REFERENCE', `${label(n)} : la transition « ${ev.transitionKey} » n'existe pas dans ${label(wf)}.`, 'event');
+        error(
+          n,
+          'UNKNOWN_TRANSITION_REFERENCE',
+          `${label(n)} : la transition « ${ev.transitionKey} » n'existe pas dans ${label(wf)}.`,
+          'event',
+        );
       }
     } else if (ev.kind !== 'document_received') {
       unknownState(n, ev.workflowId, ev.stateKey, 'event');
@@ -510,22 +654,39 @@ export function checkAppCoherence(
     };
     for (const prop of needs[ind.measure]) {
       if (ind[prop] === undefined) {
-        warn(ind, 'INDICATOR_INVALID', `${label(ind)} : la mesure « ${ind.measure} » exige ${prop}.`, prop);
+        warn(
+          ind,
+          'INDICATOR_INVALID',
+          `${label(ind)} : la mesure « ${ind.measure} » exige ${prop}.`,
+          prop,
+        );
       }
     }
     const { warning, critical } = ind.thresholds;
     if (warning !== undefined && critical !== undefined && warning > critical) {
-      warn(ind, 'INDICATOR_THRESHOLD_ORDER', `${label(ind)} : le seuil d'alerte dépasse le seuil critique.`, 'thresholds');
+      warn(
+        ind,
+        'INDICATOR_THRESHOLD_ORDER',
+        `${label(ind)} : le seuil d'alerte dépasse le seuil critique.`,
+        'thresholds',
+      );
     }
   }
 
   // ------------------------------------------------------------------ exceptions
   for (const ex of exceptions as AppException[]) {
     if (ex.circuit.length === 0) {
-      warn(ex, 'EXCEPTION_WITHOUT_CIRCUIT', `${label(ex)} n'a aucune étape de traitement.`, 'circuit');
+      warn(
+        ex,
+        'EXCEPTION_WITHOUT_CIRCUIT',
+        `${label(ex)} n'a aucune étape de traitement.`,
+        'circuit',
+      );
     }
-    if (ex.trigger.kind === 'state_overdue') unknownState(ex, ex.workflowId, ex.trigger.stateKey, 'trigger');
-    if (ex.resumeStateKey !== undefined) unknownState(ex, ex.workflowId, ex.resumeStateKey, 'resumeStateKey');
+    if (ex.trigger.kind === 'state_overdue')
+      unknownState(ex, ex.workflowId, ex.trigger.stateKey, 'trigger');
+    if (ex.resumeStateKey !== undefined)
+      unknownState(ex, ex.workflowId, ex.resumeStateKey, 'resumeStateKey');
   }
 
   // ------------------------------------------------------------------ charte
@@ -546,7 +707,12 @@ export function checkAppCoherence(
     ] as const) {
       const ratio = contrastRatio(fg, bg);
       if (ratio < MIN_CONTRAST_RATIO) {
-        warn(b, 'BRANDING_CONTRAST', `${label(b)} : contraste insuffisant (${name} : ${ratio.toFixed(2)}, minimum ${MIN_CONTRAST_RATIO}).`, `colors.${name}`);
+        warn(
+          b,
+          'BRANDING_CONTRAST',
+          `${label(b)} : contraste insuffisant (${name} : ${ratio.toFixed(2)}, minimum ${MIN_CONTRAST_RATIO}).`,
+          `colors.${name}`,
+        );
       }
     }
   }
@@ -555,7 +721,12 @@ export function checkAppCoherence(
   for (const el of all) {
     if (el.kind === 'app_branding') continue;
     if (el.fromIds.length === 0 && el.provenance.rationale === undefined) {
-      warn(el, 'FROM_IDS_MISSING', `${label(el)} ne découle d'aucun élément du TO-BE et n'a pas de justification.`, 'fromIds');
+      warn(
+        el,
+        'FROM_IDS_MISSING',
+        `${label(el)} ne découle d'aucun élément du TO-BE et n'a pas de justification.`,
+        'fromIds',
+      );
     }
   }
   const toBe = options.toBe;
@@ -572,7 +743,14 @@ export function checkAppCoherence(
       for (const [path, ids] of sources) {
         const missing = ids.filter((id) => !(id in toBe.elements));
         if (missing.length > 0) {
-          add(el, 'FROM_ID_UNKNOWN', 'warning', `${label(el)} (${path}) découle d'éléments qui ne sont plus dans le TO-BE.`, path, missing);
+          add(
+            el,
+            'FROM_ID_UNKNOWN',
+            'warning',
+            `${label(el)} (${path}) découle d'éléments qui ne sont plus dans le TO-BE.`,
+            path,
+            missing,
+          );
         }
       }
     }
@@ -593,4 +771,3 @@ export function checkAppCoherence(
 /** Constats bloquants (`error`) : le modèle ne peut pas être soumis ni servir à générer du code. */
 export const appCoherenceErrors = (issues: readonly AppCoherenceIssue[]): AppCoherenceIssue[] =>
   issues.filter((i) => i.severity === 'error');
-

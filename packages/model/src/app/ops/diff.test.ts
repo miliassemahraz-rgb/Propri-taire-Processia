@@ -30,14 +30,17 @@ describe('diffAppModel', () => {
       { id: extra.id, kind: 'app_entity', code: 'ENT-02', label: 'Pièce' },
     ]);
     const { [ids.list as string]: _gone, ...rest } = model.elements;
-    expect(diffAppModel(model, { ...model, elements: rest }).removed.map((e) => e.id)).toEqual([ids.list]);
+    expect(diffAppModel(model, { ...model, elements: rest }).removed.map((e) => e.id)).toEqual([
+      ids.list,
+    ]);
   });
 
   it('détaille les champs, états et transitions ajoutés, retirés ou modifiés', () => {
     const { model, ids } = smallModel();
     const entity = model.elements[ids.entity as string];
     const workflow = model.elements[ids.workflow as string];
-    if (entity?.kind !== 'app_entity' || workflow?.kind !== 'app_workflow') throw new Error('types');
+    if (entity?.kind !== 'app_entity' || workflow?.kind !== 'app_workflow')
+      throw new Error('types');
     const next: AppModel = {
       ...model,
       elements: {
@@ -74,28 +77,30 @@ describe('diffAppModel', () => {
 
   it('distingue un changement de contenu d’un simple changement de statut', () => {
     const { model, ids } = smallModel();
-    const res = applyAppChangeSet(
-      model,
-      {
-        baseVersion: 1,
-        ops: [{ op: 'update', id: ids.entity as string, set: { tags: ['revu'] } }],
-        cause: 'manual_edit',
-        summary: 'tag',
-      },
-    );
+    const res = applyAppChangeSet(model, {
+      baseVersion: 1,
+      ops: [{ op: 'update', id: ids.entity as string, set: { tags: ['revu'] } }],
+      cause: 'manual_edit',
+      summary: 'tag',
+    });
     if (!res.ok) throw new Error(JSON.stringify(res.errors));
     expect(res.diff.modified).toMatchObject([{ fields: ['tags'], content: false, items: [] }]);
   });
 
   it('signale le changement de version du TO-BE de référence', () => {
     const { model } = smallModel();
-    expect(diffAppModel(model, { ...model, toBeVersion: 4 }).toBeVersion).toEqual({ from: 1, to: 4 });
+    expect(diffAppModel(model, { ...model, toBeVersion: 4 }).toBeVersion).toEqual({
+      from: 1,
+      to: 4,
+    });
   });
 
   it('est stable : même entrée, même sortie, quel que soit l’ordre d’insertion', () => {
     const { model, ids } = smallModel();
     const entity = model.elements[ids.entity as string];
     if (entity?.kind !== 'app_entity') throw new Error('objet attendu');
+    const branding = model.elements[ids.branding as string];
+    if (branding?.kind !== 'app_branding') throw new Error('charte attendue');
     const extra = buildAppEntity({ id: appTestId(), key: 'piece', code: 'ENT-02' });
     const next: AppModel = {
       ...model,
@@ -104,7 +109,7 @@ describe('diffAppModel', () => {
         ...model.elements,
         [extra.id]: extra,
         [entity.id]: { ...entity, label: 'Dossier client' },
-        [ids.branding as string]: { ...(model.elements[ids.branding as string] as never), appName: 'X' },
+        [ids.branding as string]: { ...branding, appName: 'X' },
       },
     };
     const first = JSON.stringify(diffAppModel(model, next));

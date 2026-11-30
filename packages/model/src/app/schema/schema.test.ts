@@ -37,9 +37,16 @@ describe('schémas du modèle de l’application', () => {
   it('applique les règles de provenance et de statut du modèle métier', () => {
     const role = buildAppRole({ id: '01900000-0028-7000-8000-0000000000aa' });
     const { rationale: _r, ...noRationale } = role.provenance;
-    expect(AppRoleSchema.safeParse({ ...role, status: { value: 'hypothesis' }, provenance: noRationale }).success).toBe(false);
-    expect(AppRoleSchema.safeParse({ ...role, status: { value: 'extracted' } }).success).toBe(false);
-    expect(AppRoleSchema.safeParse({ ...role, status: { value: 'hypothesis' } }).success).toBe(true);
+    expect(
+      AppRoleSchema.safeParse({ ...role, status: { value: 'hypothesis' }, provenance: noRationale })
+        .success,
+    ).toBe(false);
+    expect(AppRoleSchema.safeParse({ ...role, status: { value: 'extracted' } }).success).toBe(
+      false,
+    );
+    expect(AppRoleSchema.safeParse({ ...role, status: { value: 'hypothesis' } }).success).toBe(
+      true,
+    );
     // fromIds est obligatoire et ne porte que des UUID persistants.
     const { fromIds: _f, ...noFrom } = role;
     expect(AppRoleSchema.safeParse(noFrom).success).toBe(false);
@@ -50,7 +57,10 @@ describe('schémas du modèle de l’application', () => {
     const { model, ids } = smallModel();
     const bad = {
       ...model,
-      elements: { ...model.elements, [ids.role as string]: { ...(model.elements[ids.client as string] as object) } },
+      elements: {
+        ...model.elements,
+        [ids.role as string]: { ...(model.elements[ids.client as string] as object) },
+      },
     };
     expect(AppModelSchema.safeParse(bad).success).toBe(false);
   });
@@ -60,16 +70,25 @@ describe('schémas du modèle de l’application', () => {
     expect(
       AppChangeSetSchema.safeParse({
         baseVersion: 0,
-        ops: [{ op: 'add', element: entity }, { op: 'set_to_be_version', version: 2 }],
+        ops: [
+          { op: 'add', element: entity },
+          { op: 'set_to_be_version', version: 2 },
+        ],
         cause: 'proposal',
         summary: 'Proposition',
       }).success,
     ).toBe(true);
     expect(
-      AppChangeSetSchema.safeParse({ baseVersion: 0, ops: [{ op: 'explode' }], cause: 'proposal', summary: 's' }).success,
+      AppChangeSetSchema.safeParse({
+        baseVersion: 0,
+        ops: [{ op: 'explode' }],
+        cause: 'proposal',
+        summary: 's',
+      }).success,
     ).toBe(false);
     expect(
-      AppChangeSetSchema.safeParse({ baseVersion: 0, ops: [], cause: 'inconnue', summary: 's' }).success,
+      AppChangeSetSchema.safeParse({ baseVersion: 0, ops: [], cause: 'inconnue', summary: 's' })
+        .success,
     ).toBe(false);
   });
 

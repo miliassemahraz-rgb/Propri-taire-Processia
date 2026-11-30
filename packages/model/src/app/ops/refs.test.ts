@@ -30,7 +30,9 @@ describe('références du modèle de l’application', () => {
       id: appTestId(),
       roleId: ids.role as string,
       entityId: ids.entity as string,
-      delegations: [{ toRoleId: ids.client as string, actions: ['read'], maxDays: 3, requiresApproval: false }],
+      delegations: [
+        { toRoleId: ids.client as string, actions: ['read'], maxDays: 3, requiresApproval: false },
+      ],
     });
     expect(collectAppRefs(permission).map((r) => r.path)).toEqual([
       'roleId',
@@ -55,9 +57,11 @@ describe('références du modèle de l’application', () => {
     const dangling = danglingAppReferences({ ...model, elements: rest });
     expect(dangling.map((d) => d.targetId)).toEqual(Array(dangling.length).fill(ids.entity));
     expect(dangling.length).toBeGreaterThanOrEqual(3);
-    expect(appReferrersOf(model, ids.entity as string).map((e) => e.id).sort()).toEqual(
-      [ids.workflow, ids.list, ids.permission, ids.clientPermission].sort(),
-    );
+    expect(
+      appReferrersOf(model, ids.entity as string)
+        .map((e) => e.id)
+        .sort(),
+    ).toEqual([ids.workflow, ids.list, ids.permission, ids.clientPermission].sort());
   });
 
   it('retrouve les éléments qui découlent d’éléments du TO-BE, dans l’ordre stable', () => {

@@ -33,7 +33,9 @@ const CURRENT_STEP: Record<MissionPhase, number> = {
   analysis: 0,
   mapping: 2,
   transformation: 4,
-  generation: 5,
+  // Le TO-BE est clos : les six étapes de l'étape 1 sont terminées.
+  application: 6,
+  generation: 6,
 };
 
 const MAX_GAPS_SHOWN = 6;

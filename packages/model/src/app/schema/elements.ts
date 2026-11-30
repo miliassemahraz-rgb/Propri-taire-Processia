@@ -101,9 +101,7 @@ export const AppScreenSchema = withBaseRules(
     entityId: AppRefSchema.optional(),
     roleIds: z.array(AppRefSchema),
     /** Exceptions à l'affichage par défaut (tous les champs affichés et modifiables). */
-    fields: z.array(
-      z.strictObject({ fieldKey: KeySchema, mode: z.enum(SCREEN_FIELD_MODES) }),
-    ),
+    fields: z.array(z.strictObject({ fieldKey: KeySchema, mode: z.enum(SCREEN_FIELD_MODES) })),
     /** Tableau de tâches : le circuit dont il liste les tâches. */
     workflowId: AppRefSchema.optional(),
     /** Tableau de bord : les indicateurs affichés. */
