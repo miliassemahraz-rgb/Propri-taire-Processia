@@ -24,6 +24,8 @@ export function createConfig() {
         '**/test-results/**',
         '**/next-env.d.ts',
         '.claude/**',
+        // Projet d'exemple du runner (WP-32) : du code volontairement hostile, exécuté en bac à sable.
+        'apps/runner/fixtures/**',
       ],
     },
     js.configs.recommended,

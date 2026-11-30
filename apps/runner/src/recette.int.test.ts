@@ -66,7 +66,14 @@ async function resources(project: string): Promise<string[]> {
   const containers = await docker(['ps', '-a', '--filter', selector, '--format', '{{.Names}}']);
   const networks = await docker(['network', 'ls', '--filter', selector, '--format', '{{.Name}}']);
   const volumes = await docker(['volume', 'ls', '--filter', selector, '--format', '{{.Name}}']);
-  const gateway = await docker(['ps', '-a', '--filter', `name=${project}-gw`, '--format', '{{.Names}}']);
+  const gateway = await docker([
+    'ps',
+    '-a',
+    '--filter',
+    `name=${project}-gw`,
+    '--format',
+    '{{.Names}}',
+  ]);
   return [containers, networks, volumes, gateway]
     .flatMap((result) => result.stdout.split('\n'))
     .filter((name) => name !== '');
@@ -100,7 +107,15 @@ describe('runner : environnement de recette', () => {
     expect(await response.text()).toBe('recette ok pilote');
 
     // Réseaux internes : le service n'a aucune route vers l'extérieur.
-    const web = await docker(['ps', '--filter', `label=com.docker.compose.project=${project}`, '--filter', 'label=com.docker.compose.service=web', '--format', '{{.Names}}']);
+    const web = await docker([
+      'ps',
+      '--filter',
+      `label=com.docker.compose.project=${project}`,
+      '--filter',
+      'label=com.docker.compose.service=web',
+      '--format',
+      '{{.Names}}',
+    ]);
     const probe = await docker([
       'exec',
       web.stdout.trim(),
@@ -110,10 +125,20 @@ describe('runner : environnement de recette', () => {
     ]);
     expect(probe.stdout).toContain('BLOCKED');
     // Les étiquettes du compose sont retirées : il ne peut pas se faire passer pour une passerelle.
-    const labels = await docker(['inspect', '--format', '{{json .Config.Labels}}', web.stdout.trim()]);
+    const labels = await docker([
+      'inspect',
+      '--format',
+      '{{json .Config.Labels}}',
+      web.stdout.trim(),
+    ]);
     expect(labels.stdout).not.toContain('processia.runner');
     // Limites imposées.
-    const limits = await docker(['inspect', '--format', '{{.HostConfig.Memory}} {{.HostConfig.PidsLimit}}', web.stdout.trim()]);
+    const limits = await docker([
+      'inspect',
+      '--format',
+      '{{.HostConfig.Memory}} {{.HostConfig.PidsLimit}}',
+      web.stdout.trim(),
+    ]);
     expect(limits.stdout.trim()).toBe(`${String(512 * 1024 * 1024)} 256`);
 
     const stop = recette(
@@ -149,7 +174,12 @@ describe('runner : environnement de recette', () => {
     expect(duplicate.status).toBe('refused');
     expect(duplicate.refusals[0]?.code).toBe('PROJECT_EXISTS');
 
-    const stop = { kind: 'recette.stop' as const, taskId: randomUUID(), missionId: MISSION, projectName: task.projectName };
+    const stop = {
+      kind: 'recette.stop' as const,
+      taskId: randomUUID(),
+      missionId: MISSION,
+      projectName: task.projectName,
+    };
     expect(recette(await runner.handle(stop)).status).toBe('stopped');
     expect(recette(await runner.handle({ ...stop, taskId: randomUUID() })).status).toBe('stopped');
   }, 240_000);
@@ -164,7 +194,12 @@ describe('runner : environnement de recette', () => {
     expect(report.status).toBe('refused');
     expect(report.refusals[0]?.code).toBe('PORT_UNAVAILABLE');
     expect(await resources(`${PREFIX}rec-${second.projectName}`)).toEqual([]);
-    await runner.handle({ kind: 'recette.stop', taskId: randomUUID(), missionId: MISSION, projectName: first.projectName });
+    await runner.handle({
+      kind: 'recette.stop',
+      taskId: randomUUID(),
+      missionId: MISSION,
+      projectName: first.projectName,
+    });
   }, 240_000);
 
   it('détruit les environnements expirés', async () => {
@@ -185,17 +220,47 @@ describe('runner : environnement de recette', () => {
 
   it('refuse un compose qui sortirait du conteneur, sans rien démarrer', async () => {
     const cases: [string, string, string][] = [
-      ['privileged', COMPOSE.replace('    depends_on: [db]', '    privileged: true'), 'COMPOSE_FORBIDDEN'],
+      [
+        'privileged',
+        COMPOSE.replace('    depends_on: [db]', '    privileged: true'),
+        'COMPOSE_FORBIDDEN',
+      ],
       [
         'montage de l’hôte',
         COMPOSE.replace('    depends_on: [db]', '    volumes:\n      - /:/host'),
         'COMPOSE_FORBIDDEN',
       ],
-      ['réseau de l’hôte', COMPOSE.replace('    depends_on: [db]', '    network_mode: host'), 'COMPOSE_FORBIDDEN'],
-      ['capacité ajoutée', COMPOSE.replace('    depends_on: [db]', '    cap_add: [SYS_ADMIN]'), 'COMPOSE_FORBIDDEN'],
-      ['fichier d’environnement', COMPOSE.replace('    depends_on: [db]', '    env_file: /etc/passwd'), 'COMPOSE_FORBIDDEN'],
-      ['construction', COMPOSE.replace('image: node:22-bookworm-slim\n    command:\n      - node\n      - -e\n      - "require', 'build: .\n    command:\n      - node\n      - -e\n      - "require'), 'COMPOSE_FORBIDDEN'],
-      ['image hors liste', COMPOSE.replace('image: node:22-bookworm-slim\n    command:\n      - node', 'image: alpine:3\n    command:\n      - node'), 'IMAGE_NOT_ALLOWED'],
+      [
+        'réseau de l’hôte',
+        COMPOSE.replace('    depends_on: [db]', '    network_mode: host'),
+        'COMPOSE_FORBIDDEN',
+      ],
+      [
+        'capacité ajoutée',
+        COMPOSE.replace('    depends_on: [db]', '    cap_add: [SYS_ADMIN]'),
+        'COMPOSE_FORBIDDEN',
+      ],
+      [
+        'fichier d’environnement',
+        COMPOSE.replace('    depends_on: [db]', '    env_file: /etc/passwd'),
+        'COMPOSE_FORBIDDEN',
+      ],
+      [
+        'construction',
+        COMPOSE.replace(
+          'image: node:22-bookworm-slim\n    command:\n      - node\n      - -e\n      - "require',
+          'build: .\n    command:\n      - node\n      - -e\n      - "require',
+        ),
+        'COMPOSE_FORBIDDEN',
+      ],
+      [
+        'image hors liste',
+        COMPOSE.replace(
+          'image: node:22-bookworm-slim\n    command:\n      - node',
+          'image: alpine:3\n    command:\n      - node',
+        ),
+        'IMAGE_NOT_ALLOWED',
+      ],
       ['yaml invalide', 'services: [oops', 'COMPOSE_INVALID'],
     ];
     for (const [label, compose, code] of cases) {
@@ -212,7 +277,7 @@ describe('runner : environnement de recette', () => {
   }, 240_000);
 
   it('un service qui ne répond pas fait échouer le démarrage et tout est détruit', async () => {
-    const compose = COMPOSE.replace("listen(3000)", "listen(3001)");
+    const compose = COMPOSE.replace('listen(3000)', 'listen(3001)');
     const task = startTask({ compose, readiness: { path: '/', timeoutSeconds: 5 } });
     started.push(task.projectName);
     const report = recette(await runner.handle(task));

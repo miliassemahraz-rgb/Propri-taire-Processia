@@ -110,7 +110,10 @@ export const runnerChecksTaskSchema = z.object({
   collect: z.array(relativePathSchema).max(10).default([]),
   services: z.array(z.enum(RUNNER_SERVICES)).max(2).default([]),
   /** Buckets créés dans MinIO si le service `minio` est demandé. */
-  buckets: z.array(z.string().regex(/^[a-z0-9][a-z0-9-]{2,62}$/)).max(5).default([]),
+  buckets: z
+    .array(z.string().regex(/^[a-z0-9][a-z0-9-]{2,62}$/))
+    .max(5)
+    .default([]),
   /** Décisions du consultant : paquets ajoutés à la liste blanche pour cette tâche. */
   allowDependencies: z.array(dependencyNameSchema).max(50).default([]),
   limits: runnerLimitsSchema.default({}),
@@ -126,9 +129,15 @@ export const runnerRecetteStartTaskSchema = z.object({
   /** Port de l'hôte (127.0.0.1) ; absent : premier port libre de la plage du runner. */
   port: z.number().int().min(1024).max(65_535).optional(),
   /** Contenu du fichier compose (images déjà construites, voir ADR 0043). */
-  compose: z.string().min(10).max(256 * 1024),
+  compose: z
+    .string()
+    .min(10)
+    .max(256 * 1024),
   /** Service et port interne exposés sur le port de l'hôte. */
-  entry: z.object({ service: z.string().min(1).max(63), port: z.number().int().min(1).max(65_535) }),
+  entry: z.object({
+    service: z.string().min(1).max(63),
+    port: z.number().int().min(1).max(65_535),
+  }),
   readiness: z
     .object({
       path: z.string().startsWith('/').max(200).default('/'),

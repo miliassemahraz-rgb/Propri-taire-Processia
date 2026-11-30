@@ -31,12 +31,28 @@ function checks(report: unknown): RunnerChecksReport {
 }
 
 async function leftovers(): Promise<string[]> {
-  const containers = await docker(['ps', '-a', '--filter', `name=${PREFIX}`, '--format', '{{.Names}}']);
-  const networks = await docker(['network', 'ls', '--filter', `name=${PREFIX}`, '--format', '{{.Name}}']);
-  return [...containers.stdout.split('\n'), ...networks.stdout.split('\n')]
-    .filter((name) => name !== '')
-    // Les environnements de recette des autres fichiers de test ont leur propre nettoyage.
-    .filter((name) => !name.startsWith(`${PREFIX}rec-`));
+  const containers = await docker([
+    'ps',
+    '-a',
+    '--filter',
+    `name=${PREFIX}`,
+    '--format',
+    '{{.Names}}',
+  ]);
+  const networks = await docker([
+    'network',
+    'ls',
+    '--filter',
+    `name=${PREFIX}`,
+    '--format',
+    '{{.Name}}',
+  ]);
+  return (
+    [...containers.stdout.split('\n'), ...networks.stdout.split('\n')]
+      .filter((name) => name !== '')
+      // Les environnements de recette des autres fichiers de test ont leur propre nettoyage.
+      .filter((name) => !name.startsWith(`${PREFIX}rec-`))
+  );
 }
 
 beforeAll(async () => {
@@ -72,7 +88,7 @@ describe('runner : exécution du projet d’exemple', () => {
           test: 'node scripts/run-tests.mjs',
           build: 'node scripts/build.mjs',
           'probe:registry':
-            'node -e "fetch(\'http://registry:4873/-/ping\').then(()=>process.exit(0)).catch((e)=>{console.error(\'REGISTRY_GONE\');process.exit(7)})"',
+            "node -e \"fetch('http://registry:4873/-/ping').then(()=>process.exit(0)).catch((e)=>{console.error('REGISTRY_GONE');process.exit(7)})\"",
         },
         dependencies: { 'tiny-lib': '^1.0.0' },
       }),
@@ -243,7 +259,13 @@ describe('runner : isolement du code non fiable', () => {
     expect(env.uid).toBe(10001);
     expect(env.dockerSocket).toBe(false);
     expect(env.hostMounts).toEqual([]);
-    for (const secret of ['RUNNER_TEST_SECRET', 'DATABASE_URL', 'SESSION_SECRET', 'MASTER_KEY', 'S3_SECRET_KEY']) {
+    for (const secret of [
+      'RUNNER_TEST_SECRET',
+      'DATABASE_URL',
+      'SESSION_SECRET',
+      'MASTER_KEY',
+      'S3_SECRET_KEY',
+    ]) {
       expect(env.keys).not.toContain(secret);
     }
     expect(env.keys).toContain('RUNNER_SANDBOX');
@@ -307,11 +329,9 @@ describe('runner : dépendances', () => {
   it('une dépendance ajoutée par décision du consultant est installée et tracée', async () => {
     const report = checks(
       await runner.handle(
-        checksTask(
-          await withDependency('evil-lib'),
-          [{ command: 'install', reports: [] }],
-          { allowDependencies: ['evil-lib'] },
-        ),
+        checksTask(await withDependency('evil-lib'), [{ command: 'install', reports: [] }], {
+          allowDependencies: ['evil-lib'],
+        }),
       ),
     );
     expect(report.status, report.steps[0]?.stderr).toBe('passed');

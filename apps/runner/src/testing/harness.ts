@@ -60,7 +60,8 @@ export async function bridgeGateway(): Promise<string> {
     '{{(index .IPAM.Config 0).Gateway}}',
   ]);
   const gateway = result.stdout.trim();
-  if (result.code !== 0 || gateway === '') throw new Error('Passerelle du réseau bridge introuvable.');
+  if (result.code !== 0 || gateway === '')
+    throw new Error('Passerelle du réseau bridge introuvable.');
   return gateway;
 }
 

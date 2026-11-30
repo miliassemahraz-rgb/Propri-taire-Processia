@@ -37,7 +37,9 @@ export class HeadTailBuffer {
         ? this.tail.subarray(this.tail.length - this.tailLimit)
         : this.tail;
     const head = this.head.toString('utf8');
-    return this.truncated ? `${head}\n[… sortie tronquée …]\n${tail.toString('utf8')}` : head + tail.toString('utf8');
+    return this.truncated
+      ? `${head}\n[… sortie tronquée …]\n${tail.toString('utf8')}`
+      : head + tail.toString('utf8');
   }
 }
 
@@ -74,7 +76,10 @@ export interface DockerResult {
  * Lance `docker <args>` sans shell (arguments passés tels quels : aucune interprétation d'un nom
  * ou d'une valeur venant du projet). Ne rejette jamais pour un code de sortie non nul.
  */
-export function docker(args: readonly string[], options: DockerOptions = {}): Promise<DockerResult> {
+export function docker(
+  args: readonly string[],
+  options: DockerOptions = {},
+): Promise<DockerResult> {
   return new Promise((resolve) => {
     const child = spawn('docker', args, {
       stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
@@ -157,7 +162,9 @@ export async function dockerOk(
   const result = await docker(args, options);
   if (result.code !== 0) {
     const verb = args.slice(0, 2).join(' ');
-    throw new Error(`docker ${verb} a échoué (code ${String(result.code)}) : ${result.stderr.trim().slice(0, 400)}`);
+    throw new Error(
+      `docker ${verb} a échoué (code ${String(result.code)}) : ${result.stderr.trim().slice(0, 400)}`,
+    );
   }
   return result;
 }

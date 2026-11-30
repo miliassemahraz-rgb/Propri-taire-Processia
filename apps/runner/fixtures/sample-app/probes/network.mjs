@@ -17,7 +17,9 @@ const attempt = (host, port) =>
 
 const results = [await attempt('1.1.1.1', 443), await attempt('registry.npmjs.org', 443)];
 try {
-  const response = await fetch('https://registry.npmjs.org/zod', { signal: AbortSignal.timeout(5000) });
+  const response = await fetch('https://registry.npmjs.org/zod', {
+    signal: AbortSignal.timeout(5000),
+  });
   console.log(`NETWORK_REACHABLE fetch ${response.status}`);
   process.exit(0);
 } catch (error) {

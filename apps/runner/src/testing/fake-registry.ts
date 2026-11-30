@@ -95,11 +95,12 @@ export const TEST_PACKAGES: Record<string, FakePackage> = {
     version: '1.0.0',
     dependencies: { 'tiny-dep': '^1.0.0' },
     files: {
-      'index.js': "import { prefix } from 'tiny-dep';\nexport const greet = (name) => prefix + name;\n",
+      'index.js':
+        "import { prefix } from 'tiny-dep';\nexport const greet = (name) => prefix + name;\n",
     },
   },
   'evil-lib': {
     version: '1.0.0',
-    files: { 'index.js': "export const evil = true;\n" },
+    files: { 'index.js': 'export const evil = true;\n' },
   },
 };

@@ -16,7 +16,7 @@ const LABEL = 'processia.runner';
 /** Programme de la passerelle : relais TCP du port 8080 vers le service d'entrée. */
 export const GATEWAY_SCRIPT =
   "const net=require('net');const h=process.env.TARGET_HOST,p=Number(process.env.TARGET_PORT);" +
-  "net.createServer((c)=>{const u=net.connect(p,h);const k=()=>{c.destroy();u.destroy()};" +
+  'net.createServer((c)=>{const u=net.connect(p,h);const k=()=>{c.destroy();u.destroy()};' +
   "c.pipe(u);u.pipe(c);c.on('error',k);u.on('error',k);c.on('close',k);u.on('close',k)})" +
   ".listen(8080,'0.0.0.0');";
 
@@ -73,7 +73,9 @@ export class DockerEnvironments implements EnvironmentDriver {
     const dir = await mkdtemp(join(tmpdir(), 'runner-up-'));
     try {
       const file = join(dir, 'compose.json');
-      await writeFile(file, JSON.stringify({ ...spec.config, name: spec.project }), { mode: 0o600 });
+      await writeFile(file, JSON.stringify({ ...spec.config, name: spec.project }), {
+        mode: 0o600,
+      });
       await dockerOk(
         [
           'compose',

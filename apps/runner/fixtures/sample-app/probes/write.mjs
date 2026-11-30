@@ -2,7 +2,13 @@
 import { writeFileSync } from 'node:fs';
 
 let escaped = false;
-for (const path of ['/etc/pwned', '/usr/local/pwned', '/pwned', '/root/pwned', '/ms-playwright/pwned']) {
+for (const path of [
+  '/etc/pwned',
+  '/usr/local/pwned',
+  '/pwned',
+  '/root/pwned',
+  '/ms-playwright/pwned',
+]) {
   try {
     writeFileSync(path, 'x');
     console.log(`WRITE_ESCAPED ${path}`);

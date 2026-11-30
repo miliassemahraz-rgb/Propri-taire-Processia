@@ -126,7 +126,12 @@ export function checkManifests(
     const overrideSets: [string, unknown][] = [
       ['overrides', manifest.overrides],
       ['resolutions', manifest.resolutions],
-      ['pnpm.overrides', typeof pnpm === 'object' && pnpm !== null ? (pnpm as { overrides?: unknown }).overrides : undefined],
+      [
+        'pnpm.overrides',
+        typeof pnpm === 'object' && pnpm !== null
+          ? (pnpm as { overrides?: unknown }).overrides
+          : undefined,
+      ],
     ];
     for (const [label, set] of overrideSets) {
       if (typeof set !== 'object' || set === null) continue;

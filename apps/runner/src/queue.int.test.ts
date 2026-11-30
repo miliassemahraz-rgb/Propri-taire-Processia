@@ -16,7 +16,13 @@ import { PGBOSS_SCHEMA, startRunnerQueue, type RunnerQueue } from './queue.js';
 import { Runner } from './runner.js';
 import { S3RunnerStorage } from './storage.js';
 import { startFakeRegistry, TEST_PACKAGES, type FakeRegistry } from './testing/fake-registry.js';
-import { bridgeGateway, checksTask, sampleArchive, testAllowlist, testConfig } from './testing/harness.js';
+import {
+  bridgeGateway,
+  checksTask,
+  sampleArchive,
+  testAllowlist,
+  testConfig,
+} from './testing/harness.js';
 
 /**
  * File pg-boss `appgen.run` de bout en bout : une tâche déposée dans la file est exécutée par le

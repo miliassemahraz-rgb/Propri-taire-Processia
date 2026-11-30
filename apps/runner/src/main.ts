@@ -19,12 +19,16 @@ if (swept > 0) logger.warn({ swept }, 'Ressources de tâches abandonnées suppri
 
 const queue = await startRunnerQueue({
   connectionString: ownerConnectionString(env),
-  runner, concurrency: config.concurrency,
+  runner,
+  concurrency: config.concurrency,
   logger,
 });
 const reaper = setInterval(() => {
   runner.reapExpiredEnvironments().catch((error: unknown) => {
-    logger.error({ error: error instanceof Error ? error.name : 'erreur' }, 'Balayage des recettes');
+    logger.error(
+      { error: error instanceof Error ? error.name : 'erreur' },
+      'Balayage des recettes',
+    );
   });
 }, 60_000);
 logger.info({ driver: driver.name, concurrency: config.concurrency }, 'Runner Processia démarré');

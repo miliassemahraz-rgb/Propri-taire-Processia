@@ -32,7 +32,10 @@ const MAX_TARBALL_BYTES = 200 * 1024 * 1024;
 
 function send(res: ServerResponse, status: number, body: object): void {
   const text = JSON.stringify(body);
-  res.writeHead(status, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(text) });
+  res.writeHead(status, {
+    'content-type': 'application/json',
+    'content-length': Buffer.byteLength(text),
+  });
   res.end(text);
 }
 
@@ -43,11 +46,7 @@ export function createMirror(options: MirrorOptions): Server {
   const doFetch = options.fetchImpl ?? fetch;
   const isAllowed = (name: string): boolean => allowed.has(name) || reachable.has(name);
 
-  async function packument(
-    name: string,
-    req: IncomingMessage,
-    res: ServerResponse,
-  ): Promise<void> {
+  async function packument(name: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
     const accept = req.headers.accept;
     const response = await doFetch(`${upstream}/${name.replace('/', '%2f')}`, {
       headers: { accept: typeof accept === 'string' ? accept : 'application/json' },

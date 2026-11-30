@@ -116,7 +116,11 @@ export function hardenCompose(
   for (const key of Object.keys(input)) {
     if (key === 'services' || key === 'networks' || key === 'volumes' || key === 'name') continue;
     if (key.startsWith('x-')) continue;
-    refuse('COMPOSE_FORBIDDEN', key, `Section « ${key} » non autorisée dans un compose de recette.`);
+    refuse(
+      'COMPOSE_FORBIDDEN',
+      key,
+      `Section « ${key} » non autorisée dans un compose de recette.`,
+    );
   }
 
   const services = isRecord(input.services) ? input.services : {};
@@ -164,8 +168,14 @@ export function hardenCompose(
       refuse('COMPOSE_FORBIDDEN', name, `Service « ${name} » : « ${key} » est refusé.`);
     }
     if (typeof service.image !== 'string' || service.image === '') {
-      refuse('COMPOSE_FORBIDDEN', name, `Service « ${name} » : une image déjà construite est obligatoire.`);
-    } else if (!options.imagePrefixes.some((prefix) => (service.image as string).startsWith(prefix))) {
+      refuse(
+        'COMPOSE_FORBIDDEN',
+        name,
+        `Service « ${name} » : une image déjà construite est obligatoire.`,
+      );
+    } else if (
+      !options.imagePrefixes.some((prefix) => (service.image as string).startsWith(prefix))
+    ) {
       refuse(
         'IMAGE_NOT_ALLOWED',
         service.image,
@@ -222,7 +232,11 @@ export function hardenCompose(
       refuse('COMPOSE_FORBIDDEN', name, `Réseau « ${name} » externe : refusé.`);
     }
     if (n.driver !== undefined && n.driver !== 'bridge') {
-      refuse('COMPOSE_FORBIDDEN', name, `Réseau « ${name} » : seul le pilote « bridge » est admis.`);
+      refuse(
+        'COMPOSE_FORBIDDEN',
+        name,
+        `Réseau « ${name} » : seul le pilote « bridge » est admis.`,
+      );
     }
     networks[name] = { internal: true };
   }

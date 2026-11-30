@@ -227,7 +227,10 @@ export class Runner {
     };
     const skipped = (): RunnerStepReport[] => task.steps.map((step) => emptyStep(step, 'skipped'));
 
-    if (task.source.kind === 's3' && !task.source.key.startsWith(workspaceKeyPrefix(task.missionId))) {
+    if (
+      task.source.kind === 's3' &&
+      !task.source.key.startsWith(workspaceKeyPrefix(task.missionId))
+    ) {
       return finish('refused', {
         steps: skipped(),
         refusals: [
@@ -277,18 +280,28 @@ export class Runner {
     task: RunnerChecksTask,
     session: SandboxSession,
     limits: EffectiveLimits,
-    finish: (status: RunnerChecksReport['status'], fields?: Partial<RunnerChecksReport>) => RunnerChecksReport,
+    finish: (
+      status: RunnerChecksReport['status'],
+      fields?: Partial<RunnerChecksReport>,
+    ) => RunnerChecksReport,
     skipped: () => RunnerStepReport[],
   ): Promise<RunnerChecksReport> {
     const deadline = this.now().getTime() + limits.taskTimeoutSeconds * 1000;
 
-    const archive = await this.deps.storage.openArchive(task.source, this.deps.config.allowLocalSources);
+    const archive = await this.deps.storage.openArchive(
+      task.source,
+      this.deps.config.allowLocalSources,
+    );
     const put = await session.putArchive(archive);
     if (!put.ok) {
       return finish('refused', {
         steps: skipped(),
         refusals: [
-          { code: 'SOURCE_REFUSED', subject: 'archive', detail: `Archive illisible : ${put.detail}` },
+          {
+            code: 'SOURCE_REFUSED',
+            subject: 'archive',
+            detail: `Archive illisible : ${put.detail}`,
+          },
         ],
       });
     }
@@ -297,8 +310,13 @@ export class Runner {
     // Contrôle des dépendances AVANT toute exécution du code du projet.
     const allowlist = await loadAllowlist(this.deps.config.allowlistPath);
     const manifests = await this.readManifests(session);
-    const { refusals, extraDependencies } = checkManifests(manifests, allowlist, task.allowDependencies);
-    if (refusals.length > 0) return finish('refused', { steps: skipped(), refusals, extraDependencies });
+    const { refusals, extraDependencies } = checkManifests(
+      manifests,
+      allowlist,
+      task.allowDependencies,
+    );
+    if (refusals.length > 0)
+      return finish('refused', { steps: skipped(), refusals, extraDependencies });
     const effective = extendAllowlist(allowlist, task.allowDependencies);
 
     const steps: RunnerStepReport[] = [];
@@ -351,9 +369,7 @@ export class Runner {
   }
 
   /** Lit les `package.json` du projet (hors `node_modules`) pour le contrôle des dépendances. */
-  private async readManifests(
-    session: SandboxSession,
-  ): Promise<{ path: string; json: unknown }[]> {
+  private async readManifests(session: SandboxSession): Promise<{ path: string; json: unknown }[]> {
     const found = await session.exec({
       argv: [
         'find',
@@ -409,7 +425,15 @@ export class Runner {
         alias: 'postgres',
         image: config.postgresImage,
         env: { POSTGRES_USER: 'app', POSTGRES_PASSWORD: password, POSTGRES_DB: 'app' },
-        command: ['postgres', '-c', 'fsync=off', '-c', 'synchronous_commit=off', '-c', 'full_page_writes=off'],
+        command: [
+          'postgres',
+          '-c',
+          'fsync=off',
+          '-c',
+          'synchronous_commit=off',
+          '-c',
+          'full_page_writes=off',
+        ],
         tmpfs: { '/var/lib/postgresql/data': 512 },
         capAdd: ['CHOWN', 'SETUID', 'SETGID', 'FOWNER', 'DAC_OVERRIDE'],
         memoryMb: 512,
@@ -442,7 +466,8 @@ export class Runner {
       });
       sidecars.push(s3);
       await this.waitFor(
-        () => s3.exec(['mc', 'alias', 'set', 'local', 'http://127.0.0.1:9000', user, password], 5000),
+        () =>
+          s3.exec(['mc', 'alias', 'set', 'local', 'http://127.0.0.1:9000', user, password], 5000),
         60,
         'MinIO éphémère',
       );
@@ -620,7 +645,10 @@ export class Runner {
     });
     if (hardened.config === undefined) return refuse(hardened.refusals);
 
-    const ttlSeconds = Math.min(task.ttlSeconds ?? config.recetteTtlSeconds, config.recetteTtlSeconds);
+    const ttlSeconds = Math.min(
+      task.ttlSeconds ?? config.recetteTtlSeconds,
+      config.recetteTtlSeconds,
+    );
     const expiresAt = new Date(this.now().getTime() + ttlSeconds * 1000);
     try {
       const hostPort = await this.portLock.run(async () => {
@@ -648,7 +676,10 @@ export class Runner {
         ]);
       }
       const url = `http://127.0.0.1:${String(hostPort)}`;
-      const ready = await this.waitReady(`${url}${task.readiness.path}`, task.readiness.timeoutSeconds);
+      const ready = await this.waitReady(
+        `${url}${task.readiness.path}`,
+        task.readiness.timeoutSeconds,
+      );
       if (!ready) {
         await environments.down(project);
         return this.recetteReport(task, startedAt, 'failed', {
@@ -664,14 +695,18 @@ export class Runner {
     } catch (error) {
       await environments.down(project).catch(() => undefined);
       const message = error instanceof Error ? error.message.slice(0, 400) : 'erreur inconnue';
-      logger.error({ taskId: task.taskId, error: message }, "Échec de démarrage de l'environnement");
+      logger.error(
+        { taskId: task.taskId, error: message },
+        "Échec de démarrage de l'environnement",
+      );
       return this.recetteReport(task, startedAt, 'failed', { error: message });
     }
   }
 
   private async pickPort(requested: number | undefined): Promise<number | null> {
     const environments = this.deps.driver.environments;
-    if (requested !== undefined) return (await environments.portAvailable(requested)) ? requested : null;
+    if (requested !== undefined)
+      return (await environments.portAvailable(requested)) ? requested : null;
     const { recettePortMin, recettePortMax } = this.deps.config;
     for (let port = recettePortMin; port <= recettePortMax; port += 1) {
       if (await environments.portAvailable(port)) return port;

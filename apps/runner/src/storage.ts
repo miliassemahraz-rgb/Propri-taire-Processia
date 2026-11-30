@@ -64,7 +64,8 @@ async function openLocal(path: string, allowLocal: boolean): Promise<Readable> {
   if (info === null || !info.isFile()) {
     throw new SourceError('SOURCE_REFUSED', 'Archive locale introuvable.');
   }
-  if (info.size > MAX_ARCHIVE_BYTES) throw new SourceError('SOURCE_TOO_LARGE', 'Archive trop volumineuse.');
+  if (info.size > MAX_ARCHIVE_BYTES)
+    throw new SourceError('SOURCE_TOO_LARGE', 'Archive trop volumineuse.');
   return createReadStream(path).pipe(limitBytes(MAX_ARCHIVE_BYTES));
 }
 
@@ -95,7 +96,9 @@ export class S3RunnerStorage implements RunnerStorage {
     if ((head.ContentLength ?? 0) > MAX_ARCHIVE_BYTES) {
       throw new SourceError('SOURCE_TOO_LARGE', 'Archive trop volumineuse.');
     }
-    const object = await this.client.send(new GetObjectCommand({ Bucket: bucket, Key: source.key }));
+    const object = await this.client.send(
+      new GetObjectCommand({ Bucket: bucket, Key: source.key }),
+    );
     if (!(object.Body instanceof Readable)) {
       throw new SourceError('SOURCE_REFUSED', 'Archive illisible.');
     }
