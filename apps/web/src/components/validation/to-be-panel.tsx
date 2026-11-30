@@ -18,12 +18,15 @@ import { formatDateTime, formatLongDate } from '../../lib/format';
 import {
   blockerText,
   cascadeItemText,
+  closeGuidance,
+  closeGuidanceText,
   needsAlternative,
   rangeText,
   refList,
   rejectedDependencies,
   stateText,
   stateTone,
+  type CloseGuidance,
 } from '../../lib/tobe';
 import { commentCount } from '../../lib/validation';
 import { useMission } from '../mission-frame';
@@ -187,6 +190,7 @@ function StatusBar({
   const [closing, setClosing] = useState(false);
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
+  const [guidance, setGuidance] = useState<CloseGuidance | null>(null);
   const { counts } = review;
   const canClose = open && review.blockers.length === 0;
 
@@ -205,12 +209,32 @@ function StatusBar({
       setClosing(false);
       onReview(await endpoints.toBeReview(missionId, submission.id));
       onChanged();
+      setGuidance(null);
     } catch (error) {
-      showToast({ tone: 'error', title: errorMessage(error) });
+      const found = closeGuidance(error);
+      if (found === null) {
+        showToast({ tone: 'error', title: errorMessage(error) });
+      } else {
+        // Clôture bloquée ou recomposition impossible : message guidé, et vue relue (blocages à jour).
+        setClosing(false);
+        setGuidance(found);
+        try {
+          onReview(await endpoints.toBeReview(missionId, submission.id));
+        } catch {
+          // La vue précédente reste affichée.
+        }
+      }
     } finally {
       setBusy(false);
     }
   }
+
+  // Un blocage levé (tout est décidé) n'a plus de raison d'être annoncé ; une recomposition
+  // impossible reste affichée jusqu'à la prochaine clôture.
+  const guided =
+    guidance === null || (guidance.kind === 'blocked' && canClose)
+      ? null
+      : closeGuidanceText(guidance);
 
   return (
     <section className="card-soft stack-sm" aria-label={t('validation.toBe.status')}>
@@ -238,6 +262,23 @@ function StatusBar({
           </Button>
         ) : null}
       </div>
+      {guided !== null ? (
+        <div data-testid="tobe-close-guidance">
+          <Notice tone="warning" role="alert">
+            <p className="strong">{guided.title}</p>
+            {guided.lines.length > 0 ? (
+              <ul className="plain stack-sm">
+                {guided.lines.map((line) => (
+                  <li key={line} className="small">
+                    {line}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <p className="small">{guided.next}</p>
+          </Notice>
+        </div>
+      ) : null}
       {isValidator && open && !canClose ? (
         <div id={CLOSE_HINT_ID} className="stack-sm" data-testid="tobe-close-hint">
           <p className="muted small">{t('validation.toBe.close.blockedHint')}</p>

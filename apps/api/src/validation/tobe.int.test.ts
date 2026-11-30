@@ -256,6 +256,10 @@ describe('WP-23 : validation du TO-BE élément par élément', () => {
     const early = await validator.call('POST', `${base}/submissions/${round1.id}/to-be/close`, {});
     expect(early.status).toBe(409);
     expect(early.body.details).toMatchObject({ reason: 'CLOSURE_BLOCKED' });
+    // Le détail nomme les optimisations en cause par leur code (message guidé de l'interface, WP-27).
+    const blockers = early.body.details.blockers as { code: string; optimisation?: string }[];
+    expect(blockers.length).toBeGreaterThan(0);
+    expect(blockers.every((b) => typeof b.optimisation === 'string')).toBe(true);
     expect(deepEqualTeam(await review(consultantA, round1), seen)).toBe(true);
   });
 

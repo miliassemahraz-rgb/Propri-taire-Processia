@@ -6,6 +6,7 @@ import type {
   ToBeState,
 } from '@processia/contracts';
 import { t } from '@processia/i18n';
+import { ApiRequestError } from './api';
 import { formatNumber } from './optimisations';
 
 /** Validation du TO-BE (WP-23) : fonctions pures de l'interface, testées sans navigateur. */
@@ -118,4 +119,94 @@ export function blockerText(blocker: ToBeReviewDto['blockers'][number]): string 
         code: blocker.optimisation.code,
         dependencies: refList(blocker.dependencies),
       });
+}
+
+// ------------------------------------------------------------------ clôture bloquée (WP-27)
+
+/** Un blocage de clôture tel que le serveur le renvoie : codes d'optimisations, pas d'identifiants. */
+export interface GuidedBlocker {
+  code: 'UNDECIDED' | 'DEPENDENCY_NOT_ACCEPTED';
+  optimisation: string;
+  dependencies: string[];
+}
+
+/** Pourquoi la clôture du TO-BE a échoué, pour guider le validateur (constat WP-23). */
+export type CloseGuidance =
+  | { kind: 'blocked'; blockers: GuidedBlocker[] }
+  | {
+      kind: 'composition';
+      cause: 'DEPENDENCY_CYCLE' | 'DEPENDENCY_NOT_ACCEPTED' | 'APPLY_FAILED' | 'OTHER';
+      optimisation: string | null;
+    };
+
+const COMPOSITION_CAUSES = ['DEPENDENCY_CYCLE', 'DEPENDENCY_NOT_ACCEPTED', 'APPLY_FAILED'] as const;
+
+const strings = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+
+/**
+ * Lit l'erreur de `POST …/to-be/close` : `CLOSURE_BLOCKED` (optimisation à décider, dépendance non
+ * acceptée) ou `COMPOSITION_FAILED` (une modification ne s'applique plus). Toute autre erreur :
+ * `null` (message générique).
+ */
+export function closeGuidance(error: unknown): CloseGuidance | null {
+  if (!(error instanceof ApiRequestError) || error.code !== 'CONFLICT') return null;
+  const details = (error.details ?? {}) as Record<string, unknown>;
+  if (details['reason'] === 'CLOSURE_BLOCKED') {
+    const raw: unknown[] = Array.isArray(details['blockers']) ? details['blockers'] : [];
+    const blockers = raw.flatMap((b): GuidedBlocker[] => {
+      const item = (b ?? {}) as Record<string, unknown>;
+      if (typeof item['optimisation'] !== 'string') return [];
+      return [
+        {
+          code: item['code'] === 'UNDECIDED' ? 'UNDECIDED' : 'DEPENDENCY_NOT_ACCEPTED',
+          optimisation: item['optimisation'],
+          dependencies: strings(item['dependencies']),
+        },
+      ];
+    });
+    return { kind: 'blocked', blockers };
+  }
+  if (details['reason'] === 'COMPOSITION_FAILED') {
+    const cause = COMPOSITION_CAUSES.find((c) => c === details['detail']) ?? 'OTHER';
+    const optimisation =
+      typeof details['optimisation'] === 'string' ? details['optimisation'] : null;
+    return { kind: 'composition', cause, optimisation };
+  }
+  return null;
+}
+
+/** Texte guidé : un titre, ce qui se passe, les optimisations en cause et la suite à donner. */
+export function closeGuidanceText(guidance: CloseGuidance): {
+  title: string;
+  lines: string[];
+  next: string;
+} {
+  if (guidance.kind === 'blocked') {
+    return {
+      title: t('validation.toBe.guidance.blocked.title'),
+      lines: guidance.blockers.map((b) =>
+        b.code === 'UNDECIDED'
+          ? t('validation.toBe.close.blockerUndecided', { code: b.optimisation })
+          : t('validation.toBe.close.blockerDependency', {
+              code: b.optimisation,
+              dependencies: b.dependencies.join(', '),
+            }),
+      ),
+      next: t('validation.toBe.guidance.blocked.next'),
+    };
+  }
+  const code =
+    guidance.optimisation ?? t('validation.toBe.guidance.composition.unknownOptimisation');
+  const reasons = {
+    DEPENDENCY_CYCLE: 'validation.toBe.guidance.composition.cycle',
+    DEPENDENCY_NOT_ACCEPTED: 'validation.toBe.guidance.composition.dependency',
+    APPLY_FAILED: 'validation.toBe.guidance.composition.apply',
+    OTHER: 'validation.toBe.guidance.composition.other',
+  } as const;
+  return {
+    title: t('validation.toBe.guidance.composition.title'),
+    lines: [t(reasons[guidance.cause], { code })],
+    next: t('validation.toBe.guidance.composition.next', { code }),
+  };
 }

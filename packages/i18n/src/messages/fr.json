@@ -1569,6 +1569,21 @@
         "blockerUndecided": "{code} reste à décider.",
         "blockerDependency": "{code} est acceptée alors que {dependencies} ne le sont pas encore."
       },
+      "guidance": {
+        "blocked": {
+          "title": "La clôture est bloquée",
+          "next": "Aucun TO-BE n’a été créé et vos décisions sont conservées. Décidez les optimisations ci-dessus, puis clôturez de nouveau."
+        },
+        "composition": {
+          "title": "Le TO-BE n’a pas pu être recomposé",
+          "cycle": "Des optimisations acceptées dépendent les unes des autres en boucle : elles ne peuvent pas être appliquées dans un ordre.",
+          "dependency": "{code} est acceptée alors que l’une de ses dépendances ne l’est pas.",
+          "apply": "La modification proposée par {code} ne s’applique plus au modèle : un élément qu’elle touche a changé depuis la soumission.",
+          "other": "Une des optimisations acceptées ne peut pas être appliquée au modèle.",
+          "unknownOptimisation": "Une optimisation",
+          "next": "Aucun TO-BE n’a été créé et vos décisions sont conservées. Prévenez le consultant (par un commentaire sur {code}) pour qu’il la corrige ou la régénère ; vous pouvez aussi la refuser pour clore sans elle."
+        }
+      },
       "closedBanner": "Validation du TO-BE close le {date} par {name}. Le TO-BE recomposé est la version {version} : il ne contient que les optimisations acceptées.",
       "closedBannerNoVersion": "Validation du TO-BE close le {date} par {name}.",
       "closedComment": "Commentaire de clôture : {comment}",
