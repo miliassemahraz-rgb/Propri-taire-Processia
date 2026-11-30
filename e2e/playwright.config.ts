@@ -32,7 +32,9 @@ export default defineConfig({
           command:
             'pnpm --filter @processia/db e2e:prepare && node --env-file=.env.example --env-file-if-exists=.env apps/api/dist/main.js',
           cwd: root,
-          env: { ...testDbEnv, NODE_ENV: 'development' },
+          // Limite d'appels de `/auth/*` élevée pour les parcours (jamais en production : `loadEnv`
+          // la refuse) : sans elle, les connexions en série attendent la fin de la fenêtre de 60 s.
+          env: { ...testDbEnv, NODE_ENV: 'development', AUTH_RATE_LIMIT_PER_MINUTE: '3000' },
           url: 'http://localhost:3001/health',
           reuseExistingServer: false,
           timeout: 60_000,

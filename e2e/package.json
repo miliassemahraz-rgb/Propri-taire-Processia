@@ -3,9 +3,10 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Tests de bout en bout Playwright (parcours, axe-core, coédition)",
+  "description": "Tests de bout en bout Playwright (parcours, axe-core, coédition, acceptation)",
   "scripts": {
     "test": "playwright test",
+    "acceptance": "playwright test --config playwright.acceptance.config.ts",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
@@ -13,7 +14,10 @@
     "@playwright/test": "1.65.1",
     "@processia/config": "workspace:*",
     "@processia/test-fixtures": "workspace:*",
+    "bpmn-js": "18.33.1",
+    "bpmn-moddle": "10.3.1",
     "exceljs": "4.4.0",
+    "jszip": "3.10.2",
     "mammoth": "1.13.0",
     "otplib": "13.6.0",
     "unpdf": "2.2.3"

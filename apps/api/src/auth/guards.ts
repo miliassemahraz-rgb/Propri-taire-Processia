@@ -55,6 +55,24 @@ export interface RateLimitOptions {
 export const DEFAULT_RATE_LIMIT: RateLimitOptions = { limit: 30, windowMs: 60_000 };
 
 /**
+ * Limite effective : `AUTH_RATE_LIMIT_PER_MINUTE` l'élève dans les environnements de test (E2E,
+ * acceptation). Refusée en production : on garde alors la valeur par défaut, et `loadEnv` arrête
+ * déjà le démarrage si la variable y est définie.
+ */
+export function rateLimitFromEnv(
+  source: Record<string, string | undefined> = process.env,
+): RateLimitOptions {
+  const raw = source['AUTH_RATE_LIMIT_PER_MINUTE'];
+  if (raw === undefined || raw === '' || source['NODE_ENV'] === 'production') {
+    return DEFAULT_RATE_LIMIT;
+  }
+  const limit = Number(raw);
+  return Number.isInteger(limit) && limit >= 1
+    ? { ...DEFAULT_RATE_LIMIT, limit }
+    : DEFAULT_RATE_LIMIT;
+}
+
+/**
  * Limitation de débit par adresse IP sur les routes d'authentification (mémoire du processus).
  * Elle complète le verrouillage par compte (6 échecs, 15 min). En production multi-instances, un
  * stockage partagé sera nécessaire (voir la dette dans WP-05.md).

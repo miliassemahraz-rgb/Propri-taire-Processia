@@ -1,8 +1,14 @@
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { PILOT_DESCRIPTION } from '@processia/test-fixtures';
-import { ACCOUNTS, expectNoSeriousViolations, loginAnyState } from './support.js';
+import {
+  ACCOUNTS,
+  cspViolations,
+  expectNoSeriousViolations,
+  loginAnyState,
+  watchCsp,
+} from './support.js';
 
 /**
  * Durcissement (WP-25) : en-têtes de sécurité et CSP sans violation, axe-core sur **toutes** les
@@ -45,21 +51,6 @@ const isPublic = (route: string): boolean =>
 async function csrf(page: Page): Promise<Record<string, string>> {
   const me = (await (await page.request.get('/api/me')).json()) as { csrfToken: string };
   return { 'x-csrf-token': me.csrfToken };
-}
-
-/** Enregistre les violations de CSP survenues dans la page. */
-async function watchCsp(context: BrowserContext): Promise<void> {
-  await context.addInitScript(() => {
-    const w = window as unknown as { __csp: string[] };
-    w.__csp = [];
-    document.addEventListener('securitypolicyviolation', (event) => {
-      w.__csp.push(`${event.violatedDirective} ${event.blockedURI}`);
-    });
-  });
-}
-
-async function cspViolations(page: Page): Promise<string[]> {
-  return page.evaluate(() => (window as unknown as { __csp?: string[] }).__csp ?? []);
 }
 
 async function settle(page: Page): Promise<void> {

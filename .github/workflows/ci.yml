@@ -73,6 +73,9 @@ jobs:
       - name: E2E (parcours, axe-core)
         run: pnpm --filter @processia/e2e test
 
+      - name: Acceptation de l'incrément 1 (fournisseur factice, moins de 15 minutes)
+        run: pnpm --filter @processia/e2e acceptance
+
       - name: Rapport Playwright
         if: failure()
         uses: actions/upload-artifact@v4
