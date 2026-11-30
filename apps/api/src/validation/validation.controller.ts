@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpCode, Inject, Param, Post, Query } from '@nestjs/common';
 import {
   createCommentSchema,
+  diagramIdParamSchema,
   createSubmissionSchema,
   decideSubmissionSchema,
   listCommentsSchema,
@@ -8,6 +9,7 @@ import {
   resolveCommentSchema,
   startExportSchema,
   submissionPreviewQuerySchema,
+  type BpmnDiagramDto,
   type CommentDto,
   type CreateCommentRequest,
   type CreateSubmissionRequest,
@@ -114,6 +116,18 @@ export class ValidationController {
     @Param('submissionId', uuidParam) submissionId: string,
   ): Promise<SubmissionMappingDto> {
     return this.submissions.mapping(ctx, viewerOf(ctx, auth), submissionId);
+  }
+
+  /** BPMN d'un diagramme de la version figée d'un AS-IS soumis (« BPMN complet » du validateur, WP-27). */
+  @Can('submission.read')
+  @Get('submissions/:submissionId/bpmn/:diagramId')
+  bpmn(
+    @CurrentMission() ctx: MissionContext,
+    @CurrentAuth() auth: AuthContext,
+    @Param('submissionId', uuidParam) submissionId: string,
+    @Param('diagramId', new ZodPipe(diagramIdParamSchema)) diagramId: string,
+  ): Promise<BpmnDiagramDto> {
+    return this.submissions.bpmn(ctx, viewerOf(ctx, auth), submissionId, diagramId);
   }
 
   @Can('submission.read')

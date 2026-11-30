@@ -50,6 +50,8 @@ function elementIdOf(shape: Shape): string | undefined {
 
 interface Props {
   missionId: string;
+  /** Soumission dont la version figée est lue (portail du validateur, WP-27) ; absent : la tête. */
+  submissionId?: string;
   diagram: string;
   title: string;
   outline: DiagramOutline;
@@ -73,6 +75,7 @@ interface Props {
  */
 export function BpmnView({
   missionId,
+  submissionId,
   diagram,
   title,
   outline,
@@ -139,8 +142,11 @@ export function BpmnView({
   useEffect(() => {
     const current = ++requestCounter.current;
     setError(null);
-    void endpoints
-      .bpmnDiagram(missionId, diagram)
+    void (
+      submissionId === undefined
+        ? endpoints.bpmnDiagram(missionId, diagram)
+        : endpoints.submissionBpmn(missionId, submissionId, diagram)
+    )
       .then((result) => {
         if (current !== requestCounter.current) return;
         setXml((previous) =>
@@ -152,7 +158,7 @@ export function BpmnView({
       .catch((cause: unknown) => {
         if (current === requestCounter.current) setError(errorMessage(cause));
       });
-  }, [missionId, diagram, version, attempt]);
+  }, [missionId, submissionId, diagram, version, attempt]);
 
   // Affichage : le cadrage est gardé quand le même niveau est relu après une modification.
   useEffect(() => {

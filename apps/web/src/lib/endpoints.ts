@@ -470,6 +470,10 @@ export const endpoints = {
     apiRequest(`/missions/${id}/submissions/${submissionId}/mapping`, {
       schema: typed<SubmissionMappingDto>(),
     }),
+  submissionBpmn: (id: string, submissionId: string, diagram: string) =>
+    apiRequest(`/missions/${id}/submissions/${submissionId}/bpmn/${encodeURIComponent(diagram)}`, {
+      schema: typed<BpmnDiagramDto>(),
+    }),
   submissionElements: (id: string, submissionId: string) =>
     apiRequest(`/missions/${id}/submissions/${submissionId}/elements`, {
       schema: typed<SubmissionElementDto[]>(),

@@ -74,9 +74,7 @@ export function MissionFrame({ children }: { children: ReactNode }) {
   }, [missionId]);
 
   const refreshMission = (next: MissionSummary): void =>
-    setLoaded((current) =>
-      current.status === 'ready' ? { ...current, mission: next } : current,
-    );
+    setLoaded((current) => (current.status === 'ready' ? { ...current, mission: next } : current));
 
   if (loaded.status === 'loading') return <p role="status">{t('ui.loading')}</p>;
   if (loaded.status === 'error') {

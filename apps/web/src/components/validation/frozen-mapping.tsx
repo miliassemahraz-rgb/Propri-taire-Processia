@@ -8,6 +8,7 @@ import { Notice } from '@processia/ui';
 import { endpoints } from '../../lib/endpoints';
 import { errorMessage } from '../../lib/errors';
 import { markersByElement, stepLabel } from '../../lib/mapping';
+import { BpmnView } from '../mapping/bpmn-view';
 import { SimpleView } from '../mapping/simple-view';
 import { TextView } from '../mapping/text-view';
 import { CommentThread } from './comment-thread';
@@ -18,8 +19,8 @@ type Loaded =
   | { status: 'error'; message: string }
   | { status: 'ready'; mapping: SubmissionMappingDto };
 
-type View = 'simple' | 'text';
-const VIEWS: View[] = ['simple', 'text'];
+type View = 'simple' | 'bpmn' | 'text';
+const VIEWS: View[] = ['simple', 'bpmn', 'text'];
 const ROOT = 'L0';
 const ELEMENT: CommentTargetKind = 'element';
 
@@ -164,7 +165,23 @@ export function FrozenMapping({
           onSelect={setSelectedId}
           onOpen={open}
         />
-      ) : (
+      ) : null}
+      {view === 'bpmn' ? (
+        <BpmnView
+          missionId={missionId}
+          submissionId={submission.id}
+          diagram={diagram}
+          title={titleOf(outline)}
+          outline={outline}
+          version={loaded.status === 'ready' ? loaded.mapping.version : submission.modelVersion}
+          markers={markers}
+          selectedId={selectedId}
+          onSelect={setSelectedId}
+          onOpen={open}
+          onShowText={() => setView('text')}
+        />
+      ) : null}
+      {view === 'text' ? (
         <TextView
           model={model}
           outline={outline}
@@ -174,7 +191,7 @@ export function FrozenMapping({
           onSelect={setSelectedId}
           onOpen={open}
         />
-      )}
+      ) : null}
       {selected !== undefined && node !== undefined ? (
         <CommentThread
           missionId={missionId}
