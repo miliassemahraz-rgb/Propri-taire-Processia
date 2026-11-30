@@ -1,0 +1,97 @@
+name: Squelette des applications générées
+
+# Vérifie templates/app-skeleton (WP-31, ADR 0040) : tous les contrôles de la spécification 3.2.
+# Le squelette est un projet autonome : il a son propre pnpm-lock.yaml et ses propres scripts.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'templates/app-skeleton/**'
+      - '.github/workflows/skeleton.yml'
+  pull_request:
+    paths:
+      - 'templates/app-skeleton/**'
+      - '.github/workflows/skeleton.yml'
+
+concurrency:
+  group: skeleton-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  skeleton:
+    name: Contrôles du squelette
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: templates/app-skeleton
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: templates/app-skeleton/package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: templates/app-skeleton/.nvmrc
+          cache: pnpm
+          cache-dependency-path: templates/app-skeleton/pnpm-lock.yaml
+
+      - name: Installation
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint, typecheck, tests unitaires
+        run: |
+          pnpm lint
+          pnpm typecheck
+          pnpm test
+
+      - name: Liste blanche, secrets, analyse statique, audit, empreinte
+        run: |
+          pnpm check:allowlist
+          pnpm check:secrets
+          pnpm check:sast
+          pnpm check:audit
+          pnpm check:fingerprint
+
+      - name: Services (postgres, minio, mailpit)
+        run: pnpm services:up
+
+      - name: Tests d'intégration
+        run: pnpm test:int
+
+      - name: Navigateur Playwright
+        run: pnpm --filter @app/e2e exec playwright install --with-deps chromium
+
+      - name: E2E (connexions, administration, notification et courriel, document, axe-core)
+        run: pnpm e2e
+
+      - name: Rapports Playwright
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: skeleton-playwright-report
+          path: |
+            templates/app-skeleton/e2e/playwright-report
+            templates/app-skeleton/e2e/test-results
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Pile complète en conteneurs
+        run: |
+          docker compose down -v
+          docker compose up --build --wait -d
+          curl --fail --silent http://localhost:53001/health
+          curl --fail --silent --head http://localhost:53000/connexion | grep -i '^content-security-policy'
+
+      - name: Journaux en cas d'échec
+        if: failure()
+        run: docker compose logs --no-color --tail=200
+
+      - name: Arrêt
+        if: always()
+        run: docker compose down -v

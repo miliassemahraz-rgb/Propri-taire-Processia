@@ -1,0 +1,48 @@
+{
+  "name": "app-skeleton",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Squelette de départ d'une application générée par Processia (projet autonome, aucune dépendance @processia/*)",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "lint": "eslint . --max-warnings 0 && prettier --check .",
+    "format": "prettier --write .",
+    "typecheck": "pnpm -r --workspace-concurrency=1 typecheck",
+    "test": "vitest run",
+    "test:int": "vitest run --config vitest.int.config.ts",
+    "build": "pnpm --filter @app/api build && pnpm --filter @app/web build",
+    "e2e": "pnpm build && pnpm --filter @app/e2e test",
+    "check:allowlist": "node checks/check-allowlist.mjs",
+    "check:secrets": "node checks/scan-secrets.mjs",
+    "check:audit": "node checks/audit.mjs",
+    "check:sast": "eslint --config checks/eslint.security.mjs --max-warnings 0 apps",
+    "check:fingerprint": "node checks/fingerprint.mjs --verify",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm check:allowlist && pnpm check:secrets && pnpm check:sast && pnpm check:audit && pnpm check:fingerprint",
+    "services:up": "docker compose up -d --wait postgres minio minio-init mailpit",
+    "services:down": "docker compose down",
+    "db:migrate": "pnpm --filter @app/api db:migrate",
+    "db:seed": "pnpm --filter @app/api db:seed",
+    "db:reset": "pnpm --filter @app/api db:reset",
+    "dev": "pnpm --parallel --filter @app/api --filter @app/web dev"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@eslint/js": "9.39.5",
+    "@next/eslint-plugin-next": "16.4.6",
+    "@playwright/test": "1.65.1",
+    "@types/node": "22.20.7",
+    "eslint": "9.39.5",
+    "eslint-config-prettier": "10.1.8",
+    "eslint-plugin-i18next": "6.1.5",
+    "eslint-plugin-jsx-a11y": "6.10.2",
+    "eslint-plugin-security": "4.0.0",
+    "globals": "17.14.0",
+    "prettier": "3.10.1",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.74.0",
+    "vitest": "4.1.12"
+  }
+}

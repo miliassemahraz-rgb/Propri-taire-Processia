@@ -217,6 +217,25 @@ pnpm services:up && pnpm --filter @processia/runner build && pnpm --filter @proc
 - **Tests** : `pnpm exec vitest run apps/runner` (sans Docker) ; `pnpm exec vitest run --config vitest.int.config.ts apps/runner` (Docker, l'image `processia-runner-build:1`, `postgres:17`, MinIO et `node:22-bookworm-slim` en local ; `pnpm services:up` pour la file). Les tests utilisent le préfixe `runner-test-` et un faux registre npm ; aucune sortie vers Internet. Le projet d'exemple est `apps/runner/fixtures/sample-app`.
 - **Kubernetes** : `RUNNER_DRIVER=kubernetes` est refusé jusqu'à WP-41 (correspondance prévue dans l'ADR 0042).
 
+## Squelette des applications générées (WP-31)
+
+Projet autonome dans `templates/app-skeleton/` (ADR 0040 et 0041), hors du workspace, du lint et des tests de Processia. Il a son `pnpm install`, son lockfile et ses commandes :
+
+```bash
+cd templates/app-skeleton
+pnpm install
+pnpm check            # lint, typecheck, tests, liste blanche, secrets, analyse statique, audit, empreinte
+pnpm services:up      # projet compose app-skeleton : postgres 55432, minio 59000, mailpit 51025 / 58025
+pnpm test:int         # intégration (base `app` du compose du squelette, réinitialisée par les tests)
+PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/opt/pw-browsers/chromium pnpm e2e   # build, API 53001, worker 53002, web 53000
+docker compose up --build --wait -d && docker compose down -v           # pile complète
+```
+
+- Derrière un proxy d'entreprise : `EXTRA_CA_DIR=<dossier de .crt>` pour le build des images.
+- Modifier `checks/` ou un fichier de `CONTROL_FILES` : `node checks/fingerprint.mjs --write`, puis commiter `checks/MANIFEST.sha256`.
+- Ajouter une dépendance : décision tracée, mise à jour de `allowlist/dependencies.json` (version exacte).
+- Ne pas lancer `docker compose down -v` hors du dossier du squelette : les volumes de Processia (projet `processia`) sont distincts.
+
 ## Réinitialiser
 
 ```bash
