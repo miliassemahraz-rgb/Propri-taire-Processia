@@ -22,6 +22,7 @@ type Loaded =
 type View = 'simple' | 'bpmn' | 'text';
 const VIEWS: View[] = ['simple', 'bpmn', 'text'];
 const ROOT = 'L0';
+const TEXT_VIEW: View = 'text';
 const ELEMENT: CommentTargetKind = 'element';
 
 function titleOf(outline: DiagramOutline): string {
@@ -178,7 +179,7 @@ export function FrozenMapping({
           selectedId={selectedId}
           onSelect={setSelectedId}
           onOpen={open}
-          onShowText={() => setView('text')}
+          onShowText={() => setView(TEXT_VIEW)}
         />
       ) : null}
       {view === 'text' ? (

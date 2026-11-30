@@ -13,8 +13,9 @@ permissions:
   contents: read
 
 env:
-  # Valeurs de développement sans secret, identiques à .env.example.
+  # Valeurs de développement sans secret, identiques à .env.example (docs/dev/RUNBOOK.md).
   DATABASE_URL: postgres://processia:processia@localhost:5432/processia
+  # Tests d'intégration ET E2E visent `processia_test` (créée par docker/postgres/01-create-test-db.sql).
   DATABASE_TEST_URL: postgres://processia:processia@localhost:5432/processia_test
   S3_ENDPOINT: http://localhost:9000
   S3_REGION: us-east-1
@@ -27,12 +28,16 @@ env:
   COLLAB_JWT_SECRET: ci-only-collab-secret-000000000000
   MASTER_KEY: ci-only-master-key-0000000000000000
   AI_PROVIDER: fake
+  # Chromium vient de `playwright install` (étape ci-dessous), jamais d'un chemin local : on ne
+  # définit donc pas PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH. La limite de débit de `/auth/*`
+  # (AUTH_RATE_LIMIT_PER_MINUTE) est posée par les configurations Playwright, pas ici : les tests
+  # unitaires et d'intégration gardent la valeur par défaut.
 
 jobs:
   check:
     name: Qualité, tests et build
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -46,8 +51,12 @@ jobs:
       - name: Installation
         run: pnpm install --frozen-lockfile
 
-      - name: xmllint (validation XSD des BPMN, WP-18)
-        run: command -v xmllint || sudo apt-get install -y libxml2-utils
+      - name: Outils système (xmllint pour la validation XSD des BPMN, polices du rendu PDF et des images)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxml2-utils fonts-liberation
+          xmllint --version
+          fc-list | grep -qi 'Liberation Sans'
 
       - name: Lint
         run: pnpm lint
@@ -58,7 +67,7 @@ jobs:
       - name: Tests unitaires
         run: pnpm test
 
-      - name: Navigateur Playwright
+      - name: Navigateur Playwright (rendu PDF, images des rapports, E2E)
         run: pnpm --filter @processia/e2e exec playwright install --with-deps chromium
 
       - name: Services (postgres, minio, mailpit)
@@ -74,19 +83,23 @@ jobs:
         run: pnpm --filter @processia/e2e test
 
       - name: Acceptation de l'incrément 1 (fournisseur factice, moins de 15 minutes)
-        run: pnpm --filter @processia/e2e acceptance
+        run: pnpm acceptance
 
-      - name: Rapport Playwright
+      - name: Rapports Playwright
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report
-          path: e2e/playwright-report
+          path: |
+            e2e/playwright-report
+            e2e/test-results
+            e2e/acceptance-results
           retention-days: 7
+          if-no-files-found: ignore
 
       - name: Journaux des services
         if: failure()
-        run: docker compose logs --no-color
+        run: docker compose logs --no-color --tail=300
 
       - name: Arrêt des services
         if: always()
