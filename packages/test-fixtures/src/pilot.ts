@@ -475,14 +475,42 @@ export function pilotExtractionChunkScenario(req: ScenarioRequest): unknown {
   if (m === null) return { candidates: [] };
   const [, chunkId, text] = m as unknown as [string, string, string];
   const haystack = canon(text);
-  const found = entries().filter((e) => haystack.includes(canon(e.quote)));
-  return {
-    candidates: found.map((e, i) => ({
-      ref: `c${i + 1}`,
+  const found: Entry[] = entries().filter((e) => haystack.includes(canon(e.quote)));
+  const candidates: Record<string, unknown>[] = found.map((e) => ({
+    chunkId,
+    quote: e.quote,
+    ...e.candidate,
+  }));
+
+  // Robustesse à l'édition du texte (WP-27) : une insertion qui coupe la phrase d'un macroprocessus,
+  // ou un découpage qui l'écarte du morceau, laisse des processus sans parent connu. Comme un vrai
+  // modèle, le scénario infère alors le macroprocessus (sans citation, avec une justification) : il
+  // devient une hypothèse, au lieu de faire échouer l'extraction (« Parent … inconnu »).
+  const known = new Set<string>(
+    candidates.flatMap((c) => (typeof c['code'] === 'string' ? [c['code']] : [])),
+  );
+  for (const line of (req.context ?? '').split('\n')) {
+    const code = /^(\S+) \| /.exec(line)?.[1];
+    if (code !== undefined) known.add(code);
+  }
+  const inferred: Record<string, unknown>[] = [];
+  for (const c of candidates) {
+    const parent = (c['activity'] as { level?: string; parent?: string } | undefined)?.parent;
+    if (parent === undefined || known.has(parent)) continue;
+    const macro = PILOT_MACROS.find((x) => x.code === parent);
+    if (macro === undefined) continue;
+    known.add(parent);
+    inferred.push({
       chunkId,
-      quote: e.quote,
-      ...e.candidate,
-    })),
+      rationale: `Le morceau décrit des processus rattachés à « ${macro.label} », dont la phrase de présentation n'y figure pas.`,
+      kind: 'activity',
+      label: macro.label,
+      code: macro.code,
+      activity: { level: 'macro', scope: macro.scope },
+    });
+  }
+  return {
+    candidates: [...candidates, ...inferred].map((c, i) => ({ ref: `c${i + 1}`, ...c })),
   };
 }
 

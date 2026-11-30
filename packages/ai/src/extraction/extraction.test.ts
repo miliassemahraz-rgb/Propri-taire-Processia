@@ -1,4 +1,5 @@
 import {
+  macroSentence,
   PILOT_ACTORS,
   PILOT_CONTRADICTORY_DOCUMENT,
   PILOT_DESCRIPTION,
@@ -186,8 +187,65 @@ describe('scénario factice du pilote : validité', () => {
       { clientId: 'c' },
       { provider: provider() },
     ).catch((e: unknown) => e);
-    // Le parent « P04 » n'existe ni dans le morceau ni dans le modèle : reprise puis erreur sémantique.
-    expect(second).toBeInstanceOf(Error);
+    // Le parent « P04 » n'existe ni dans le morceau ni dans le modèle : le scénario l'infère (sans
+    // citation, avec une justification) au lieu d'échouer (WP-27).
+    expect(second).not.toBeInstanceOf(Error);
+    const inferred = (second as { candidates: ExtractionCandidate[] }).candidates.find(
+      (c) => c.code === 'P04',
+    );
+    expect(inferred?.quote).toBeUndefined();
+    expect(inferred?.rationale).toBeDefined();
+  });
+});
+
+describe('scénario factice du pilote : robuste à l’édition du texte (WP-27, constat WP-26)', () => {
+  const INSERTED = 'Précision de B : le cabinet compte aussi des clients associatifs. ';
+  const p06 = PILOT_MACROS.find((m) => m.code === 'P06') as (typeof PILOT_MACROS)[number];
+  const processCount = PILOT_MACROS.reduce((n, p) => n + p.activities.length, 0);
+
+  it('une insertion en tête du texte ne change pas le résultat', async () => {
+    const outcome = await extractInto(
+      emptyModel(),
+      chunkOf(INSERTED + PILOT_DESCRIPTION),
+      provider(),
+    );
+    expect(activities(outcome.model).filter((a) => a.level === 'macro')).toHaveLength(
+      PILOT_MACROS.length,
+    );
+    expect(activities(outcome.model).filter((a) => a.level === 'process')).toHaveLength(
+      processCount,
+    );
+    expect(elements(outcome.model).every((e) => e.status.value === 'extracted')).toBe(true);
+  });
+
+  it('une insertion qui coupe la phrase d’un macroprocessus : celui-ci est inféré, ses processus restent rattachés', async () => {
+    const sentence = macroSentence(p06);
+    const cut = sentence.indexOf(' couvre ') + ' couvre '.length;
+    const edited = PILOT_DESCRIPTION.replace(
+      sentence,
+      sentence.slice(0, cut) + INSERTED + sentence.slice(cut),
+    );
+    expect(edited).not.toBe(PILOT_DESCRIPTION);
+    const outcome = await extractInto(emptyModel(), chunkOf(edited), provider());
+    const macros = activities(outcome.model).filter((a) => a.level === 'macro');
+    expect(macros).toHaveLength(PILOT_MACROS.length);
+    const inferred = macros.find((a) => a.code === 'P06') as Activity;
+    expect(inferred.status.value).toBe('hypothesis');
+    expect(inferred.label).toBe(p06.label);
+    const children = activities(outcome.model).filter((a) => a.parentId === inferred.id);
+    expect(children.map((c) => c.label)).toEqual(p06.activities.map((x) => x.label));
+    expect(activities(outcome.model).filter((a) => a.level === 'process')).toHaveLength(
+      processCount,
+    );
+  });
+
+  it('un morceau sans la phrase du macroprocessus, mais dont le modèle le connaît : aucun doublon', async () => {
+    const first = await extractInto(emptyModel(), chunkOf(PILOT_DESCRIPTION), provider());
+    const only =
+      p06.activities[0]?.quote ??
+      `${p06.activities[0]?.article}${p06.activities[0]?.label.toLowerCase()}`;
+    const second = await extractInto(first.model, chunkOf(`Complément : ${only}.`), provider());
+    expect(activities(second.model).filter((a) => a.code === 'P06')).toHaveLength(1);
   });
 });
 
