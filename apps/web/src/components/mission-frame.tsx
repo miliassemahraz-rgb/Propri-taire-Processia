@@ -6,11 +6,12 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import type { MissionSummary } from '@processia/contracts';
 import { t } from '@processia/i18n';
 import { Notice, StatusBadge } from '@processia/ui';
-import { CollabProvider } from '../lib/collab';
+import { CollabProvider, useMissionEvents } from '../lib/collab';
 import { errorMessage } from '../lib/errors';
 import { useSession } from '../lib/session';
 import { PresenceBar } from './presence-bar';
 import { endpoints } from '../lib/endpoints';
+import { shouldRefreshMission } from '../lib/mission-events';
 
 const MissionContext = createContext<MissionSummary | null>(null);
 
@@ -25,6 +26,25 @@ type Loaded =
   | { status: 'loading' }
   | { status: 'error'; message: string }
   | { status: 'ready'; mission: MissionSummary; simulated: boolean };
+
+/**
+ * Relit la mission quand une soumission change d'état (validation par le client : la phase avance).
+ * Sans cela, le badge de phase et la navigation d'un consultant déjà connecté resteraient figés
+ * jusqu'au rechargement (constat WP-21). Une relecture échouée est ignorée : l'ancien état reste.
+ */
+function MissionRefresher({
+  missionId,
+  onMission,
+}: {
+  missionId: string;
+  onMission: (mission: MissionSummary) => void;
+}) {
+  useMissionEvents((message) => {
+    if (!shouldRefreshMission(message, missionId)) return;
+    endpoints.getMission(missionId).then(onMission, () => undefined);
+  });
+  return null;
+}
 
 /** En-tête de mission, bandeau « IA simulée » et navigation propre à la mission. */
 export function MissionFrame({ children }: { children: ReactNode }) {
@@ -52,6 +72,11 @@ export function MissionFrame({ children }: { children: ReactNode }) {
       cancelled = true;
     };
   }, [missionId]);
+
+  const refreshMission = (next: MissionSummary): void =>
+    setLoaded((current) =>
+      current.status === 'ready' ? { ...current, mission: next } : current,
+    );
 
   if (loaded.status === 'loading') return <p role="status">{t('ui.loading')}</p>;
   if (loaded.status === 'error') {
@@ -87,6 +112,7 @@ export function MissionFrame({ children }: { children: ReactNode }) {
   return (
     <MissionContext.Provider value={mission}>
       <CollabProvider missionId={mission.id} myRole={mission.myRole} user={session.me.user}>
+        <MissionRefresher missionId={mission.id} onMission={refreshMission} />
         {simulated ? (
           <div className="sim-banner" role="note">
             <strong>{t('shell.simulatedAi.banner')}</strong>

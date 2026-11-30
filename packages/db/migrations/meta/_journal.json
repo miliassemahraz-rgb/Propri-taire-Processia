@@ -36,6 +36,13 @@
       "when": 1795814316924,
       "tag": "0004_validation_circuit",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796050927168,
+      "tag": "0005_notification_email_retry",
+      "breakpoints": true
     }
   ]
 }

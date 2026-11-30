@@ -350,6 +350,15 @@ test.describe('circuit de validation du dossier d’analyse', () => {
   test('critère 1 : le validateur valide ; éléments validés, phase mapping, cartographie ouverte', async ({
     browser,
   }) => {
+    // Le consultant A reste connecté pendant la validation : sa phase doit passer à « Cartographie »
+    // sans rechargement (WP-27, constat WP-21 sur `MissionFrame`).
+    const contextLive = await browser.newContext();
+    const pageLive = await contextLive.newPage();
+    await loginAnyState(pageLive, ACCOUNTS.consultantA);
+    await pageLive.goto(`/missions/${missionId}`);
+    await expect(pageLive.locator('.mission-header')).toContainText('Analyse');
+    await expect(pageLive.getByRole('link', { name: 'Cartographie' })).toBeVisible();
+
     const context = await browser.newContext({ viewport: { width: 1440, height: 1100 } });
     const page = await context.newPage();
     await loginAnyState(page, ACCOUNTS.validator);
@@ -383,6 +392,12 @@ test.describe('circuit de validation du dossier d’analyse', () => {
     expect(mission.phase).toBe('mapping');
     await expectNoSeriousViolations(page);
     await context.close();
+
+    // Sans rechargement : le badge de phase du consultant connecté a changé.
+    await expect(pageLive.locator('.mission-header')).toContainText('Cartographie', {
+      timeout: 15_000,
+    });
+    await contextLive.close();
 
     // Côté consultant : éléments `validated`, phase `mapping`, cartographie ouverte.
     const contextA = await browser.newContext();
