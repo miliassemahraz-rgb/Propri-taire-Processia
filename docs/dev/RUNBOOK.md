@@ -191,6 +191,25 @@ pnpm acceptance:live   # même scénario avec le fournisseur réel (manuel, paya
 - **Exécution réelle** : dans `.env` (jamais dans git), `ANTHROPIC_API_KEY=<clé>` et `ACCEPTANCE_AI_MODEL=<identifiant du modèle fourni par le fournisseur>` ; ne pas définir `AI_PROVIDER_OVERRIDE`. Le script refuse (code 2) sans clé ni modèle, en CI sans `AI_LIVE=1`, ou avec `AI_PROVIDER_OVERRIDE=fake`. La clé est saisie dans l'écran « Fournisseur IA » par le scénario. Après l'exécution : consulter la consommation chez le fournisseur et joindre le compte rendu à `docs/wp/WP-26.md` [PO-13].
 - **Ouverture dans Camunda Modeler** : reste manuelle, voir « Export BPMN : ouverture manuelle » (WP-24). Le scénario écrit les deux archives téléchargées dans `e2e/test-results/` (dossier `bpmn` de l'étape 8, vidé à la prochaine exécution) : on peut s'en servir.
 
+## Runner : exécuter du code généré en bac à sable (WP-32)
+
+`apps/runner` exécute le code **non fiable** écrit par l'IA, jamais l'API ni le worker (ADR 0042 et 0043). Il consomme la file pg-boss `appgen.run` et n'ouvre aucun port.
+
+```bash
+pnpm --filter @processia/runner image:build   # une fois : image processia-runner-build:1 (Node 22, pnpm, Chromium)
+pnpm services:up && pnpm --filter @processia/runner build && pnpm --filter @processia/runner start
+# ou : pnpm --filter @processia/runner dev
+```
+
+- **Image de construction** : `apps/runner/image/Dockerfile` (base de l'image Playwright pour Chromium, Node 22 copié depuis `node:22-bookworm-slim`, pnpm 10 préparé hors ligne). Derrière un proxy d'entreprise : `RUNNER_EXTRA_CA_DIR=<dossier de *.crt> pnpm --filter @processia/runner image:build`. Le runner refuse de démarrer si l'image manque.
+- **Docker** : le runner pilote le démon de la machine (`docker` du PATH). Toutes ses ressources portent le préfixe `RUNNER_RESOURCE_PREFIX` (`runner-`) et l'étiquette `processia.runner` ; `docker ps -a --filter label=processia.runner` les liste, `docker rm -f` d'un conteneur resté après un arrêt brutal est sans danger (le démarrage supprime aussi ceux de plus de 2 heures). Aucun volume ni conteneur d'autrui n'est touché.
+- **Tâche** : voir `packages/contracts/src/runner/index.ts`. Exemple (depuis le worker ou l'API) : `boss.send('appgen.run', { kind: 'checks', taskId, missionId, source: { kind: 's3', key: 'workspaces/<mission>/<tâche>.tar.gz' }, steps: [{ command: 'install' }, { command: 'build' }, { command: 'test', reports: ['reports/tests.json'] }] })`. Le rapport est dans le bucket des artefacts (`runner/<mission>/<tâche>/report.json`) ; `output` du job donne `{ status, reportKey }`. L'archive est la **racine du projet** (pas de dossier englobant) ; les scripts attendus sont ceux du `package.json` (`typecheck`, `lint`, `test`, `build`, `test:e2e`, `test:a11y`).
+- **Dépendances** : liste blanche `apps/runner/allowlist/dependencies.json` (versionnée). Ajouter un paquet au squelette : l'ajouter ici dans le même commit. Refus : code `DEPENDENCY_NOT_ALLOWED` du rapport.
+- **Recette** : `recette.start` (compose en texte, images **déjà construites** dont le préfixe est dans `RUNNER_RECETTE_IMAGE_PREFIXES`, service et port d'entrée) publie l'application sur `http://127.0.0.1:<port>` (plage 18000-18999), `recette.stop` la détruit ; un environnement expire au bout de `RUNNER_RECETTE_TTL_SECONDS` (4 h). Le compose est durci (pas de `build`, de montage de l'hôte ni de privilège ; réseaux internes).
+- **Chromium dans le bac à sable** : le conteneur est l'isolement ; Chromium doit y tourner sans son bac à sable interne (`CHROMIUM_NO_SANDBOX=1` est posée par le runner ; `RUNNER_SANDBOX=1` aussi).
+- **Tests** : `pnpm exec vitest run apps/runner` (sans Docker) ; `pnpm exec vitest run --config vitest.int.config.ts apps/runner` (Docker, l'image `processia-runner-build:1`, `postgres:17`, MinIO et `node:22-bookworm-slim` en local ; `pnpm services:up` pour la file). Les tests utilisent le préfixe `runner-test-` et un faux registre npm ; aucune sortie vers Internet. Le projet d'exemple est `apps/runner/fixtures/sample-app`.
+- **Kubernetes** : `RUNNER_DRIVER=kubernetes` est refusé jusqu'à WP-41 (correspondance prévue dans l'ADR 0042).
+
 ## Réinitialiser
 
 ```bash
@@ -203,24 +222,29 @@ pnpm services:down # arrête sans supprimer les données
 
 Le schéma de référence est `packages/config/src/env.ts` ; `.env.example` en donne les valeurs de développement. Les scripts `dev` et `start` des applications lisent `../../.env` s'il existe (`node --env-file-if-exists`). Une variable invalide ou manquante arrête le démarrage avec la liste des variables en cause. Toute nouvelle variable : schéma, `.env.example`, ce tableau.
 
-| Variable                                                       | Rôle                                                                                                            |
-| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`, `DATABASE_TEST_URL`                            | PostgreSQL (base applicative, base de test)                                                                     |
-| `S3_*`                                                         | stockage objet : point d'accès, identifiants, buckets                                                           |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`                          | courrier                                                                                                        |
-| `WEB_PORT`, `API_PORT`, `COLLAB_PORT`, `API_URL`, `WEB_ORIGIN` | ports et URL des services                                                                                       |
-| `COLLAB_PUBLIC_URL`                                            | URL WebSocket du serveur de coédition vue du navigateur (WP-10)                                                 |
-| `SESSION_SECRET`, `COLLAB_JWT_SECRET`                          | secrets (32 caractères minimum), WP-05 et WP-10                                                                 |
-| `MASTER_KEY`                                                   | clé de chiffrement des clés API des fournisseurs IA (32 caractères minimum), WP-06                              |
-| `AI_PROVIDER`, `ANTHROPIC_API_KEY`                             | fournisseur IA (`fake` par défaut)                                                                              |
-| `LOG_LEVEL`                                                    | niveau du journal pino : `fatal`, `error`, `warn`, `info` (défaut), `debug`, `trace`, `silent` (WP-25)          |
-| `AUTH_RATE_LIMIT_PER_MINUTE`                                   | appels par minute et par adresse sur `/auth/*` (30 par défaut) ; tests seulement, refusée en production (WP-26) |
-| `ACCEPTANCE_AI_MODEL`, `ACCEPTANCE_START`, `ACCEPTANCE_LIVE`   | modèle de `pnpm acceptance:live` ; reprise à l'étape n ; mode réel (posée par `acceptance:live`) (WP-26)        |
-| `S3_PUBLIC_ENDPOINT`                                           | point d'accès S3 vu du navigateur, pour les URL présignées (WP-25) ; absent : `S3_ENDPOINT`                     |
-| `ALLOW_DEMO_SECRETS`                                           | `1` autorise les secrets de démonstration en production (compose de démonstration seulement, WP-25)             |
-| `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`                          | Chromium du rendu PDF du worker (optionnelle, WP-15)                                                            |
-| `AI_PROVIDER_OVERRIDE`, `AI_RECORD`, `AI_RECORDINGS_DIR`       | force le factice ; mode enregistrement ; dossier des enregistrements (WP-09)                                    |
-| `AI_PRICE_TABLE`, `AI_BASE_URL`                                | table de prix JSON (estimation du coût) ; URL de base du fournisseur (tests)                                    |
+| Variable                                                              | Rôle                                                                                                                         |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`, `DATABASE_TEST_URL`                                   | PostgreSQL (base applicative, base de test)                                                                                  |
+| `S3_*`                                                                | stockage objet : point d'accès, identifiants, buckets                                                                        |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`                                 | courrier                                                                                                                     |
+| `WEB_PORT`, `API_PORT`, `COLLAB_PORT`, `API_URL`, `WEB_ORIGIN`        | ports et URL des services                                                                                                    |
+| `COLLAB_PUBLIC_URL`                                                   | URL WebSocket du serveur de coédition vue du navigateur (WP-10)                                                              |
+| `SESSION_SECRET`, `COLLAB_JWT_SECRET`                                 | secrets (32 caractères minimum), WP-05 et WP-10                                                                              |
+| `MASTER_KEY`                                                          | clé de chiffrement des clés API des fournisseurs IA (32 caractères minimum), WP-06                                           |
+| `AI_PROVIDER`, `ANTHROPIC_API_KEY`                                    | fournisseur IA (`fake` par défaut)                                                                                           |
+| `LOG_LEVEL`                                                           | niveau du journal pino : `fatal`, `error`, `warn`, `info` (défaut), `debug`, `trace`, `silent` (WP-25)                       |
+| `AUTH_RATE_LIMIT_PER_MINUTE`                                          | appels par minute et par adresse sur `/auth/*` (30 par défaut) ; tests seulement, refusée en production (WP-26)              |
+| `ACCEPTANCE_AI_MODEL`, `ACCEPTANCE_START`, `ACCEPTANCE_LIVE`          | modèle de `pnpm acceptance:live` ; reprise à l'étape n ; mode réel (posée par `acceptance:live`) (WP-26)                     |
+| `S3_PUBLIC_ENDPOINT`                                                  | point d'accès S3 vu du navigateur, pour les URL présignées (WP-25) ; absent : `S3_ENDPOINT`                                  |
+| `ALLOW_DEMO_SECRETS`                                                  | `1` autorise les secrets de démonstration en production (compose de démonstration seulement, WP-25)                          |
+| `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`                                 | Chromium du rendu PDF du worker (optionnelle, WP-15)                                                                         |
+| `AI_PROVIDER_OVERRIDE`, `AI_RECORD`, `AI_RECORDINGS_DIR`              | force le factice ; mode enregistrement ; dossier des enregistrements (WP-09)                                                 |
+| `AI_PRICE_TABLE`, `AI_BASE_URL`                                       | table de prix JSON (estimation du coût) ; URL de base du fournisseur (tests)                                                 |
+| `RUNNER_DRIVER`, `RUNNER_IMAGE`, `RUNNER_RESOURCE_PREFIX`             | pilote du bac à sable (`docker`), image de construction, préfixe des ressources (`runner-` ; tests : `runner-test-`) (WP-32) |
+| `RUNNER_NPM_UPSTREAM`, `RUNNER_ALLOWLIST_PATH`                        | registre npm en amont du miroir ; liste blanche des dépendances (WP-32)                                                      |
+| `RUNNER_CONCURRENCY`, `RUNNER_ALLOW_LOCAL_SOURCES`                    | tâches en parallèle ; accepte une source `local` (développement et tests) (WP-32)                                            |
+| `RUNNER_POSTGRES_IMAGE`, `RUNNER_MINIO_IMAGE`, `RUNNER_GATEWAY_IMAGE` | images des services éphémères et de la passerelle de recette (WP-32)                                                         |
+| `RUNNER_RECETTE_*`                                                    | préfixes d'images admis, plage de ports et durée de vie des environnements de recette (WP-32)                                |
 
 `POSTGRES_USER` et `POSTGRES_PASSWORD` ne servent qu'à docker compose.
 
