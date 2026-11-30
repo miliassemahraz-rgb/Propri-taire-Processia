@@ -167,7 +167,6 @@ export function QuestionsSection({ missionId, model, canEdit, onSelectElement }:
 
       <div className="stack-sm" data-testid="questions-completeness">
         <ProgressMeter
-          announce
           value={overall / 100}
           label={t('analysis.questions.completenessLabel')}
           valueText={t('analysis.questions.completenessText', { percent: overall })}

@@ -82,7 +82,7 @@ La double authentification est obligatoire et n'est pas pré-enrôlée : à la p
 
 - Page `/missions/<id>/livrables` (lien « Voir les 4 livrables » de l'espace Analyse) : aperçu des 4 livrables et boutons d'export Word, PDF, Excel.
 - Routes (sous `/missions/:id`) : `GET deliverables[?version=]` (aperçu, sans hypothèse) ; `GET exports` ; `POST exports` (corps `{ "format": "docx" | "pdf" | "xlsx" }`, tâche `export.create` du worker, suivi par `GET runs/:runId`) ; `GET exports/:artifactId/download-url` (URL présignée, 5 minutes). Le validateur reçoit 403.
-- Le PDF est rendu par Chromium dans le **worker** : définir `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` (ex. `/opt/pw-browsers/chromium`) ou installer le navigateur Playwright ; l'image `apps/api/Dockerfile.worker` l'embarque.
+- Le PDF est rendu par Chromium dans le **worker** : définir `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` (ex. `/opt/pw-browsers/chromium`) ou installer le navigateur Playwright ; la cible `worker` du `Dockerfile` l'embarque (voir « Images de production »).
 - Tests : `packages/exports/src/exports.test.ts` (unitaire : DOCX relu avec mammoth, XLSX avec exceljs), `packages/exports/src/pdf.int.test.ts` et `apps/api/src/exports/exports.int.test.ts` (Chromium et `pnpm services:up` requis), `e2e/tests/z-livrables.spec.ts`. `WP15_SAMPLES_DIR=<dossier>` écrit les échantillons ; `E2E_SCREENSHOT=1` régénère `docs/wp/WP-15-livrables.png`.
 
 ## Validation, commentaires et courriels (WP-16)
@@ -153,6 +153,27 @@ Vérification **manuelle**, à faire avec un poste graphique (les agents n'en on
 4. **demo.bpmn.io** : glisser le même fichier dans la page. Attendu : identique (aucun avertissement).
 5. Joindre une capture au rapport du WP (la capture `docs/wp/WP-24-modeler.png` du dépôt vient du `Modeler` de bpmn-js, moteur commun aux deux outils, et non de l'application de bureau).
 
+## Sécurité, journaux et conservation (WP-25)
+
+- **En-têtes** : l'API pose helmet (CSP `default-src 'none'`, HSTS, nosniff, pas de `X-Powered-By`) ; le web pose une CSP à nonce par page (`apps/web/src/proxy.ts`, `apps/web/src/lib/csp.ts`) et les en-têtes fixes de `next.config.ts`. Une dépendance qui évalue du code (`eval`, `new Function`) est bloquée par la CSP : la console du navigateur signale « Content Security Policy » ; en développement `next dev` autorise `unsafe-eval`, pas `next start`. Pour examiner : `curl -sI http://localhost:3000/connexion` et `curl -sI http://localhost:3001/health`.
+- **Journaux** : JSON pino sur la sortie standard (`service` : `api`, `worker`, `collab`). Un accès HTTP s'écrit `{"event":"http","method","route":"/missions/:missionId/…","status","durationMs","userId","missionId"}` : jamais l'URL réelle, le corps ni les cookies. `LOG_LEVEL=silent` les éteint ; `pino-pretty` n'est pas installé (lire avec `jq`).
+- **Politique des routes** : `pnpm exec vitest run apps/api/src/policy/routes.test.ts` énumère toutes les routes et échoue si l'une n'a ni `@Can`, ni `@Public`, ni `@SessionOnly`, ni `@Authenticated`.
+- **Conservation et purge** (administrateur seulement) : page `/administration/conservation` (lien « Conservation »), ou `GET /admin/retention`, `PUT /missions/:id/retention` (corps `{ "retentionUntil": "2027-06-30T00:00:00Z" | null }`), `POST /missions/:id/purge` (corps `{ "confirmName": "<nom exact de la mission>" }`). La purge supprime toutes les lignes de la mission, ses objets S3 (préfixe `missions/<id>/` des deux buckets) et ses documents Yjs ; elle est refusée (409) pendant une exécution. Trace : `select * from audit_log where action = 'mission.purged'`. Le test `apps/api/src/retention/retention.int.test.ts` crée sa propre mission : il ne touche pas à la mission du seed (MinIO est partagé).
+- **E2E** : `e2e/tests/z-durcissement.spec.ts` (en-têtes, violations de CSP, axe-core sur toutes les pages pour trois rôles, clavier, annonces, purge).
+
+## Images de production et démonstration (WP-25)
+
+```bash
+docker compose -f docker-compose.prod.yml up --build --wait     # http://localhost:3000
+docker compose -f docker-compose.prod.yml down                  # arrête ; `down -v` supprime aussi les volumes de CE projet
+```
+
+- Un `Dockerfile` à la racine, quatre cibles : `api` (3001), `worker` (Chromium, Liberation Sans, `resvg`), `collab` (3002), `web` (3000, serveur autonome). Exemple : `docker build --target worker -t processia-worker:prod .`. `API_URL` (réécriture `/api` du web) est un argument de construction (`--build-arg API_URL=http://api:3001`, défaut du compose).
+- Le compose (projet `processia-prod`, volumes propres, indépendant de `docker-compose.yml`) démarre postgres, minio, mailpit, la tâche `migrate` (rôles, migrations, seed de démonstration), api, worker, collab, web, avec le **fournisseur IA factice**. Les comptes sont ceux de « Comptes de développement » (mot de passe public) ; la double authentification s'enrôle à la première connexion. Courriels : http://localhost:8025. Ports : `PROCESSIA_WEB_PORT`, `PROCESSIA_COLLAB_PORT`, `PROCESSIA_S3_PORT`, `PROCESSIA_MAIL_PORT` (si les services de développement tournent, en changer au moins `PROCESSIA_S3_PORT` et `PROCESSIA_MAIL_PORT`).
+- **Démonstration seulement** : secrets publics (`demo-only-…`), comptes au mot de passe public, TLS absent. Pour autre chose : définir `SESSION_SECRET`, `COLLAB_JWT_SECRET`, `MASTER_KEY`, `S3_SECRET_KEY`, `POSTGRES_PASSWORD`, `DB_OWNER_PASSWORD`, `DB_APP_PASSWORD` (aléatoires, 32 caractères ou plus), retirer `ALLOW_DEMO_SECRETS` du compose et `DEMO_SEED=0`, placer un proxy TLS devant le web et la coédition, régler `trust proxy` (le limiteur de débit voit sinon une seule IP).
+- Environnement sans accès direct à Internet (proxy d'entreprise) : `docker build --network host --build-context extra-ca=<dossier contenant le certificat racine .crt> --target api …` (le proxy doit aussi être joignable par le démon).
+- Vérifié (WP-25, voir `docs/wp/WP-25.md`) : construction des quatre cibles, démarrage du compose, connexion avec double authentification par le web, dépôt d'un document (S3 + worker), export PDF par Chromium du worker, téléchargement par URL présignée.
+
 ## Réinitialiser
 
 ```bash
@@ -165,19 +186,22 @@ pnpm services:down # arrête sans supprimer les données
 
 Le schéma de référence est `packages/config/src/env.ts` ; `.env.example` en donne les valeurs de développement. Les scripts `dev` et `start` des applications lisent `../../.env` s'il existe (`node --env-file-if-exists`). Une variable invalide ou manquante arrête le démarrage avec la liste des variables en cause. Toute nouvelle variable : schéma, `.env.example`, ce tableau.
 
-| Variable                                                       | Rôle                                                                               |
-| -------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `DATABASE_URL`, `DATABASE_TEST_URL`                            | PostgreSQL (base applicative, base de test)                                        |
-| `S3_*`                                                         | stockage objet : point d'accès, identifiants, buckets                              |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`                          | courrier                                                                           |
-| `WEB_PORT`, `API_PORT`, `COLLAB_PORT`, `API_URL`, `WEB_ORIGIN` | ports et URL des services                                                          |
-| `COLLAB_PUBLIC_URL`                                            | URL WebSocket du serveur de coédition vue du navigateur (WP-10)                    |
-| `SESSION_SECRET`, `COLLAB_JWT_SECRET`                          | secrets (32 caractères minimum), WP-05 et WP-10                                    |
-| `MASTER_KEY`                                                   | clé de chiffrement des clés API des fournisseurs IA (32 caractères minimum), WP-06 |
-| `AI_PROVIDER`, `ANTHROPIC_API_KEY`                             | fournisseur IA (`fake` par défaut)                                                 |
-| `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`                          | Chromium du rendu PDF du worker (optionnelle, WP-15)                               |
-| `AI_PROVIDER_OVERRIDE`, `AI_RECORD`, `AI_RECORDINGS_DIR`       | force le factice ; mode enregistrement ; dossier des enregistrements (WP-09)       |
-| `AI_PRICE_TABLE`, `AI_BASE_URL`                                | table de prix JSON (estimation du coût) ; URL de base du fournisseur (tests)       |
+| Variable                                                       | Rôle                                                                                                   |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `DATABASE_URL`, `DATABASE_TEST_URL`                            | PostgreSQL (base applicative, base de test)                                                            |
+| `S3_*`                                                         | stockage objet : point d'accès, identifiants, buckets                                                  |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`                          | courrier                                                                                               |
+| `WEB_PORT`, `API_PORT`, `COLLAB_PORT`, `API_URL`, `WEB_ORIGIN` | ports et URL des services                                                                              |
+| `COLLAB_PUBLIC_URL`                                            | URL WebSocket du serveur de coédition vue du navigateur (WP-10)                                        |
+| `SESSION_SECRET`, `COLLAB_JWT_SECRET`                          | secrets (32 caractères minimum), WP-05 et WP-10                                                        |
+| `MASTER_KEY`                                                   | clé de chiffrement des clés API des fournisseurs IA (32 caractères minimum), WP-06                     |
+| `AI_PROVIDER`, `ANTHROPIC_API_KEY`                             | fournisseur IA (`fake` par défaut)                                                                     |
+| `LOG_LEVEL`                                                    | niveau du journal pino : `fatal`, `error`, `warn`, `info` (défaut), `debug`, `trace`, `silent` (WP-25) |
+| `S3_PUBLIC_ENDPOINT`                                           | point d'accès S3 vu du navigateur, pour les URL présignées (WP-25) ; absent : `S3_ENDPOINT`            |
+| `ALLOW_DEMO_SECRETS`                                           | `1` autorise les secrets de démonstration en production (compose de démonstration seulement, WP-25)    |
+| `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`                          | Chromium du rendu PDF du worker (optionnelle, WP-15)                                                   |
+| `AI_PROVIDER_OVERRIDE`, `AI_RECORD`, `AI_RECORDINGS_DIR`       | force le factice ; mode enregistrement ; dossier des enregistrements (WP-09)                           |
+| `AI_PRICE_TABLE`, `AI_BASE_URL`                                | table de prix JSON (estimation du coût) ; URL de base du fournisseur (tests)                           |
 
 `POSTGRES_USER` et `POSTGRES_PASSWORD` ne servent qu'à docker compose.
 

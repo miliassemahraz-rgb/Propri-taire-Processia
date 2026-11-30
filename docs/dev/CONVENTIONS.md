@@ -27,9 +27,15 @@ La matrice autorisée est dans `packages/config/eslint/boundaries.mjs` et suit l
 - Les tests sont déterministes : fournisseur IA factice, horloge et identifiants injectés.
 - Un test d'acceptation de WP porte le nom du critère de la spécification.
 
+## Sécurité et journaux (WP-25)
+
+- **Toute route Nest déclare sa politique** : `@Can(action)` (matrice des droits), ou `@Public()`, `@SessionOnly()`, `@Authenticated()` (ADR 0032). `apps/api/src/policy/routes.test.ts` échoue sinon ; ajouter une exception à ses listes exige une décision.
+- **Journaux** : jamais de `console.*` ni de texte libre venant d'une requête ; passer par `Logger` de Nest (relié à pino, masqué). Ne journaliser que des identifiants, des codes et des durées ; jamais un contenu de mission, un courriel, un jeton ou une clé. Les erreurs de base de données (qui citent leurs paramètres) sont masquées par `maskText`.
+- Toute nouvelle table cloisonnée par `mission_id` s'ajoute à `PURGE_ORDER` (`apps/api/src/retention/retention.service.ts`) : un test le vérifie.
+
 ## Accessibilité (RGAA)
 
-HTML sémantique, `lang="fr"`, un seul `h1` par page, navigation au clavier, contrastes AA, lien d'évitement (WP-07). `eslint-plugin-jsx-a11y` est actif sur `apps/web` et `packages/ui`.
+HTML sémantique, `lang="fr"`, un seul `h1` par page, navigation au clavier, contrastes AA, lien d'évitement (WP-07). Une page nouvelle (`page.tsx`) est couverte par `e2e/tests/z-durcissement.spec.ts` sans rien ajouter (liste lue dans `apps/web/src/app`). Une jauge de progression d'exécution utilise `<ProgressMeter announce />` (annonce par palier, ADR 0035). `eslint-plugin-jsx-a11y` est actif sur `apps/web` et `packages/ui`.
 
 ## Git
 

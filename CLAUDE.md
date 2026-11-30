@@ -36,6 +36,8 @@ Processia analyse et cartographie les processus métier d'un client à partir de
 - **Accessibilité (RGAA)** : toute page nouvelle est couverte par un test axe-core sans violation `serious` ou `critical`.
 - **Frontières entre paquets** : dépendances strictement descendantes, imposées par ESLint (`packages/config/eslint/boundaries.mjs`). `@processia/ai` n'est jamais importé côté navigateur.
 - **Fournisseur IA factice par défaut** ; aucun appel réel sans clé configurée. N'écrire aucun identifiant de modèle IA en dur dans le code : il vient de la configuration.
+- **Chaque route Nest déclare sa politique** (`@Can`, `@Public`, `@SessionOnly` ou `@Authenticated`) : `apps/api/src/policy/routes.test.ts` échoue sinon (ADR 0032). **Aucun contenu de mission, courriel, jeton ni clé dans les journaux** : passer par `Logger` de Nest (pino, masqué), jamais `console.*`.
+- **Conservation** : toute table cloisonnée par `mission_id` s'ajoute à `PURGE_ORDER` (purge d'une mission, ADR 0033).
 - **Secrets** : jamais de vrai secret ni de `.env` dans git. `.env.example` ne contient que des valeurs de développement.
 
 ## Commandes
@@ -52,6 +54,7 @@ pnpm e2e                  # build du web et de l'API, base de test, Playwright (
 pnpm dev                  # tous les `dev` (web 3000, API 3001, collab 3002)
 pnpm services:up|down     # docker compose : postgres, minio, mailpit
 pnpm db:migrate           # migrations (rôles, schéma, RLS) ; pnpm db:seed pour les données de démonstration
+docker compose -f docker-compose.prod.yml up --build --wait   # images de production, démonstration (RUNBOOK)
 pnpm db:reset             # détruit les volumes, relance les services, migre
 ```
 
