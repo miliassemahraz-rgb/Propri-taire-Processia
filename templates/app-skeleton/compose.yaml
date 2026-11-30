@@ -113,6 +113,8 @@ services:
     build:
       context: .
       target: api
+      additional_contexts:
+        extra-ca: ${EXTRA_CA_DIR:-./docker/extra-ca}
     environment:
       <<: *app-env
       ALLOW_DEMO_SECRETS: 'true'
@@ -137,17 +139,30 @@ services:
     build:
       context: .
       target: worker
+      additional_contexts:
+        extra-ca: ${EXTRA_CA_DIR:-./docker/extra-ca}
     environment:
       <<: *app-env
       ALLOW_DEMO_SECRETS: 'true'
     depends_on:
       api:
         condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:53002').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 12
 
   web:
     build:
       context: .
       target: web
+      additional_contexts:
+        extra-ca: ${EXTRA_CA_DIR:-./docker/extra-ca}
       args:
         API_URL: http://api:53001
     environment:

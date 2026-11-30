@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Button, Loading, Message, PageHeading, TextField } from '../../components/ui';
@@ -97,8 +98,7 @@ export default function LoginPage() {
     <main id="contenu" tabIndex={-1} className="auth-main">
       <title>{t('login.title')}</title>
       <div className="auth-brand">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={branding.logo.src} alt={branding.logo.alt} />
+        <Image src={branding.logo.src} alt={branding.logo.alt} width={40} height={40} unoptimized />
         <span>{branding.name}</span>
       </div>
       {state.status === 'loading' ? <Loading /> : null}

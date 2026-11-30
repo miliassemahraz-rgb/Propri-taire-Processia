@@ -8,6 +8,8 @@ export default tseslint.config(
     ignores: ['**/node_modules/**', '**/dist/**', '**/.next/**', '**/*.test.ts', '**/*.test.tsx'],
   },
   {
+    // Les directives de désactivation des autres contrôles ne concernent pas celui-ci.
+    linterOptions: { reportUnusedDisableDirectives: 'off' },
     files: ['**/*.{ts,tsx,mjs,js}'],
     languageOptions: { parser: tseslint.parser },
     ...security.configs.recommended,

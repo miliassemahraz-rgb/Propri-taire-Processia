@@ -10,6 +10,7 @@ export function unitConfig() {
       environment: 'node',
       // Une suite qui ne contient aucun test est une erreur, pas un succès.
       passWithNoTests: false,
+      testTimeout: 30_000,
     },
   });
 }

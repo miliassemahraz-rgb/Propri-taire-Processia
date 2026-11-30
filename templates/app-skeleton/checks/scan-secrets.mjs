@@ -4,11 +4,20 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const config = JSON.parse(readFileSync(join(root, 'checks/secret-patterns.json'), 'utf8'));
+// `--root <dossier>` : contrôle un autre projet (tests des contrôles, bac à sable du runner).
+const rootFlag = process.argv.indexOf('--root');
+const root =
+  rootFlag > 0 && process.argv[rootFlag + 1]
+    ? resolve(process.argv[rootFlag + 1])
+    : resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const config = JSON.parse(
+  readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'secret-patterns.json'), 'utf8'),
+);
 const patterns = config.patterns.map((p) => ({
   name: p.name,
   regex: new RegExp(p.regex, p.flags ?? ''),
+  // Chemins où le motif ne s'applique pas (identifiants factices des tests).
+  skip: (p.skipPaths ?? []).map((source) => new RegExp(source)),
 }));
 const forbidden = config.forbiddenFiles.map((source) => new RegExp(source));
 
@@ -43,7 +52,8 @@ function walk(dir) {
     const lines = readFileSync(full, 'utf8').split('\n');
     lines.forEach((line, index) => {
       if (line.includes('secret-scan:allow')) return;
-      for (const { name, regex } of patterns) {
+      for (const { name, regex, skip } of patterns) {
+        if (skip.some((re) => re.test(rel))) continue;
         if (regex.test(line)) findings.push(`${rel}:${index + 1}: ${name}`);
       }
     });

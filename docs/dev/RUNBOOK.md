@@ -191,6 +191,25 @@ pnpm acceptance:live   # même scénario avec le fournisseur réel (manuel, paya
 - **Exécution réelle** : dans `.env` (jamais dans git), `ANTHROPIC_API_KEY=<clé>` et `ACCEPTANCE_AI_MODEL=<identifiant du modèle fourni par le fournisseur>` ; ne pas définir `AI_PROVIDER_OVERRIDE`. Le script refuse (code 2) sans clé ni modèle, en CI sans `AI_LIVE=1`, ou avec `AI_PROVIDER_OVERRIDE=fake`. La clé est saisie dans l'écran « Fournisseur IA » par le scénario. Après l'exécution : consulter la consommation chez le fournisseur et joindre le compte rendu à `docs/wp/WP-26.md` [PO-13].
 - **Ouverture dans Camunda Modeler** : reste manuelle, voir « Export BPMN : ouverture manuelle » (WP-24). Le scénario écrit les deux archives téléchargées dans `e2e/test-results/` (dossier `bpmn` de l'étape 8, vidé à la prochaine exécution) : on peut s'en servir.
 
+## Squelette des applications générées (WP-31)
+
+Projet autonome dans `templates/app-skeleton/` (ADR 0040 et 0041), hors du workspace, du lint et des tests de Processia. Il a son `pnpm install`, son lockfile et ses commandes :
+
+```bash
+cd templates/app-skeleton
+pnpm install
+pnpm check            # lint, typecheck, tests, liste blanche, secrets, analyse statique, audit, empreinte
+pnpm services:up      # projet compose app-skeleton : postgres 55432, minio 59000, mailpit 51025 / 58025
+pnpm test:int         # intégration (base `app` du compose du squelette, réinitialisée par les tests)
+PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/opt/pw-browsers/chromium pnpm e2e   # build, API 53001, worker 53002, web 53000
+docker compose up --build --wait -d && docker compose down -v           # pile complète
+```
+
+- Derrière un proxy d'entreprise : `EXTRA_CA_DIR=<dossier de .crt>` pour le build des images.
+- Modifier `checks/` ou un fichier de `CONTROL_FILES` : `node checks/fingerprint.mjs --write`, puis commiter `checks/MANIFEST.sha256`.
+- Ajouter une dépendance : décision tracée, mise à jour de `allowlist/dependencies.json` (version exacte).
+- Ne pas lancer `docker compose down -v` hors du dossier du squelette : les volumes de Processia (projet `processia`) sont distincts.
+
 ## Réinitialiser
 
 ```bash

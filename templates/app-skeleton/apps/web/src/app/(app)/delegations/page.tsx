@@ -129,10 +129,7 @@ export default function DelegationsPage() {
               </td>
               <td>
                 {row.delegator_id === myId && row.revoked_at === null ? (
-                  <Button
-                    variant="secondary"
-                    onClick={() => void revoke(row.id)}
-                  >
+                  <Button variant="secondary" onClick={() => void revoke(row.id)}>
                     {t('delegations.revoke', { name: row.delegate_name })}
                   </Button>
                 ) : null}

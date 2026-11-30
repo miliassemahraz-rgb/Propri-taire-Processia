@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -63,8 +64,13 @@ export function AppShell({ children }: { children: ReactNode }) {
     <>
       <header className="shell-header">
         <Link href="/tableau-de-bord" className="brand">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={branding.logo.src} alt={branding.logo.alt} />
+          <Image
+            src={branding.logo.src}
+            alt={branding.logo.alt}
+            width={32}
+            height={32}
+            unoptimized
+          />
           <span>{branding.name}</span>
         </Link>
         <nav className="shell-nav" aria-label={t('a11y.mainNav')}>

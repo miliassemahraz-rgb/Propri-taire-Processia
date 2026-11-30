@@ -42,7 +42,7 @@ export class PolicyGuard implements CanActivate {
 
     const request = context.switchToHttp().getRequest<AuthedRequest>();
     const token = readCookie(request.headers.cookie, SESSION_COOKIE);
-    if (token === undefined) throw unauthorized();
+    if (!token) throw unauthorized();
     const session = await this.sessions.resolve(token);
     if (session === null) throw unauthorized();
 

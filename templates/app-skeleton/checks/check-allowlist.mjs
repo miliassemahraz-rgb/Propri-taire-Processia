@@ -8,7 +8,12 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+// `--root <dossier>` : contrôle un autre projet (tests des contrôles, bac à sable du runner).
+const rootFlag = process.argv.indexOf('--root');
+const root =
+  rootFlag > 0 && process.argv[rootFlag + 1]
+    ? resolve(process.argv[rootFlag + 1])
+    : resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const allowlist = JSON.parse(readFileSync(join(root, 'allowlist/dependencies.json'), 'utf8'));
 const allowed = allowlist.packages;
 

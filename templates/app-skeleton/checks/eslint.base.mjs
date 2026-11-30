@@ -84,6 +84,15 @@ export function createConfig() {
       ignores: ['**/*.test.{ts,tsx}', '**/*.config.{ts,mjs,js}'],
       ...i18next.configs['flat/recommended'],
       rules: {
+        // Le texte brut entre balises n'est pas vu par i18next/no-literal-string (constaté avec
+        // typescript-eslint) : un sélecteur dédié le refuse.
+        'no-restricted-syntax': [
+          'error',
+          {
+            selector: 'JSXText[value=/[A-Za-zÀ-ÿ]{2,}/]',
+            message: 'Texte en dur interdit : passer par t() (apps/web/src/i18n).',
+          },
+        ],
         'i18next/no-literal-string': [
           'error',
           {
