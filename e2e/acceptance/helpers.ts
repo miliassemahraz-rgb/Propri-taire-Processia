@@ -41,7 +41,8 @@ export interface AcceptanceState {
   screens: string[];
 }
 
-const dir = fileURLToPath(new URL('../test-results/', import.meta.url));
+// Hors de `test-results/`, que Playwright vide à chaque exécution.
+const dir = fileURLToPath(new URL('../acceptance-results/', import.meta.url));
 export const STATE_FILE = `${dir}acceptance-state.json`;
 export const RESULT_FILE = `${dir}acceptance-increment-1.json`;
 

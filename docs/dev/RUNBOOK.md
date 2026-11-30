@@ -174,6 +174,20 @@ docker compose -f docker-compose.prod.yml down                  # arrête ; `dow
 - Environnement sans accès direct à Internet (proxy d'entreprise) : `docker build --network host --build-context extra-ca=<dossier contenant le certificat racine .crt> --target api …` (le proxy doit aussi être joignable par le démon).
 - Vérifié (WP-25, voir `docs/wp/WP-25.md`) : construction des quatre cibles, démarrage du compose, connexion avec double authentification par le web, dépôt d'un document (S3 + worker), export PDF par Chromium du worker, téléchargement par URL présignée.
 
+## Acceptation de l'incrément 1 (WP-26)
+
+```bash
+pnpm acceptance        # build, puis le scénario de bout en bout avec le fournisseur IA factice (moins de 15 minutes)
+pnpm acceptance:live   # même scénario avec le fournisseur réel (manuel, payant : moins de 10 € estimés)
+```
+
+- Le scénario (`e2e/acceptance/increment-1.spec.ts`, ADR 0036) suit les huit étapes de la fiche WP-26 : administration et comptes, coédition à deux, questionnement, livrables et validation du dossier, enchaînements et cartographie des 14 processus, AS-IS, diagnostic et TO-BE avec refus en cascade et alternative, exports et BPMN. Il crée son propre client, ses comptes et sa mission (suffixe unique) : il ne touche pas à la mission du seed. Il utilise `processia_test` (voir « Tests » pour `DATABASE_TEST_URL`) et les mêmes serveurs que `pnpm e2e` ; il exige le même Chromium (`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`), Mailpit et MinIO (`pnpm services:up`) et `xmllint`.
+- **Limite de débit** : les configurations Playwright fixent `AUTH_RATE_LIMIT_PER_MINUTE=3000` pour l'API des tests (30 par défaut). La variable est refusée au démarrage en production.
+- **Résultats** : `e2e/acceptance-results/acceptance-increment-1.json` (durée de chaque étape, écrans contrôlés par axe-core et la CSP) ; `e2e/acceptance-results/acceptance-state.json` (comptes, mission, codes des optimisations).
+- **Reprise (développement)** : démarrer la pile à la main (API, collab, worker, web sur `processia_test`, `E2E_BASE_URL=http://localhost:3000`), puis `ACCEPTANCE_START=<n> pnpm --filter @processia/e2e acceptance` rejoue à partir de l'étape n avec l'état de l'exécution précédente.
+- **Exécution réelle** : dans `.env` (jamais dans git), `ANTHROPIC_API_KEY=<clé>` et `ACCEPTANCE_AI_MODEL=<identifiant du modèle fourni par le fournisseur>` ; ne pas définir `AI_PROVIDER_OVERRIDE`. Le script refuse (code 2) sans clé ni modèle, en CI sans `AI_LIVE=1`, ou avec `AI_PROVIDER_OVERRIDE=fake`. La clé est saisie dans l'écran « Fournisseur IA » par le scénario. Après l'exécution : consulter la consommation chez le fournisseur et joindre le compte rendu à `docs/wp/WP-26.md` [PO-13].
+- **Ouverture dans Camunda Modeler** : reste manuelle, voir « Export BPMN : ouverture manuelle » (WP-24). Le scénario écrit les deux archives téléchargées dans `e2e/test-results/` (dossier `bpmn` de l'étape 8, vidé à la prochaine exécution) : on peut s'en servir.
+
 ## Réinitialiser
 
 ```bash
@@ -197,6 +211,8 @@ Le schéma de référence est `packages/config/src/env.ts` ; `.env.example` en d
 | `MASTER_KEY`                                                   | clé de chiffrement des clés API des fournisseurs IA (32 caractères minimum), WP-06                     |
 | `AI_PROVIDER`, `ANTHROPIC_API_KEY`                             | fournisseur IA (`fake` par défaut)                                                                     |
 | `LOG_LEVEL`                                                    | niveau du journal pino : `fatal`, `error`, `warn`, `info` (défaut), `debug`, `trace`, `silent` (WP-25) |
+| `AUTH_RATE_LIMIT_PER_MINUTE`                                   | appels par minute et par adresse sur `/auth/*` (30 par défaut) ; tests seulement, refusée en production (WP-26) |
+| `ACCEPTANCE_AI_MODEL`, `ACCEPTANCE_START`, `ACCEPTANCE_LIVE`   | modèle de `pnpm acceptance:live` ; reprise à l'étape n ; mode réel (posée par `acceptance:live`) (WP-26) |
 | `S3_PUBLIC_ENDPOINT`                                           | point d'accès S3 vu du navigateur, pour les URL présignées (WP-25) ; absent : `S3_ENDPOINT`            |
 | `ALLOW_DEMO_SECRETS`                                           | `1` autorise les secrets de démonstration en production (compose de démonstration seulement, WP-25)    |
 | `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`                          | Chromium du rendu PDF du worker (optionnelle, WP-15)                                                   |

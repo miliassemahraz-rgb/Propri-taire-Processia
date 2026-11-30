@@ -48,7 +48,7 @@ import {
  * chaque étape du scénario a au moins une action et une vérification dans l'interface.
  *
  * Reprise d'une exécution interrompue (développement) : `ACCEPTANCE_START=<n>` saute les étapes
- * avant n et recharge l'état de `e2e/test-results/acceptance-state.json`.
+ * avant n et recharge l'état de `e2e/acceptance-results/acceptance-state.json`.
  */
 test.describe.configure({ mode: 'serial' });
 
@@ -148,7 +148,9 @@ test.describe('Acceptation de l’incrément 1 (CDC 11.2)', () => {
       // Fournisseur IA du client : factice par défaut ; réel avec `pnpm acceptance:live`.
       await admin.goto('/administration/ia');
       await expect(admin.getByRole('heading', { level: 1, name: 'Fournisseur IA' })).toBeVisible();
-      await admin.getByRole('button', { name: /^Client/ }).click();
+      // Les listes déroulantes affichent leur valeur courante : client, puis fournisseur.
+      const selects = admin.getByRole('main').getByRole('button');
+      await selects.first().click();
       await admin.getByRole('option', { name: state.clientName }).click();
       await expect(admin.getByText('Aucune configuration enregistrée')).toBeVisible();
       if (LIVE) {
@@ -156,7 +158,7 @@ test.describe('Acceptation de l’incrément 1 (CDC 11.2)', () => {
         const model = process.env['ACCEPTANCE_AI_MODEL'] ?? '';
         expect(key, 'ANTHROPIC_API_KEY').not.toBe('');
         expect(model, 'ACCEPTANCE_AI_MODEL').not.toBe('');
-        await admin.getByRole('button', { name: /^Fournisseur/ }).click();
+        await selects.nth(1).click();
         await admin.getByRole('option', { name: 'Anthropic' }).click();
         await admin.getByLabel('Clé d’API').fill(key);
         await admin.getByLabel('Modèle par défaut').fill(model);
@@ -164,7 +166,7 @@ test.describe('Acceptation de l’incrément 1 (CDC 11.2)', () => {
           .getByLabel('J’ai lu la politique de données et je l’accepte au nom du cabinet.')
           .check();
       } else {
-        await admin.getByRole('button', { name: /^Fournisseur/ }).click();
+        await selects.nth(1).click();
         await admin.getByRole('option', { name: 'IA simulée (factice)' }).click();
       }
       await admin.getByRole('button', { name: 'Enregistrer la configuration' }).click();
@@ -263,38 +265,47 @@ test.describe('Acceptation de l’incrément 1 (CDC 11.2)', () => {
       await openAnalysis(pageA);
       await openAnalysis(pageB);
 
-      // Présence mutuelle.
-      await expect(
-        pageA.getByText(`${state.people.B.name} édite aussi cette mission.`),
-      ).toBeVisible();
-      await expect(
-        pageB.getByText(`${state.people.A.name} édite aussi cette mission.`),
-      ).toBeVisible();
-      const people = pageA.getByRole('list', { name: 'Personnes connectées à cette mission' });
-      await expect(people.getByRole('listitem')).toHaveCount(2);
+      // Présence mutuelle (le responsable, resté sur sa mission, est aussi connecté).
+      const peopleA = pageA.getByRole('list', { name: 'Personnes connectées à cette mission' });
+      const peopleB = pageB.getByRole('list', { name: 'Personnes connectées à cette mission' });
+      await expect(peopleA).toContainText(`${state.people.A.name} (vous)`, { timeout: 15_000 });
+      await expect(peopleA).toContainText(`${state.people.B.name}, connecté(e)`, {
+        timeout: 15_000,
+      });
+      await expect(peopleB).toContainText(`${state.people.B.name} (vous)`);
+      await expect(peopleB).toContainText(`${state.people.A.name}, connecté(e)`, {
+        timeout: 15_000,
+      });
       await screen(pageA, state, 'mission/analyse (coédition)');
       await screen(pageB, state, 'mission/analyse (second consultant)');
 
-      // A colle la première moitié de la description ; B la voit arriver.
+      // A colle la description sauf son dernier paragraphe ; B la voit arriver.
       const paragraphs = PILOT_DESCRIPTION.split('\n\n');
-      const half = Math.ceil(paragraphs.length / 2);
-      await paste(pageA, paragraphs.slice(0, half).join('\n\n'));
+      const last = paragraphs.pop() ?? '';
+      await paste(pageA, paragraphs.join('\n\n'));
       const editorA = pageA.getByRole('textbox', { name: EDITOR_NAME });
       const editorB = pageB.getByRole('textbox', { name: EDITOR_NAME });
       await expect(editorB).toContainText('Notes du consultant', { timeout: 5_000 });
 
-      // En même temps : A colle la seconde moitié en fin de texte, B ajoute une précision en tête.
+      // En même temps, en fin de texte : A colle le dernier paragraphe, B ajoute une précision.
+      // (Les ajouts restent en queue : ils ne déplacent pas les morceaux lus par l'extraction.)
       const complement = 'Précision de B : le cabinet emploie douze personnes.';
       await Promise.all([
         (async () => {
           await editorA.click();
           await pageA.keyboard.press('Control+End');
-          await paste(pageA, `\n\n${paragraphs.slice(half).join('\n\n')}`);
+          await editorA.evaluate((node, value) => {
+            const data = new DataTransfer();
+            data.setData('text/plain', value);
+            node.dispatchEvent(
+              new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+            );
+          }, `\n\n${last}`);
         })(),
         (async () => {
           await editorB.click();
-          await pageB.keyboard.press('Control+Home');
-          await pageB.keyboard.type(`${complement} `);
+          await pageB.keyboard.press('Control+End');
+          await pageB.keyboard.type(` ${complement}`);
         })(),
       ]);
 
@@ -1192,6 +1203,7 @@ test.describe('Acceptation de l’incrément 1 (CDC 11.2)', () => {
           pageA.getByRole('button', { name: `Télécharger le ZIP BPMN ${label}` }).click(),
         );
         expect(zip.filename).toMatch(new RegExp(`^bpmn-${scope}-.+-v\\d+\\.zip$`));
+        writeFileSync(join(outDir, zip.filename), zip.bytes);
         const archive = await JSZip.loadAsync(zip.bytes);
         const names = Object.keys(archive.files).filter((name) => name.endsWith('.bpmn'));
         expect(names).toContain('L0.bpmn');
