@@ -89,6 +89,8 @@
     "DIAGNOSTIC_IN_PROGRESS": "Le diagnostic est déjà en cours pour la mission. Patientez jusqu’à sa fin.",
     "NOTHING_TO_DIAGNOSE": "Il n’y a rien à diagnostiquer : l’AS-IS ne contient encore aucune tâche confirmée.",
     "OPTIMISATIONS_IN_PROGRESS": "La proposition d’optimisations est déjà en cours pour la mission. Patientez jusqu’à sa fin.",
+    "APP_PROPOSAL_IN_PROGRESS": "La proposition du modèle de l’application est déjà en cours pour la mission. Patientez jusqu’à sa fin.",
+    "APP_ALREADY_PROPOSED": "Le modèle de l’application a déjà été proposé : modifiez-le par le dialogue ou décidez de ses éléments.",
     "NOTHING_TO_OPTIMISE": "Il n’y a rien à optimiser : confirmez d’abord des constats du diagnostic qui n’ont pas encore d’optimisation.",
     "DEPENDENCY_CYCLE": "Cette optimisation est prise dans un cycle de dépendances : corrigez les dépendances avant de la confirmer.",
     "CASCADE_CHANGED": "La cascade du refus a changé depuis l’aperçu : relisez la liste des optimisations touchées avant de confirmer.",
@@ -197,6 +199,7 @@
       "mapping": "Cartographie",
       "diagnostic": "Diagnostic",
       "toBe": "TO-BE (préparation)",
+      "conception": "Conception",
       "exports": "Exports"
     },
     "mode": {
@@ -254,6 +257,7 @@
     "missionMapping": "Cartographie de la mission",
     "missionDiagnostic": "Diagnostic de la mission",
     "missionToBe": "TO-BE (préparation) de la mission",
+    "missionConception": "Conception de l’application de la mission",
     "missionExports": "Exports de la mission"
   },
   "notFound": {
@@ -2216,6 +2220,142 @@
       "help": "Seules les optimisations confirmées sont soumises ; le validateur les décide une à une, avec leurs dépendances sous les yeux.",
       "counts": "{confirmed} confirmées, {pending} à examiner.",
       "readOnly": "Seuls le responsable de mission et les consultants soumettent le TO-BE."
+    }
+  },
+  "application": {
+    "heading": "Conception de l’application",
+    "intro": "À partir du TO-BE validé, l’outil propose le modèle de l’application : entités, rôles, écrans, workflows, règles, droits, notifications, documents, indicateurs, exceptions, conservation et charte. Tout est une hypothèse : vous confirmez, corrigez ou rejetez chaque élément, ou vous le modifiez par le dialogue.",
+    "locked": "La conception de l’application démarre quand le client a validé le TO-BE.",
+    "lockedLink": "Suivre la validation",
+    "validatorNotice": "La conception de l’application est un travail de l’équipe Processia. Vous validerez ensuite le dossier de conception.",
+    "loading": "Chargement du modèle de l’application…",
+    "empty": "Le modèle de l’application n’a pas encore été proposé.",
+    "summary": "{total} éléments : {pending} à examiner, {confirmed} décidés. Version {version}.",
+    "toBeChanged": "Le TO-BE a changé depuis cette conception (version {from}, version actuelle {to}) : relisez les éléments qui en découlent.",
+    "run": "Proposer le modèle de l’application",
+    "runHelp": "Un appel d’IA lit le TO-BE clos et propose le modèle ; chaque élément est une hypothèse justifiée et rattachée aux éléments du TO-BE dont il découle.",
+    "started": "Proposition lancée.",
+    "progress": "Proposition en cours",
+    "progressText": "{percent} %",
+    "done": "Modèle de l’application proposé.",
+    "failed": "La proposition du modèle de l’application a échoué.",
+    "skippedHeading": "{count} élément(s) écarté(s) de la proposition",
+    "cancel": "Annuler",
+    "kinds": {
+      "app_entity": "Entités",
+      "app_role": "Rôles",
+      "app_screen": "Écrans",
+      "app_workflow": "Workflows",
+      "app_rule": "Règles",
+      "app_permission": "Droits",
+      "app_notification": "Notifications",
+      "app_document_type": "Types de documents",
+      "app_indicator": "Indicateurs",
+      "app_exception": "Exceptions",
+      "app_retention": "Conservation",
+      "app_branding": "Charte"
+    },
+    "tree": {
+      "label": "Éléments du modèle de l’application",
+      "group": "{kind} ({count})",
+      "hypothesis": "à examiner"
+    },
+    "issues": {
+      "heading": "Cohérence : {errors} erreur(s), {warnings} avertissement(s)",
+      "none": "Le modèle est cohérent : aucun constat.",
+      "severity": {
+        "error": "Erreur",
+        "warning": "Avertissement"
+      }
+    },
+    "detail": {
+      "select": "Choisissez un élément pour voir son origine et ses liens avec le TO-BE.",
+      "origin": "Origine",
+      "byAi": "proposé par l’outil",
+      "fromToBe": "Découle du TO-BE",
+      "noToBe": "Aucun élément du TO-BE rattaché.",
+      "collection": "{name} ({count})",
+      "confirm": "Confirmer",
+      "confirmLabel": "Confirmer {code}",
+      "correct": "Corriger",
+      "correctLabel": "Corriger {code}",
+      "reject": "Rejeter",
+      "rejectLabel": "Rejeter {code}",
+      "confirmed": "{code} confirmé.",
+      "corrected": "{code} corrigé et confirmé.",
+      "rejected": "{count} élément(s) rejeté(s)."
+    },
+    "reject": {
+      "title": "Rejeter {code}",
+      "body": "Le rejet retire l’élément du modèle et le garde dans l’historique. Les hypothèses qui en dépendent sont rejetées avec lui.",
+      "loading": "Calcul des éléments touchés…",
+      "blocked": "Ces éléments déjà décidés en dépendent : modifiez-les d’abord.",
+      "cascade": "{count} autre(s) élément(s) seront aussi rejetés :",
+      "reason": "Motif (facultatif)",
+      "confirm": "Rejeter"
+    },
+    "correct": {
+      "title": "Corriger {code}",
+      "label": "Libellé",
+      "description": "Description",
+      "save": "Corriger et confirmer"
+    },
+    "dialogue": {
+      "heading": "Modifier par le dialogue",
+      "help": "Demandez une modification en français. L’outil propose le changement avec son avant/après ; rien n’est appliqué avant que vous choisissiez « Appliquer ».",
+      "composer": "Votre demande",
+      "composerHelp": "Par exemple : ajoute un champ « Date d’échéance » à l’objet « Facture ».",
+      "send": "Envoyer",
+      "readOnly": "Seuls le responsable de mission et les consultants modifient le modèle.",
+      "role": {
+        "user": "Vous",
+        "assistant": "Outil",
+        "system": "Système"
+      },
+      "proposal": "Proposition de modification",
+      "preview": "Ce qui change si vous appliquez :",
+      "noChange": "Aucun changement.",
+      "warnings": "Cette modification crée des constats de cohérence :",
+      "change": {
+        "added": "Ajouté",
+        "modified": "Modifié",
+        "removed": "Supprimé"
+      },
+      "status": {
+        "pending": "En attente",
+        "applied": "Appliquée",
+        "discarded": "Abandonnée",
+        "stale": "Obsolète"
+      },
+      "adapted": "Aperçu recalculé sur la version {version} du modèle.",
+      "appliedVersion": "Appliquée : version {version}.",
+      "stale": "Le modèle a changé depuis cette proposition : elle ne s’applique plus telle quelle. Régénérez-la sur la version actuelle.",
+      "apply": "Appliquer",
+      "discard": "Abandonner",
+      "regenerate": "Régénérer",
+      "answered": "L’outil a répondu à votre question.",
+      "proposed": "Une proposition est prête.",
+      "applied": "Modification appliquée : version {version}.",
+      "discarded": "Proposition abandonnée."
+    },
+    "history": {
+      "heading": "Historique des versions",
+      "version": "Version {version}",
+      "rollback": "Revenir à la version {version}",
+      "rollbackLabel": "Revenir à la version {version} du modèle de l’application",
+      "confirmTitle": "Revenir à la version {version}",
+      "confirmBody": "Le modèle de la version {version} devient la version courante, dans une nouvelle version : l’historique est conservé.",
+      "confirm": "Revenir à cette version",
+      "rolledBack": "Retour à l’état précédent : version {version}.",
+      "cause": {
+        "proposal": "Proposition de l’outil",
+        "hypothesis_decision": "Décision sur une hypothèse",
+        "dialogue_edit": "Dialogue",
+        "manual_edit": "Modification manuelle",
+        "to_be_sync": "Mise à jour du TO-BE",
+        "validation": "Validation",
+        "rollback": "Retour arrière"
+      }
     }
   },
   "exportsPage": {

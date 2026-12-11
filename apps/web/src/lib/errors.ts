@@ -44,6 +44,8 @@ const TOBE_REASON_KEYS = {
   ALTERNATIVE_IN_PROGRESS: 'errors.ALTERNATIVE_IN_PROGRESS',
   NOT_SUBMITTED: 'errors.NOT_SUBMITTED',
   SUBMISSION_CLOSED: 'errors.SUBMISSION_CLOSED',
+  APP_PROPOSAL_IN_PROGRESS: 'errors.APP_PROPOSAL_IN_PROGRESS',
+  APP_ALREADY_PROPOSED: 'errors.APP_ALREADY_PROPOSED',
 } as const satisfies Record<string, MessageKey>;
 
 /** Message affichable pour une erreur quelconque (jamais le texte brut du serveur). */

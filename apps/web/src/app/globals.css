@@ -1219,3 +1219,48 @@ p {
   outline: 2px solid var(--pr-text);
   outline-offset: 1px;
 }
+
+/* Conception de l'application (WP-29) */
+.app-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 320px) 1fr;
+  gap: 16px;
+  align-items: start;
+}
+.app-tree-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--pr-radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.app-tree-item:hover {
+  background: var(--pr-surface-muted, rgba(127, 127, 127, 0.1));
+}
+.app-tree-item.is-selected {
+  border-color: var(--pr-focus, currentColor);
+  font-weight: 600;
+}
+.link-button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.app-dl-row {
+  display: contents;
+}
+@media (max-width: 800px) {
+  .app-layout {
+    grid-template-columns: 1fr;
+  }
+}
