@@ -576,6 +576,104 @@ export const yjsDocuments = pgTable('yjs_documents', {
   updatedAt: tstz('updated_at').notNull().defaultNow(),
 });
 
+// ---------------------------------------------------------------------------------------------
+// Génération du code de l'application (incrément 2, WP-33, ADR 0046)
+
+export const GENERATION_STATUSES = [
+  'planning',
+  'plan_ready',
+  'writing',
+  'checking',
+  'fixing',
+  'paused_budget',
+  'failed',
+  'completed',
+  'cancelled',
+] as const;
+
+/**
+ * Une génération du code d'une version du modèle de l'application. Une relance après une pause
+ * de budget crée une nouvelle ligne (`resumesId`) qui reprend le plan et le dépôt de la
+ * précédente avec un nouveau plafond : le coût cumulé d'une version est la somme des lignes.
+ */
+export const appGenerations = pgTable(
+  'app_generations',
+  {
+    id: pk(),
+    missionId: missionId(),
+    modelVersion: integer('model_version').notNull(),
+    previousModelVersion: integer('previous_model_version').notNull().default(0),
+    resumesId: uuid('resumes_id'),
+    status: text('status').notNull().default('planning'),
+    capEur: numeric('cap_eur', { precision: 12, scale: 4 }).notNull(),
+    spentEur: numeric('spent_eur', { precision: 12, scale: 6 }).notNull().default('0'),
+    estimateEur: numeric('estimate_eur', { precision: 12, scale: 4 }),
+    branch: text('branch').notNull(),
+    planSummary: text('plan_summary'),
+    fixRounds: jsonb('fix_rounds').$type<Record<string, number>>().notNull().default({}),
+    checksDue: boolean('checks_due').notNull().default(false),
+    errorCode: text('error_code'),
+    errorDetail: text('error_detail'),
+    jobId: text('job_id'),
+    createdBy: uuid('created_by').references(() => users.id),
+    createdAt: createdAt(),
+    updatedAt: tstz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ columns: [t.resumesId], foreignColumns: [t.id] }).onDelete('set null'),
+    index('app_generations_mission_idx').on(t.missionId, t.createdAt),
+    // Une seule génération active par mission (le plan attend la décision du consultant).
+    uniqueIndex('app_generations_active_uq')
+      .on(t.missionId)
+      .where(sql`${t.status} in ('planning', 'plan_ready', 'writing', 'checking', 'fixing')`),
+  ],
+);
+
+export const appGenerationTasks = pgTable(
+  'app_generation_tasks',
+  {
+    id: pk(),
+    missionId: missionId(),
+    generationId: uuid('generation_id')
+      .notNull()
+      .references(() => appGenerations.id, { onDelete: 'cascade' }),
+    seq: integer('seq').notNull(),
+    key: text('key').notNull(),
+    kind: text('kind').notNull(),
+    title: text('title').notNull(),
+    status: text('status').notNull().default('pending'),
+    plan: jsonb('plan').$type<Json>(),
+    commitSha: text('commit_sha'),
+    costEur: numeric('cost_eur', { precision: 12, scale: 6 }).notNull().default('0'),
+    aiCallId: uuid('ai_call_id').references(() => aiCalls.id, { onDelete: 'set null' }),
+    changedPaths: jsonb('changed_paths').$type<string[]>().notNull().default([]),
+    missingDependencies: jsonb('missing_dependencies').$type<string[]>().notNull().default([]),
+    error: text('error'),
+    updatedAt: tstz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('app_generation_tasks_seq_uq').on(t.generationId, t.seq)],
+);
+
+export const appGenerationChecks = pgTable(
+  'app_generation_checks',
+  {
+    id: pk(),
+    missionId: missionId(),
+    generationId: uuid('generation_id')
+      .notNull()
+      .references(() => appGenerations.id, { onDelete: 'cascade' }),
+    round: integer('round').notNull(),
+    status: text('status').notNull(),
+    revision: text('revision').notNull(),
+    /** Contrôles et fin de leur sortie (tronquée) : contenu du projet, jamais journalisé. */
+    report: jsonb('report').$type<Json>().notNull(),
+    reportKey: text('report_key'),
+    simulated: boolean('simulated').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [index('app_generation_checks_idx').on(t.generationId, t.round)],
+);
+
 /**
  * Tables cloisonnées par RLS (politique sur `mission_id`). Liste partagée par la migration RLS
  * (vérifiée par test) et par le test paramétré d'isolation.
@@ -584,6 +682,9 @@ export const MISSION_SCOPED_TABLES = [
   'model_versions',
   'app_models',
   'app_model_versions',
+  'app_generations',
+  'app_generation_tasks',
+  'app_generation_checks',
   'model_version_elements',
   'change_proposals',
   'dialogue_messages',

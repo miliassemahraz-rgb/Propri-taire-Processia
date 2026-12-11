@@ -50,6 +50,13 @@
       "when": 1796054664225,
       "tag": "0006_app_models",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797028056309,
+      "tag": "0008_app_generations",
+      "breakpoints": true
     }
   ]
 }

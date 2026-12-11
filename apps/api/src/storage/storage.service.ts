@@ -144,6 +144,20 @@ export class StorageService implements OnModuleDestroy {
     return `missions/${missionId}/`;
   }
 
+  /**
+   * Préfixes d'une mission par bucket. Les sources n'ont que `missions/<id>/` ; les artefacts
+   * portent aussi l'espace de travail de génération (`workspaces/<id>/`) et les rapports du runner
+   * (`runner/<id>/`), conservés avec la mission (ADR 0033, PO-363).
+   */
+  private missionPrefixes(missionId: string): { bucket: string; prefix: string }[] {
+    return [
+      { bucket: this.sourcesBucket, prefix: StorageService.missionPrefix(missionId) },
+      { bucket: this.artifactsBucket, prefix: StorageService.missionPrefix(missionId) },
+      { bucket: this.artifactsBucket, prefix: `workspaces/${missionId}/` },
+      { bucket: this.artifactsBucket, prefix: `runner/${missionId}/` },
+    ];
+  }
+
   /** Clés des objets d'une mission dans un bucket (liste paginée). */
   private async listKeys(bucket: string, prefix: string): Promise<string[]> {
     const keys: string[] = [];
@@ -160,12 +174,10 @@ export class StorageService implements OnModuleDestroy {
 
   /** Nombre d'objets d'une mission (sources et exports) : sert à vérifier une purge. */
   async countMissionObjects(missionId: string): Promise<number> {
-    const prefix = StorageService.missionPrefix(missionId);
-    const [sources, artifacts] = await Promise.all([
-      this.listKeys(this.sourcesBucket, prefix),
-      this.listKeys(this.artifactsBucket, prefix),
-    ]);
-    return sources.length + artifacts.length;
+    const lists = await Promise.all(
+      this.missionPrefixes(missionId).map(({ bucket, prefix }) => this.listKeys(bucket, prefix)),
+    );
+    return lists.reduce((n, keys) => n + keys.length, 0);
   }
 
   /**
@@ -173,9 +185,8 @@ export class StorageService implements OnModuleDestroy {
    * ne référence plus (WP-25, purge). Idempotent. Retourne le nombre d'objets supprimés.
    */
   async deleteMissionObjects(missionId: string): Promise<number> {
-    const prefix = StorageService.missionPrefix(missionId);
     let deleted = 0;
-    for (const bucket of [this.sourcesBucket, this.artifactsBucket]) {
+    for (const { bucket, prefix } of this.missionPrefixes(missionId)) {
       const keys = await this.listKeys(bucket, prefix);
       for (let i = 0; i < keys.length; i += 1000) {
         const batch = keys.slice(i, i + 1000);
