@@ -1,0 +1,6 @@
+import { Module } from '@nestjs/common';
+import { DossierClientsController } from './dossier-clients.controller.js';
+import { DossierClientsService } from './dossier-clients.service.js';
+
+@Module({ controllers: [DossierClientsController], providers: [DossierClientsService] })
+export class DossierClientsModule {}

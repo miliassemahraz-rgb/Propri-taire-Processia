@@ -17,7 +17,7 @@ export default function globalSetup(): (() => void) | undefined {
     ['--env-file=.env.example', '--env-file-if-exists=.env', 'apps/api/dist/worker.js'],
     {
       cwd: root,
-      env: { ...process.env, ...testDbEnv, NODE_ENV: 'development' },
+      env: { ...process.env, ...testDbEnv, NODE_ENV: 'development', APPGEN_CHECKS: 'simulated' },
       stdio: 'inherit',
     },
   );

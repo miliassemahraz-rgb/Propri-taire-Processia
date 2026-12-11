@@ -1,0 +1,63 @@
+'use client';
+
+import { Badge, DataTable, Loading, Message, PageHeading } from '../../../components/ui';
+import { t } from '../../../i18n';
+import { errorText } from '../../../lib/api';
+import { formatDate } from '../../../lib/format';
+import { useApiData } from '../../../lib/use-api-data';
+
+interface DossierClientRow {
+  id: string;
+  client_name: string;
+  fiscal_year: number;
+  periodicity: 'monthly' | 'quarterly' | 'annual';
+  manager_name: string;
+  assignee_name: string | null;
+  due_date: string;
+  control_level: 'standard' | 'reinforced';
+}
+
+export default function DossierClientsPage() {
+  const list = useApiData<{ dossierClients: DossierClientRow[] }>('/dossier-clients');
+
+  return (
+    <>
+      <title>{t('dossierClients.title')}</title>
+      <PageHeading>{t('dossierClients.title')}</PageHeading>
+      {list.error === undefined ? null : <Message kind="error">{errorText(list.error)}</Message>}
+      {list.loading && list.data === undefined ? <Loading /> : null}
+      {list.data === undefined ? null : list.data.dossierClients.length === 0 ? (
+        <p>{t('dossierClients.empty')}</p>
+      ) : (
+        <DataTable
+          caption={t('dossierClients.caption')}
+          head={[
+            t('dossierClients.client'),
+            t('dossierClients.fiscalYear'),
+            t('dossierClients.periodicity'),
+            t('dossierClients.manager'),
+            t('dossierClients.assignee'),
+            t('dossierClients.dueDate'),
+            t('dossierClients.controlLevel'),
+          ]}
+        >
+          {list.data.dossierClients.map((row) => (
+            <tr key={row.id}>
+              <td>{row.client_name}</td>
+              <td>{row.fiscal_year}</td>
+              <td>{t(`dossierClients.periodicity_${row.periodicity}`)}</td>
+              <td>{row.manager_name}</td>
+              <td>{row.assignee_name ?? t('common.none')}</td>
+              <td>{formatDate(row.due_date)}</td>
+              <td>
+                <Badge tone={row.control_level === 'reinforced' ? 'warn' : 'neutral'}>
+                  {t(`dossierClients.level_${row.control_level}`)}
+                </Badge>
+              </td>
+            </tr>
+          ))}
+        </DataTable>
+      )}
+    </>
+  );
+}

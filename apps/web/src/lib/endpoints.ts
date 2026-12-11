@@ -43,6 +43,9 @@ import {
   type ProposeAlternativeResult,
   type ToBeReviewDto,
   type DiagnosticOverviewDto,
+  type GenerationDetailDto,
+  type GenerationDto,
+  type GenerationOverviewDto,
   type OptimisationsOverviewDto,
   type StartDiagnosticResult,
   type StartOptimisationsResult,
@@ -357,6 +360,40 @@ export const endpoints = {
       method: 'POST',
       body: {},
       schema: typed<StartDiagnosticResult>(),
+    }),
+
+  // Génération du code de l'application (WP-33)
+  generationOverview: (id: string) =>
+    apiRequest(`/missions/${id}/application/generations`, {
+      schema: typed<GenerationOverviewDto>(),
+    }),
+  generation: (id: string, generationId: string) =>
+    apiRequest(`/missions/${id}/application/generations/${generationId}`, {
+      schema: typed<GenerationDetailDto>(),
+    }),
+  startGeneration: (id: string, capEur?: number) =>
+    apiRequest(`/missions/${id}/application/generations`, {
+      method: 'POST',
+      body: capEur === undefined ? {} : { capEur },
+      schema: typed<GenerationDto>(),
+    }),
+  approveGeneration: (id: string, generationId: string) =>
+    apiRequest(`/missions/${id}/application/generations/${generationId}/approve`, {
+      method: 'POST',
+      body: {},
+      schema: typed<GenerationDto>(),
+    }),
+  resumeGeneration: (id: string, generationId: string, capEur?: number) =>
+    apiRequest(`/missions/${id}/application/generations/${generationId}/resume`, {
+      method: 'POST',
+      body: capEur === undefined ? {} : { capEur },
+      schema: typed<GenerationDto>(),
+    }),
+  cancelGeneration: (id: string, generationId: string) =>
+    apiRequest(`/missions/${id}/application/generations/${generationId}/cancel`, {
+      method: 'POST',
+      body: {},
+      schema: typed<GenerationDto>(),
     }),
 
   // Optimisations du TO-BE (WP-22)

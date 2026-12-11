@@ -1,0 +1,23 @@
+import { Body, Controller, Get, Inject, Post, Req } from '@nestjs/common';
+import { authOf, type AuthedRequest } from '../auth/auth-context.js';
+import { parse } from '../common/validate.js';
+import { Can } from '../policy/decorators.js';
+import { createDossierClientSchema } from './dossier-client.schema.js';
+import { DossierClientsService } from './dossier-clients.service.js';
+
+@Controller('dossier-clients')
+export class DossierClientsController {
+  constructor(@Inject(DossierClientsService) private readonly service: DossierClientsService) {}
+
+  @Get()
+  @Can('dossier_client.read')
+  async list() {
+    return { dossierClients: await this.service.list() };
+  }
+
+  @Post()
+  @Can('dossier_client.create')
+  create(@Req() request: AuthedRequest, @Body() body: unknown) {
+    return this.service.create(authOf(request), parse(createDossierClientSchema, body));
+  }
+}

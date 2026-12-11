@@ -1,0 +1,179 @@
+import { loadPrompt } from '../prompts.js';
+import type { PipelineDef } from '../runner.js';
+import type { SemanticIssue } from '../errors.js';
+import { pathRefusal } from '../appgen/paths.js';
+import {
+  codeFixSchema,
+  codePlanSchema,
+  codeWriteSchema,
+  type CodeFix,
+  type CodePlan,
+  type CodeWrite,
+  type FileChange,
+  type PlanTask,
+} from '../appgen/schemas.js';
+
+/** Fichier joint au contexte (voisin, fichier en cause) : contenu actuel, déjà borné par l'appelant. */
+export interface ContextFile {
+  path: string;
+  content: string;
+}
+
+const block = (name: string, value: unknown): string =>
+  `<${name}>\n${typeof value === 'string' ? value : JSON.stringify(value, null, 1)}\n</${name}>`;
+
+// ------------------------------------------------------------------ code.plan
+
+export interface CodePlanInput {
+  /** `diffAppModel(précédent, courant)`. */
+  diff: unknown;
+  /** Éléments ajoutés ou modifiés, en JSON (réduits aux propriétés utiles). */
+  elements: unknown[];
+  /** Fichiers actuels du projet (chemins seulement). */
+  tree: string[];
+  /** CONVENTIONS.md du projet. */
+  conventions: string;
+}
+
+function checkPlan(plan: CodePlan): SemanticIssue[] {
+  const issues: SemanticIssue[] = [];
+  const seen = new Set<string>();
+  plan.tasks.forEach((task, index) => {
+    if (seen.has(task.key)) {
+      issues.push({ path: `tasks.${index}.key`, message: `clé de tâche en double : ${task.key}` });
+    }
+    seen.add(task.key);
+    for (const file of task.files) {
+      const refusal = pathRefusal(file.path);
+      if (refusal !== null) {
+        issues.push({
+          path: `tasks.${index}.files`,
+          message: `${refusal} : ${file.path} ne peut pas être planifié`,
+        });
+      }
+    }
+  });
+  return issues;
+}
+
+export const codePlanPipeline: PipelineDef<CodePlanInput, CodePlan> = {
+  name: 'code.plan',
+  version: '1',
+  schemaName: 'CodePlan',
+  outputSchema: codePlanSchema,
+  buildRequest: (input) => ({
+    system: loadPrompt('code.plan'),
+    context: input.conventions,
+    messages: [
+      {
+        role: 'user',
+        content: [
+          '<donnees>',
+          block('difference', input.diff),
+          block('elements', input.elements),
+          block('arborescence', input.tree.join('\n')),
+          '</donnees>',
+        ].join('\n'),
+      },
+    ],
+    maxOutputTokens: 12_000,
+    effort: 'high',
+  }),
+  semanticCheck: (output) => checkPlan(output),
+};
+
+// ------------------------------------------------------------------ code.write
+
+export interface CodeWriteInput {
+  task: PlanTask;
+  /** Éléments du modèle réalisés par la tâche (contexte réduit). */
+  elements: unknown[];
+  conventions: string;
+  /** Fichiers de la tâche (contenu actuel) et fichiers voisins. */
+  neighbors: ContextFile[];
+}
+
+function checkChanges(changes: readonly FileChange[]): SemanticIssue[] {
+  const issues: SemanticIssue[] = [];
+  changes.forEach((change, index) => {
+    const refusal = pathRefusal(change.path);
+    if (refusal !== null) {
+      issues.push({ path: `changes.${index}.path`, message: `${refusal} : ${change.path}` });
+    }
+  });
+  return issues;
+}
+
+export const codeWritePipeline: PipelineDef<CodeWriteInput, CodeWrite> = {
+  name: 'code.write',
+  version: '1',
+  schemaName: 'CodeWrite',
+  outputSchema: codeWriteSchema,
+  buildRequest: (input) => ({
+    system: loadPrompt('code.write'),
+    context: input.conventions,
+    messages: [
+      {
+        role: 'user',
+        content: [
+          '<donnees>',
+          block('tache', input.task),
+          block('elements', input.elements),
+          ...input.neighbors.map(
+            (file) => `<fichier chemin="${file.path}">\n${file.content}\n</fichier>`,
+          ),
+          '</donnees>',
+        ].join('\n'),
+      },
+    ],
+    maxOutputTokens: 32_000,
+    effort: 'medium',
+  }),
+  semanticCheck: (output) => checkChanges(output.changes),
+};
+
+// ------------------------------------------------------------------ code.fix
+
+export interface CodeFixInput {
+  /** Contrôle en échec : commande, état et fin de sa sortie. */
+  check: { command: string; script?: string; status: string; output: string };
+  files: ContextFile[];
+  conventions: string;
+  /** Tour de correction, à partir de 1. */
+  round: number;
+  maxRounds: number;
+}
+
+export const codeFixPipeline: PipelineDef<CodeFixInput, CodeFix> = {
+  name: 'code.fix',
+  version: '1',
+  schemaName: 'CodeFix',
+  outputSchema: codeFixSchema,
+  buildRequest: (input) => ({
+    system: loadPrompt('code.fix'),
+    context: input.conventions,
+    messages: [
+      {
+        role: 'user',
+        content: [
+          '<donnees>',
+          block('tour', `${input.round} sur ${input.maxRounds}`),
+          block('controle', input.check),
+          ...input.files.map(
+            (file) => `<fichier chemin="${file.path}">\n${file.content}\n</fichier>`,
+          ),
+          '</donnees>',
+        ].join('\n'),
+      },
+    ],
+    maxOutputTokens: 24_000,
+    effort: 'medium',
+  }),
+  semanticCheck: (output) => checkChanges(output.changes),
+};
+
+export const CODE_PIPELINES = {
+  plan: codePlanPipeline,
+  write: codeWritePipeline,
+  fix: codeFixPipeline,
+} as const;

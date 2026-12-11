@@ -217,6 +217,15 @@ pnpm services:up && pnpm --filter @processia/runner build && pnpm --filter @proc
 - **Tests** : `pnpm exec vitest run apps/runner` (sans Docker) ; `pnpm exec vitest run --config vitest.int.config.ts apps/runner` (Docker, l'image `processia-runner-build:1`, `postgres:17`, MinIO et `node:22-bookworm-slim` en local ; `pnpm services:up` pour la file). Les tests utilisent le préfixe `runner-test-` et un faux registre npm ; aucune sortie vers Internet. Le projet d'exemple est `apps/runner/fixtures/sample-app`.
 - **Kubernetes** : `RUNNER_DRIVER=kubernetes` est refusé jusqu'à WP-41 (correspondance prévue dans l'ADR 0042).
 
+## Génération du code de l'application (WP-33)
+
+L'agent (`packages/appgen`) écrit le code dans un dépôt Git par mission (bundle dans S3, `workspaces/<mission>/repo.bundle`), tâche par tâche, et fait passer les contrôles par le runner (ADR 0046 et 0047). Il s'exécute dans le **worker** (`apps/api/dist/worker.js`), qui exige le CLI `git` ; le runner doit tourner pour les contrôles réels.
+
+- **Variables** : `APPGEN_BUDGET_EUR` (20, plafond proposé par génération), `APPGEN_CHECKS` (`runner` par défaut ; `simulated` : contrôles sans conteneur pour la démonstration et les E2E, refusé en production), `APPGEN_SKELETON_DIR` (par défaut `templates/app-skeleton` à la racine du dépôt), `APPGEN_CHECK_WAIT_SECONDS` (3300). Le fournisseur factice rejoue la génération enregistrée du pilote ; les modèles et tarifs viennent de la configuration IA du client (`AI_PRICE_TABLE`).
+- **Phase** : les routes `missions/:id/application/generations` exigent la phase `generation` (pas encore posée par l'interface : WP-30). Pour essayer à la main : poser le modèle de l'application, puis `update missions set phase = 'generation'`.
+- **Tests** : `pnpm exec vitest run packages/appgen` (agent, sans service) ; `pnpm exec vitest run --config vitest.int.config.ts apps/api/src/generation` (base, S3, contrôles simulés) ; `APPGEN_RUNNER_INT=1 … generation-runner.int.test.ts` (vrai runner, Docker, registre npm joignable depuis l'hôte ; désactivé tant que [PO-385] n'est pas tranchée) ; E2E `e2e/tests/z-generation.spec.ts`.
+- **Reprise** : une génération en pause (plafond) ou en échec se relance depuis la page (nouveau plafond) ; les tâches faites ne sont pas refaites.
+
 ## Squelette des applications générées (WP-31)
 
 Projet autonome dans `templates/app-skeleton/` (ADR 0040 et 0041), hors du workspace, du lint et des tests de Processia. Il a son `pnpm install`, son lockfile et ses commandes :

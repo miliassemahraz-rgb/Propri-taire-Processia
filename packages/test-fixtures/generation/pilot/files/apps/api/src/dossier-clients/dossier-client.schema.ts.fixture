@@ -1,0 +1,38 @@
+import { z } from 'zod';
+
+/** Périodicités du dossier client (objet `dossier` du modèle de l'application). */
+export const PERIODICITIES = ['monthly', 'quarterly', 'annual'] as const;
+export type Periodicity = (typeof PERIODICITIES)[number];
+
+/** Niveaux de contrôle appliqués au dossier. */
+export const CONTROL_LEVELS = ['standard', 'reinforced'] as const;
+export type ControlLevel = (typeof CONTROL_LEVELS)[number];
+
+export const createDossierClientSchema = z.object({
+  clientName: z.string().trim().min(1).max(200),
+  fiscalYear: z.number().int().min(2000).max(2100),
+  periodicity: z.enum(PERIODICITIES),
+  managerName: z.string().trim().min(1).max(200),
+  assigneeName: z.string().trim().min(1).max(200).optional(),
+  dueDate: z.iso.date(),
+  controlLevel: z.enum(CONTROL_LEVELS).default('standard'),
+});
+export type CreateDossierClientInput = z.infer<typeof createDossierClientSchema>;
+
+/** Ligne de la table `client_files`, telle que lue en base. */
+export interface DossierClientRow {
+  id: string;
+  client_name: string;
+  fiscal_year: number;
+  periodicity: Periodicity;
+  manager_name: string;
+  assignee_name: string | null;
+  due_date: string;
+  control_level: ControlLevel;
+  created_at: Date;
+}
+
+/** Vrai si l'échéance est dépassée à la date donnée (format `AAAA-MM-JJ`). */
+export function isOverdue(dueDate: string, today: string): boolean {
+  return dueDate < today;
+}

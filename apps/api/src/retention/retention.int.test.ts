@@ -89,6 +89,13 @@ async function populate(missionId: string, suffix: string): Promise<void> {
     Buffer.from('x'),
     'text/plain',
   );
+  // Espace de travail de génération et rapports du runner (WP-33, PO-363) : purgés avec la mission.
+  await storage.putArtifact(`workspaces/${missionId}/repo.bundle`, Buffer.from('b'), 'text/plain');
+  await storage.putArtifact(
+    `runner/${missionId}/t-${suffix}/report.json`,
+    Buffer.from('{}'),
+    'text/plain',
+  );
   const id = (n: number) => `00000000-0000-7000-8000-${suffix}${String(n).padStart(10, '0')}`;
 
   await q(
@@ -116,6 +123,18 @@ async function populate(missionId: string, suffix: string): Promise<void> {
   await q(
     `insert into app_model_versions (mission_id, version, snapshot, cause, ai_call_id) values ($1, 1, '{}', 'proposal', $2)`,
     [missionId, id(2)],
+  );
+  await q(
+    `insert into app_generations (id, mission_id, model_version, cap_eur, branch) values ($1, $2, 1, 20, 'gen/v1')`,
+    [id(5), missionId],
+  );
+  await q(
+    `insert into app_generation_tasks (mission_id, generation_id, seq, key, kind, title, ai_call_id) values ($1, $2, 1, 'T01', 'write', 'Tâche', $3)`,
+    [missionId, id(5), id(2)],
+  );
+  await q(
+    `insert into app_generation_checks (mission_id, generation_id, round, status, revision, report) values ($1, $2, 1, 'passed', 'abc', '{}')`,
+    [missionId, id(5)],
   );
   await q(
     `insert into model_version_elements (mission_id, version, element_id, change) values ($1, 9001, 'E1', 'added')`,
@@ -217,14 +236,14 @@ describe('conservation et purge (WP-25)', () => {
     );
     await populate(MISSION, '0a');
     await populate(OTHER, '0b');
-    expect(await storage.countMissionObjects(MISSION)).toBe(3);
+    expect(await storage.countMissionObjects(MISSION)).toBe(5);
 
     // Mauvaise confirmation : rien n'est supprimé.
     const wrong = await adminClient.call('POST', `/missions/${MISSION}/purge`, {
       confirmName: 'Autre nom',
     });
     expect(wrong.status).toBe(400);
-    expect(await storage.countMissionObjects(MISSION)).toBe(3);
+    expect(await storage.countMissionObjects(MISSION)).toBe(5);
 
     // Exécution en cours : purge refusée.
     await pool.query(
@@ -243,7 +262,7 @@ describe('conservation et purge (WP-25)', () => {
     const res = await adminClient.call('POST', `/missions/${MISSION}/purge`, { confirmName: name });
     expect(res.status).toBe(200);
     const report = res.body as PurgeReport;
-    expect(report.objects).toBe(3);
+    expect(report.objects).toBe(5);
     for (const table of MISSION_SCOPED_TABLES) expect(report.rows[table], table).toBeGreaterThan(0);
 
     // Critère 2 : aucune ligne cloisonnée, aucun objet S3 sous le préfixe.
@@ -272,7 +291,7 @@ describe('conservation et purge (WP-25)', () => {
       );
       expect(left.rows[0].n, table).toBeGreaterThan(0);
     }
-    expect(await storage.countMissionObjects(OTHER)).toBe(3);
+    expect(await storage.countMissionObjects(OTHER)).toBe(5);
 
     // Trace minimale : identifiants et compteurs, ni le nom ni un contenu.
     const trace = await pool.query(

@@ -1,0 +1,58 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { AuditService } from '../audit/audit.service.js';
+import type { AuthContext } from '../auth/auth-context.js';
+import { conflict } from '../common/errors.js';
+import { DbService } from '../db/db.service.js';
+import type { CreateDossierClientInput, DossierClientRow } from './dossier-client.schema.js';
+
+const COLUMNS = `id, client_name, fiscal_year, periodicity, manager_name, assignee_name,
+  to_char(due_date, 'YYYY-MM-DD') AS due_date, control_level, created_at`;
+
+/** Dossiers clients du portefeuille du cabinet (objet `dossier` du modèle de l'application). */
+@Injectable()
+export class DossierClientsService {
+  constructor(
+    @Inject(DbService) private readonly db: DbService,
+    @Inject(AuditService) private readonly audit: AuditService,
+  ) {}
+
+  list(): Promise<DossierClientRow[]> {
+    return this.db.query<DossierClientRow>(
+      `SELECT ${COLUMNS} FROM client_files ORDER BY due_date ASC, client_name ASC`,
+    );
+  }
+
+  async create(auth: AuthContext, input: CreateDossierClientInput): Promise<DossierClientRow> {
+    const existing = await this.db.one<{ id: string }>(
+      'SELECT id FROM client_files WHERE client_name = $1 AND fiscal_year = $2',
+      [input.clientName, input.fiscalYear],
+    );
+    if (existing !== undefined) throw conflict('DOSSIER_CLIENT_EXISTS');
+    const created = await this.db.one<DossierClientRow>(
+      `INSERT INTO client_files
+         (client_name, fiscal_year, periodicity, manager_name, assignee_name, due_date,
+          control_level, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       RETURNING ${COLUMNS}`,
+      [
+        input.clientName,
+        input.fiscalYear,
+        input.periodicity,
+        input.managerName,
+        input.assigneeName ?? null,
+        input.dueDate,
+        input.controlLevel,
+        auth.userId,
+      ],
+    );
+    if (created === undefined) throw new Error('Insertion du dossier client impossible.');
+    await this.audit.record({
+      actorId: auth.userId,
+      action: 'dossier_client.created',
+      entityType: 'dossier_client',
+      entityId: created.id,
+      details: { fiscalYear: input.fiscal_year },
+    });
+    return created;
+  }
+}

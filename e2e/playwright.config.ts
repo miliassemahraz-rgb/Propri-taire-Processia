@@ -34,7 +34,13 @@ export default defineConfig({
           cwd: root,
           // Limite d'appels de `/auth/*` élevée pour les parcours (jamais en production : `loadEnv`
           // la refuse) : sans elle, les connexions en série attendent la fin de la fenêtre de 60 s.
-          env: { ...testDbEnv, NODE_ENV: 'development', AUTH_RATE_LIMIT_PER_MINUTE: '3000' },
+          env: {
+            ...testDbEnv,
+            NODE_ENV: 'development',
+            AUTH_RATE_LIMIT_PER_MINUTE: '3000',
+            // Contrôles simulés (WP-33) : le runner Docker n'est pas lancé par les parcours.
+            APPGEN_CHECKS: 'simulated',
+          },
           url: 'http://localhost:3001/health',
           reuseExistingServer: false,
           timeout: 60_000,

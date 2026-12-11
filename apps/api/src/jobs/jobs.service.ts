@@ -13,6 +13,10 @@ export const JOB_QUEUES = {
   analysisDiagnostic: 'analysis.diagnostic',
   analysisOptimisations: 'analysis.optimisations',
   exportCreate: 'export.create',
+  /** Génération du code d'une application (plan, écriture, contrôles) : WP-33. */
+  appgenGenerate: 'appgen.generate',
+  /** Tâches du runner (WP-32) : le producteur crée la file avec les mêmes options que le runner. */
+  appgenRun: 'appgen.run',
 } as const;
 export type JobQueue = (typeof JOB_QUEUES)[keyof typeof JOB_QUEUES];
 
@@ -45,6 +49,13 @@ export class JobsService implements OnModuleDestroy {
     return boss.send(queue, data, options);
   }
 
+  /** État et sortie d'une tâche (suivi du runner) ; `null` si elle n'existe plus. */
+  async getJob(queue: JobQueue, id: string): Promise<{ state: string; output: unknown } | null> {
+    const boss = await this.ensureStarted();
+    const job = await boss.getJobById(queue, id);
+    return job === null ? null : { state: job.state, output: job.output };
+  }
+
   /** Démarre la consommation de toutes les files enregistrées (processus worker). */
   async startConsuming(): Promise<void> {
     const boss = await this.ensureStarted();
@@ -73,7 +84,13 @@ export class JobsService implements OnModuleDestroy {
     boss.on('error', (error: Error) => this.logger.error(error.message));
     await boss.start();
     for (const queue of Object.values(JOB_QUEUES)) {
-      await boss.createQueue(queue, { retryLimit: 2, retryDelay: 5, retryBackoff: true });
+      // Génération et exécution de code : jamais rejouées sans décision (reprise explicite).
+      await boss.createQueue(
+        queue,
+        queue === JOB_QUEUES.appgenGenerate || queue === JOB_QUEUES.appgenRun
+          ? { retryLimit: 0, expireInSeconds: 4 * 3600 }
+          : { retryLimit: 2, retryDelay: 5, retryBackoff: true },
+      );
     }
     this.boss = boss;
     return boss;
