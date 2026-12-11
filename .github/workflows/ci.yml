@@ -73,6 +73,14 @@ jobs:
       - name: Services (postgres, minio, mailpit)
         run: docker compose up -d --wait
 
+      - name: Image de construction du runner (bac à sable, WP-32)
+        run: pnpm --filter @processia/runner image:build
+
+      - name: Images des services éphémères du runner
+        run: |
+          docker pull -q postgres:17
+          docker pull -q node:22-bookworm-slim
+
       - name: Tests d'intégration
         run: pnpm test:int
 
