@@ -2377,6 +2377,7 @@
       }
     },
     "detail": {
+      "panelTitle": "Détail de l’élément {code}",
       "select": "Choisissez un élément pour voir son origine et ses liens avec le TO-BE.",
       "origin": "Origine",
       "byAi": "proposé par l’outil",

@@ -301,6 +301,65 @@ test.describe('Conception de l’application', () => {
     await context.close();
   });
 
+  test('mise en page : pas de défilement horizontal, détail visible, panneau sur téléphone', async ({
+    browser,
+  }) => {
+    const shots = process.env['E2E_UI_SHOTS'];
+    const noOverflow = (page: Page): Promise<boolean> =>
+      page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+
+    // Grand écran : le détail d'un élément lointain reste dans la zone visible.
+    const desktop = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const page = await desktop.newPage();
+    await loginAnyState(page, ACCOUNTS.consultantA);
+    await page.goto(`/missions/${missionId}/conception`);
+    await expect(page.getByTestId('app-tree')).toBeVisible({ timeout: 30_000 });
+    expect(await noOverflow(page)).toBe(true);
+    const items = page.getByTestId('app-tree-item');
+    const count = await items.count();
+    expect(count).toBeGreaterThan(40);
+    const far = items.nth(count - 3);
+    await far.scrollIntoViewIfNeeded();
+    await far.click();
+    await expect(page.getByTestId('app-element-detail')).toBeVisible();
+    await expect(page.getByTestId('app-element-detail')).toBeInViewport();
+    await expect(page.getByTestId('app-confirm')).toBeInViewport();
+    await expect(page.getByTestId('app-correct')).toBeInViewport();
+    await expect(page.getByTestId('app-reject')).toBeInViewport();
+    expect(await noOverflow(page)).toBe(true);
+    // Les onglets de mission restent dans leur conteneur et l'onglet actif est visible.
+    const nav = page.getByRole('navigation', { name: 'Navigation de la mission' });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(nav.locator('[aria-current="page"]')).toBeInViewport({ ratio: 1 });
+    if (shots) await page.screenshot({ path: `${shots}/conception-1440.png` });
+    await expectNoSeriousViolations(page);
+    await desktop.close();
+
+    // Téléphone : le détail s'ouvre dans un panneau ; Échap le ferme, le focus revient.
+    const phone = await browser.newContext({ viewport: { width: 375, height: 800 } });
+    const small = await phone.newPage();
+    await loginAnyState(small, ACCOUNTS.consultantA);
+    await small.goto(`/missions/${missionId}/conception`);
+    await expect(small.getByTestId('app-tree')).toBeVisible({ timeout: 30_000 });
+    expect(await noOverflow(small)).toBe(true);
+    const item = small.getByTestId('app-tree-item').nth(count - 3);
+    await item.scrollIntoViewIfNeeded();
+    await item.click();
+    const panel = small.getByRole('dialog');
+    await expect(panel).toBeVisible();
+    await expect(panel.getByTestId('app-element-detail')).toBeInViewport();
+    await expect(panel.getByTestId('app-confirm')).toBeInViewport();
+    expect(await noOverflow(small)).toBe(true);
+    if (shots) await small.screenshot({ path: `${shots}/conception-375-panneau.png` });
+    await expectNoSeriousViolations(small);
+    await small.keyboard.press('Escape');
+    await expect(small.getByRole('dialog')).toHaveCount(0);
+    await expect(item).toBeFocused();
+    await small.evaluate(() => window.scrollTo(0, 0));
+    if (shots) await small.screenshot({ path: `${shots}/conception-375.png` });
+    await phone.close();
+  });
+
   test('le validateur ne voit que l’avis de l’équipe', async ({ browser }) => {
     const context = await browser.newContext();
     const page = await context.newPage();

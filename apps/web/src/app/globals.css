@@ -245,8 +245,15 @@ p {
   display: flex;
   gap: 4px;
   border-bottom: 1px solid var(--pr-border);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
 }
 .subnav-link {
+  flex-shrink: 0;
+  white-space: nowrap;
+  /* Le focus reste visible dans le conteneur défilant (sinon l'anneau est rogné). */
+  outline-offset: -3px;
   display: inline-flex;
   align-items: center;
   min-height: var(--pr-target);
@@ -1258,6 +1265,13 @@ p {
 }
 .app-dl-row {
   display: contents;
+}
+/* Grand écran : le détail reste dans la zone visible pendant que la liste défile. */
+.app-detail {
+  position: sticky;
+  top: 16px;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
 }
 @media (max-width: 800px) {
   .app-layout {

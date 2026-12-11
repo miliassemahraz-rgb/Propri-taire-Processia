@@ -1,10 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { AppDesignDto } from '@processia/contracts';
 import { t } from '@processia/i18n';
-import { Button, Notice, ProgressMeter, StatusBadge, showToast } from '@processia/ui';
+import { Button, Dialog, Notice, ProgressMeter, StatusBadge, showToast } from '@processia/ui';
 import { ApiRequestError } from '../lib/api';
 import { groupByKind, statusCounts } from '../lib/application';
 import { useCollab } from '../lib/collab';
@@ -18,6 +18,21 @@ import { AppHistoryPanel } from './application/history-panel';
 import { useMission } from './mission-frame';
 
 const WATCHED = ['app_propose'] as const;
+
+/** Même point de rupture que `.app-layout` (globals.css) : en dessous, le détail est un panneau. */
+const NARROW_QUERY = '(max-width: 800px)';
+
+function useNarrowScreen(): boolean {
+  return useSyncExternalStore(
+    (notify) => {
+      const query = window.matchMedia(NARROW_QUERY);
+      query.addEventListener('change', notify);
+      return () => query.removeEventListener('change', notify);
+    },
+    () => window.matchMedia(NARROW_QUERY).matches,
+    () => false,
+  );
+}
 
 type Loaded =
   | { status: 'loading' }
@@ -38,6 +53,7 @@ export function ApplicationDesignPage() {
   const isValidator = mission.myRole === 'validator';
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const narrow = useNarrowScreen();
   const [announcement, setAnnouncement] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
   const reloadRef = useRef<() => Promise<void>>(async () => {});
@@ -126,6 +142,19 @@ export function ApplicationDesignPage() {
       </div>
     );
   }
+
+  const detail = (element: NonNullable<typeof selected>) =>
+    design === null ? null : (
+      <ElementDetail
+        key={element.id}
+        missionId={missionId}
+        element={element}
+        design={design}
+        canEdit={canEdit}
+        onChanged={onChanged}
+        onError={onError}
+      />
+    );
 
   const running = activeRun(runs, 'app_propose');
   const hasModel = design !== null && design.model !== null && counts.total > 0;
@@ -292,21 +321,27 @@ export function ApplicationDesignPage() {
                 </section>
               ))}
             </nav>
-            <div className="stack">
-              {selected === null ? (
+            <div className={narrow ? 'stack' : 'stack app-detail'} data-testid="app-detail-column">
+              {narrow ? (
+                <Dialog
+                  title={
+                    selected === null
+                      ? ''
+                      : t('application.detail.panelTitle', { code: selected.code })
+                  }
+                  isOpen={selected !== null}
+                  onOpenChange={(open) => {
+                    if (!open) setSelectedId(null);
+                  }}
+                >
+                  {selected === null ? null : detail(selected)}
+                </Dialog>
+              ) : selected === null ? (
                 <p className="muted" data-testid="app-detail-empty">
                   {t('application.detail.select')}
                 </p>
               ) : (
-                <ElementDetail
-                  key={selected.id}
-                  missionId={missionId}
-                  element={selected}
-                  design={design}
-                  canEdit={canEdit}
-                  onChanged={onChanged}
-                  onError={onError}
-                />
+                detail(selected)
               )}
             </div>
           </div>
