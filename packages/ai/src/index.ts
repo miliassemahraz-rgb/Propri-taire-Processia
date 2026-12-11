@@ -29,3 +29,5 @@ export * from './diagnostic/plan.js';
 export * from './pipelines/optimisation.js';
 export * from './pipelines/gain.js';
 export * from './optimisation/plan.js';
+export * from './app/propose.js';
+export * from './app/edit.js';
