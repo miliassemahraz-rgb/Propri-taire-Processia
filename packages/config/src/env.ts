@@ -118,6 +118,16 @@ export const envSchema = z.object({
   /** Durée de vie maximale d'un environnement de recette (secondes) : 4 heures par défaut. */
   RUNNER_RECETTE_TTL_SECONDS: z.coerce.number().int().min(60).max(86_400).default(14_400),
 
+  // Agent de génération du code (WP-33, ADR 0046, ADR 0047).
+  /** Plafond de coût IA d'une génération, en euros [PO-306]. Abaissé en test pour provoquer la pause. */
+  APPGEN_BUDGET_EUR: z.coerce.number().positive().max(1000).default(20),
+  /** Contrôles après écriture : `runner` (bac à sable) ; `simulated` (démonstration et E2E, refusé en production). */
+  APPGEN_CHECKS: z.enum(['runner', 'simulated']).default('runner'),
+  /** Squelette copié par une première génération ; absent : `templates/app-skeleton` du dépôt. */
+  APPGEN_SKELETON_DIR: z.string().min(1).optional(),
+  /** Durée maximale d'attente du rapport du runner pour un lot de contrôles, en secondes. */
+  APPGEN_CHECK_WAIT_SECONDS: z.coerce.number().int().min(10).max(7200).default(3300),
+
   // Export PDF (WP-15) : Chromium du worker. Absent : celui que Playwright a installé.
   PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: z.string().min(1).optional(),
 });
@@ -150,6 +160,9 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
     throw new Error(
       'AUTH_RATE_LIMIT_PER_MINUTE est réservée aux tests : elle est refusée en production.',
     );
+  }
+  if (env.NODE_ENV === 'production' && env.APPGEN_CHECKS === 'simulated') {
+    throw new Error('APPGEN_CHECKS=simulated est réservée aux démonstrations : refusée en production.');
   }
   if (env.NODE_ENV === 'production' && !env.ALLOW_DEMO_SECRETS) {
     const weak = SECRET_VARIABLES.filter((name) => DEMO_MARKER.test(env[name]));

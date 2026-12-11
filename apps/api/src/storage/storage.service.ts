@@ -120,6 +120,21 @@ export class StorageService implements OnModuleDestroy {
     return Buffer.from(await res.Body.transformToByteArray());
   }
 
+  async deleteArtifact(key: string): Promise<void> {
+    await this.client.send(new DeleteObjectCommand({ Bucket: this.artifactsBucket, Key: key }));
+  }
+
+  /** Objet du bucket des artefacts ; `null` s'il n'existe pas (dépôt de génération d'une première version). */
+  async getArtifactOrNull(key: string): Promise<Buffer | null> {
+    try {
+      return await this.getArtifact(key);
+    } catch (error) {
+      const name = (error as { name?: string }).name;
+      if (name === 'NoSuchKey' || name === 'NotFound') return null;
+      throw error;
+    }
+  }
+
   /** URL de téléchargement présignée d'un export, valable 5 minutes. */
   presignArtifactDownload(
     key: string,
