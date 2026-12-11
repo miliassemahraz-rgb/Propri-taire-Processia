@@ -350,6 +350,25 @@ importers:
         specifier: workspace:*
         version: link:../test-fixtures
 
+  packages/appgen:
+    dependencies:
+      '@processia/ai':
+        specifier: workspace:*
+        version: link:../ai
+      '@processia/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@processia/model':
+        specifier: workspace:*
+        version: link:../model
+      '@processia/test-fixtures':
+        specifier: workspace:*
+        version: link:../test-fixtures
+    devDependencies:
+      '@processia/config':
+        specifier: workspace:*
+        version: link:../config
+
   packages/bpmn:
     dependencies:
       '@processia/model':

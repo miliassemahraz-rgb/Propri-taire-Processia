@@ -1,0 +1,27 @@
+{
+  "name": "@processia/appgen",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Agent de génération du code des applications : plan, écriture, budget, reprise, espace de travail Git (WP-33)",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@processia/ai": "workspace:*",
+    "@processia/contracts": "workspace:*",
+    "@processia/model": "workspace:*",
+    "@processia/test-fixtures": "workspace:*"
+  },
+  "devDependencies": {
+    "@processia/config": "workspace:*"
+  }
+}

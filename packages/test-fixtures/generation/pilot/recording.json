@@ -1,0 +1,186 @@
+{
+  "description": "Génération enregistrée du pilote : l'objet « Dossier client » (P03) et son écran de liste, ajoutés au squelette. Rejouée par le fournisseur factice ; le défaut volontaire de T02 est corrigé par code.fix.",
+  "plan": {
+    "summary": "Ajouter l'objet Dossier client (table, module d'API, droits, test) puis son écran de liste.",
+    "tasks": [
+      {
+        "key": "T01",
+        "title": "Migration de la table des dossiers clients",
+        "description": "Créer la table client_files (clé unique client et exercice) dans une nouvelle migration.",
+        "covers": ["app_entity:dossier"],
+        "files": [{ "path": "apps/api/src/db/migrations.ts", "action": "modify" }],
+        "readFiles": ["CONVENTIONS.md"],
+        "tests": []
+      },
+      {
+        "key": "T02",
+        "title": "Module d'API des dossiers clients",
+        "description": "Schéma zod, service (liste et création avec journal), contrôleur sous @Can, module branché dans app.module.ts, actions de droits.",
+        "covers": ["app_entity:dossier"],
+        "files": [
+          { "path": "apps/api/src/dossier-clients/dossier-client.schema.ts", "action": "create" },
+          { "path": "apps/api/src/dossier-clients/dossier-clients.service.ts", "action": "create" },
+          {
+            "path": "apps/api/src/dossier-clients/dossier-clients.controller.ts",
+            "action": "create"
+          },
+          { "path": "apps/api/src/dossier-clients/dossier-clients.module.ts", "action": "create" },
+          { "path": "apps/api/src/app.module.ts", "action": "modify" },
+          { "path": "apps/api/src/policy/permissions.ts", "action": "modify" }
+        ],
+        "readFiles": [
+          "apps/api/src/cases/cases.controller.ts",
+          "apps/api/src/cases/cases.service.ts"
+        ],
+        "tests": []
+      },
+      {
+        "key": "T03",
+        "title": "Tests unitaires du schéma des dossiers clients",
+        "description": "Valider les bornes de l'exercice, la périodicité, la date et le calcul d'échéance dépassée.",
+        "covers": ["app_entity:dossier"],
+        "files": [
+          {
+            "path": "apps/api/src/dossier-clients/dossier-client.schema.test.ts",
+            "action": "create"
+          }
+        ],
+        "readFiles": ["apps/api/src/dossier-clients/dossier-client.schema.ts"],
+        "tests": ["dossier-client.schema.test.ts"]
+      },
+      {
+        "key": "T04",
+        "title": "Écran de liste des dossiers clients",
+        "description": "Page de liste accessible, textes dans le catalogue français, entrée de navigation soumise au droit de lecture.",
+        "covers": ["app_screen:dossier_liste"],
+        "files": [
+          { "path": "apps/web/src/app/(app)/dossiers-clients/page.tsx", "action": "create" },
+          { "path": "apps/web/src/i18n/fr.json", "action": "modify" },
+          { "path": "apps/web/src/components/app-shell.tsx", "action": "modify" }
+        ],
+        "readFiles": ["apps/web/src/app/(app)/dossiers/page.tsx"],
+        "tests": []
+      }
+    ]
+  },
+  "tasks": {
+    "T01": {
+      "summary": "Migration 0002_client_files.",
+      "changes": [
+        {
+          "op": "replace",
+          "path": "apps/api/src/db/migrations.ts",
+          "search": "  ('notifications', 12);\n`,\n  },\n];",
+          "replacement": "  ('notifications', 12);\n`,\n  },\n  {\n    name: '0002_client_files',\n    sql: `\nCREATE TABLE client_files (\n  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  client_name text NOT NULL,\n  fiscal_year integer NOT NULL CHECK (fiscal_year BETWEEN 2000 AND 2100),\n  periodicity text NOT NULL CHECK (periodicity IN ('monthly', 'quarterly', 'annual')),\n  manager_name text NOT NULL,\n  assignee_name text,\n  due_date date NOT NULL,\n  control_level text NOT NULL DEFAULT 'standard' CHECK (control_level IN ('standard', 'reinforced')),\n  created_by uuid REFERENCES users (id) ON DELETE SET NULL,\n  created_at timestamptz NOT NULL DEFAULT now(),\n  UNIQUE (client_name, fiscal_year)\n);\n`,\n  },\n];"
+        }
+      ]
+    },
+    "T02": {
+      "summary": "Module dossier-clients et droits.",
+      "changes": [
+        {
+          "op": "write",
+          "path": "apps/api/src/dossier-clients/dossier-client.schema.ts",
+          "contentFile": "files/apps/api/src/dossier-clients/dossier-client.schema.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/dossier-clients/dossier-clients.service.ts",
+          "contentFile": "defective/dossier-clients.service.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/dossier-clients/dossier-clients.controller.ts",
+          "contentFile": "files/apps/api/src/dossier-clients/dossier-clients.controller.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/dossier-clients/dossier-clients.module.ts",
+          "contentFile": "files/apps/api/src/dossier-clients/dossier-clients.module.ts.fixture"
+        },
+        {
+          "op": "replace",
+          "path": "apps/api/src/app.module.ts",
+          "search": "import { DocumentsModule } from './documents/documents.module.js';\n",
+          "replacement": "import { DocumentsModule } from './documents/documents.module.js';\nimport { DossierClientsModule } from './dossier-clients/dossier-clients.module.js';\n"
+        },
+        {
+          "op": "replace",
+          "path": "apps/api/src/app.module.ts",
+          "search": "    DelegationsModule,\n  ],",
+          "replacement": "    DelegationsModule,\n    DossierClientsModule,\n  ],"
+        },
+        {
+          "op": "replace",
+          "path": "apps/api/src/policy/permissions.ts",
+          "search": "  'delegation.manage',\n] as const;",
+          "replacement": "  'delegation.manage',\n  'dossier_client.read',\n  'dossier_client.create',\n] as const;"
+        },
+        {
+          "op": "replace",
+          "path": "apps/api/src/policy/permissions.ts",
+          "search": "    'audit.read',\n    'delegation.manage',\n  ],",
+          "replacement": "    'audit.read',\n    'delegation.manage',\n    'dossier_client.read',\n    'dossier_client.create',\n  ],"
+        },
+        {
+          "op": "replace",
+          "path": "apps/api/src/policy/permissions.ts",
+          "search": "    'document.upload',\n    'delegation.manage',\n  ],\n  client:",
+          "replacement": "    'document.upload',\n    'delegation.manage',\n    'dossier_client.read',\n  ],\n  client:"
+        }
+      ]
+    },
+    "T03": {
+      "summary": "Tests du schéma.",
+      "changes": [
+        {
+          "op": "write",
+          "path": "apps/api/src/dossier-clients/dossier-client.schema.test.ts",
+          "contentFile": "files/apps/api/src/dossier-clients/dossier-client.schema.test.ts.fixture"
+        }
+      ]
+    },
+    "T04": {
+      "summary": "Écran de liste.",
+      "changes": [
+        {
+          "op": "write",
+          "path": "apps/web/src/app/(app)/dossiers-clients/page.tsx",
+          "contentFile": "files/apps/web/src/app/(app)/dossiers-clients/page.tsx.fixture"
+        },
+        {
+          "op": "replace",
+          "path": "apps/web/src/i18n/fr.json",
+          "search": "    \"cases\": \"Dossiers\",\n    \"notifications\"",
+          "replacement": "    \"cases\": \"Dossiers\",\n    \"dossierClients\": \"Dossiers clients\",\n    \"notifications\""
+        },
+        {
+          "op": "replace",
+          "path": "apps/web/src/i18n/fr.json",
+          "search": "  \"caseDetail\": {",
+          "replacement": "  \"dossierClients\": {\n    \"title\": \"Dossiers clients\",\n    \"caption\": \"Portefeuille des dossiers clients du cabinet\",\n    \"empty\": \"Aucun dossier client.\",\n    \"client\": \"Client\",\n    \"fiscalYear\": \"Exercice\",\n    \"periodicity\": \"Périodicité\",\n    \"periodicity_monthly\": \"Mensuelle\",\n    \"periodicity_quarterly\": \"Trimestrielle\",\n    \"periodicity_annual\": \"Annuelle\",\n    \"manager\": \"Chef de mission\",\n    \"assignee\": \"Collaborateur\",\n    \"dueDate\": \"Échéance\",\n    \"controlLevel\": \"Niveau de contrôle\",\n    \"level_standard\": \"Standard\",\n    \"level_reinforced\": \"Renforcé\"\n  },\n  \"caseDetail\": {"
+        },
+        {
+          "op": "replace",
+          "path": "apps/web/src/components/app-shell.tsx",
+          "search": "  { href: '/notifications', label: 'nav.notifications' },",
+          "replacement": "  { href: '/dossiers-clients', label: 'nav.dossierClients', action: 'dossier_client.read' },\n  { href: '/notifications', label: 'nav.notifications' },"
+        }
+      ]
+    }
+  },
+  "fixes": [
+    {
+      "match": "fiscal_year",
+      "summary": "Propriété fiscalYear de l'entrée (et non fiscal_year).",
+      "changes": [
+        {
+          "op": "replace",
+          "path": "apps/api/src/dossier-clients/dossier-clients.service.ts",
+          "search": "input.fiscal_year },",
+          "replacement": "input.fiscalYear },"
+        }
+      ]
+    }
+  ]
+}
