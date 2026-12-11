@@ -17,14 +17,15 @@ Processia analyse et cartographie les processus métier d'un client à partir de
 
 ## Documents de référence
 
-| Fichier                                          | Rôle                                                                                    |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------- |
-| `docs/cahier-des-charges.md`                     | CDC : exigences. Lecture seule, sauf demande du PO                                      |
-| `docs/specs/increment-1.md`                      | Spécification technique et plan des 26 WP. À mettre à jour quand une décision PO change |
-| `docs/wp/TRACKER.md`                             | Statut des WP                                                                           |
-| `docs/po/DECISIONS.md`                           | Décisions [PO-n] et valeurs par défaut appliquées                                       |
-| `docs/adr/`                                      | Décisions techniques (une par fichier)                                                  |
-| `docs/dev/CONVENTIONS.md`, `docs/dev/RUNBOOK.md` | Conventions de code ; lancer, tester, réinitialiser                                     |
+| Fichier                                          | Rôle                                                                                        |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| `docs/cahier-des-charges.md`                     | CDC : exigences. Lecture seule, sauf demande du PO                                          |
+| `docs/specs/increment-1.md`                      | Spécification technique et plan des 26 WP. À mettre à jour quand une décision PO change     |
+| `docs/wp/TRACKER.md`                             | Statut des WP                                                                               |
+| `docs/po/DECISIONS.md`                           | Décisions [PO-n] et valeurs par défaut appliquées                                           |
+| `docs/adr/`                                      | Décisions techniques (une par fichier)                                                      |
+| `docs/dev/CONVENTIONS.md`, `docs/dev/RUNBOOK.md` | Conventions de code ; lancer, tester, réinitialiser                                         |
+| `docs/dev/ORCHESTRATION.md`                      | Étapes d'un lot côté orchestrateur : vérification, relecture du code, écrans, accessibilité |
 
 ## Règles non négociables
 
