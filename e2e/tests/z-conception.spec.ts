@@ -252,21 +252,24 @@ test.describe('Conception de l’application', () => {
     );
 
     // Rejeter une hypothèse : la boîte annonce la cascade avant toute décision.
-    const rule = page.getByTestId('app-tree-item', { hasText: 'Écriture à contrôler' }).first();
+    const rule = page
+      .getByTestId('app-tree-item')
+      .filter({ hasText: 'Écriture à contrôler' })
+      .first();
     await rule.click();
     await page.getByTestId('app-reject').click();
     await expect(page.getByTestId('app-reject-dialog')).toBeVisible();
     await page.getByTestId('app-reject-confirm').click();
     await expect(page.getByTestId('app-reject-dialog')).toHaveCount(0, { timeout: 15_000 });
     await expect(
-      page.getByTestId('app-tree-item', { hasText: 'Écriture à contrôler' }),
+      page.getByTestId('app-tree-item').filter({ hasText: 'Écriture à contrôler' }),
     ).toHaveCount(0);
 
     // Dialogue : la proposition n'est pas appliquée avant « Appliquer ».
     const before = (await (await page.request.get(api)).json()) as ApplicationDto;
     await page
       .getByRole('textbox', { name: 'Votre demande' })
-      .fill('Ajoute un champ « Date d’échéance » à l’objet « Facture » de type date.');
+      .fill('Ajoute un champ « Date d’échéance » à l’objet « Pièce comptable » de type date.');
     await page.getByTestId('app-dialogue-send').click();
     await expect(page.getByTestId('app-proposal-diff')).toContainText('Modifié', {
       timeout: 30_000,

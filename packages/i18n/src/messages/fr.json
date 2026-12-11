@@ -2304,7 +2304,7 @@
       "heading": "Modifier par le dialogue",
       "help": "Demandez une modification en français. L’outil propose le changement avec son avant/après ; rien n’est appliqué avant que vous choisissiez « Appliquer ».",
       "composer": "Votre demande",
-      "composerHelp": "Par exemple : ajoute un champ « Date d’échéance » à l’objet « Facture ».",
+      "composerHelp": "Par exemple : ajoute un champ « Date d’échéance » à l’objet « Pièce comptable ».",
       "send": "Envoyer",
       "readOnly": "Seuls le responsable de mission et les consultants modifient le modèle.",
       "role": {

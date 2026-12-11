@@ -121,9 +121,7 @@ function toCodes(value: unknown, codeById: Map<string, string>): unknown {
   if (typeof value === 'string') return codeById.get(value) ?? value;
   if (Array.isArray(value)) return value.map((v) => toCodes(v, codeById));
   if (typeof value === 'object' && value !== null) {
-    return Object.fromEntries(
-      Object.entries(value).map(([k, v]) => [k, toCodes(v, codeById)]),
-    );
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, toCodes(v, codeById)]));
   }
   return value;
 }
@@ -152,9 +150,10 @@ export function buildAppEditInput(args: {
   const elements = Object.values(args.app.elements)
     .sort((a, b) => a.code.localeCompare(b.code, 'fr', { numeric: true }))
     .map((e) => {
-      const kept = Object.fromEntries(
-        Object.entries(e).filter(([k]) => !OMITTED.has(k)),
-      ) as Record<string, unknown>;
+      const kept = Object.fromEntries(Object.entries(e).filter(([k]) => !OMITTED.has(k))) as Record<
+        string,
+        unknown
+      >;
       return toCodes(kept, codeById) as Record<string, unknown>;
     });
   return {
@@ -231,7 +230,8 @@ export function buildAppEditChangeSet(args: BuildAppEditArgs): AppChangeSet {
   const resolveRef = (code: string | undefined, path: string): string | undefined => {
     if (code === undefined) return undefined;
     const id = idByCode.get(code);
-    if (id === undefined) return fail('APP_EDIT_UNKNOWN_TARGET', path, `Élément inconnu : ${code}.`);
+    if (id === undefined)
+      return fail('APP_EDIT_UNKNOWN_TARGET', path, `Élément inconnu : ${code}.`);
     return id;
   };
   const adds: AppModelOp[] = [];
@@ -269,7 +269,11 @@ export function buildAppEditChangeSet(args: BuildAppEditArgs): AppChangeSet {
         const at = fields.findIndex((f) => f.key === action.fieldKey);
         const current = fields[at];
         if (current === undefined) {
-          fail('APP_EDIT_UNKNOWN_TARGET', `${path}.fieldKey`, `Champ inconnu : ${action.fieldKey}.`);
+          fail(
+            'APP_EDIT_UNKNOWN_TARGET',
+            `${path}.fieldKey`,
+            `Champ inconnu : ${action.fieldKey}.`,
+          );
           return;
         }
         const { referenceEntity, documentType, ...rest } = action.patch;
@@ -288,7 +292,11 @@ export function buildAppEditChangeSet(args: BuildAppEditArgs): AppChangeSet {
         const copy = edit(entity);
         const fields = copy['fields'] as AppField[];
         if (!fields.some((f) => f.key === action.fieldKey)) {
-          fail('APP_EDIT_UNKNOWN_TARGET', `${path}.fieldKey`, `Champ inconnu : ${action.fieldKey}.`);
+          fail(
+            'APP_EDIT_UNKNOWN_TARGET',
+            `${path}.fieldKey`,
+            `Champ inconnu : ${action.fieldKey}.`,
+          );
         }
         copy['fields'] = fields.filter((f) => f.key !== action.fieldKey);
         return;
@@ -324,7 +332,11 @@ export function buildAppEditChangeSet(args: BuildAppEditArgs): AppChangeSet {
         });
         const [element] = elements;
         if (element === undefined) {
-          fail('APP_EDIT_INVALID', `${path}.element`, 'Élément ajouté invalide ou référence inconnue.');
+          fail(
+            'APP_EDIT_INVALID',
+            `${path}.element`,
+            'Élément ajouté invalide ou référence inconnue.',
+          );
           return;
         }
         // Un `tmpId` distinct par action : plusieurs ajouts d'une même consigne ne se confondent pas.
@@ -367,11 +379,14 @@ export function buildAppEditChangeSet(args: BuildAppEditArgs): AppChangeSet {
     ...adds,
     ...removals.map((r) => ({ op: 'remove' as const, id: r.id })),
   ];
-  if (ops.length === 0) fail('APP_EDIT_INVALID', 'actions', 'La consigne ne change rien au modèle.');
+  if (ops.length === 0)
+    fail('APP_EDIT_INVALID', 'actions', 'La consigne ne change rien au modèle.');
   return {
     baseVersion: app.version,
     ops,
     cause: 'dialogue_edit',
-    summary: plan.explanation.slice(0, 200) || `Consigne : ${normalizeForMatch(args.instruction).slice(0, 120)}`,
+    summary:
+      plan.explanation.slice(0, 200) ||
+      `Consigne : ${normalizeForMatch(args.instruction).slice(0, 120)}`,
   };
 }

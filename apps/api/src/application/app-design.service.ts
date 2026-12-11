@@ -76,7 +76,10 @@ export function sortedIssues(model: AppModel, toBe: BusinessModel): AppIssueDto[
     .sort(
       (a, b) =>
         rank(a.severity) - rank(b.severity) ||
-        codeOrder(model.elements[a.elementId]?.code ?? '', model.elements[b.elementId]?.code ?? '') ||
+        codeOrder(
+          model.elements[a.elementId]?.code ?? '',
+          model.elements[b.elementId]?.code ?? '',
+        ) ||
         codeOrder(a.code, b.code),
     );
 }
@@ -234,7 +237,8 @@ export class AppDesignService implements OnModuleInit {
           ),
         )
         .limit(1);
-      if (busy !== undefined) throw new AuthError('CONFLICT', { reason: 'APP_PROPOSAL_IN_PROGRESS' });
+      if (busy !== undefined)
+        throw new AuthError('CONFLICT', { reason: 'APP_PROPOSAL_IN_PROGRESS' });
       const { model } = await this.apps.getModel(tx, ctx.missionId);
       if (Object.keys(model.elements).length > 0 || model.rejectedHypotheses.length > 0) {
         throw new AuthError('CONFLICT', { reason: 'APP_ALREADY_PROPOSED' });
@@ -261,7 +265,10 @@ export class AppDesignService implements OnModuleInit {
       );
     } catch (error) {
       await withMission(this.db, ctx.missionId, (tx) =>
-        updateRun(tx, ctx.missionId, runId, null, { status: 'failed', error: 'JOB_ENQUEUE_FAILED' }),
+        updateRun(tx, ctx.missionId, runId, null, {
+          status: 'failed',
+          error: 'JOB_ENQUEUE_FAILED',
+        }),
       );
       throw error;
     }
@@ -275,8 +282,9 @@ export class AppDesignService implements OnModuleInit {
       withMission(this.db, missionId, (tx) => updateRun(tx, missionId, runId, null, value));
     try {
       await patch({ status: 'running', progress: 5 });
-      const toBe = (await withMission(this.db, missionId, (tx) => this.models.getModel(tx, missionId)))
-        .model;
+      const toBe = (
+        await withMission(this.db, missionId, (tx) => this.models.getModel(tx, missionId))
+      ).model;
       const run = await this.ai.run(appProposePipeline, buildAppProposeInput(toBe), {
         missionId,
         userId,
@@ -285,8 +293,9 @@ export class AppDesignService implements OnModuleInit {
       let skipped: SkippedAppElement[] = [];
       let version: number | null = null;
       for (let attempt = 1; attempt <= MAX_ATTEMPTS && version === null; attempt += 1) {
-        const app = (await withMission(this.db, missionId, (tx) => this.apps.getModel(tx, missionId)))
-          .model;
+        const app = (
+          await withMission(this.db, missionId, (tx) => this.apps.getModel(tx, missionId))
+        ).model;
         if (Object.keys(app.elements).length > 0) {
           throw new AuthError('CONFLICT', { reason: 'APP_ALREADY_PROPOSED' });
         }
@@ -422,7 +431,10 @@ export class AppDesignService implements OnModuleInit {
         }
         if (Object.keys(set).length === 0 && unset.length === 0) {
           throw new AuthError('VALIDATION_ERROR', [
-            { path: 'correction', message: 'Aucune valeur n’a changé : confirmez plutôt l’élément.' },
+            {
+              path: 'correction',
+              message: 'Aucune valeur n’a changé : confirmez plutôt l’élément.',
+            },
           ]);
         }
         ops.push({ op: 'update', id: elementId, set, ...(unset.length === 0 ? {} : { unset }) });

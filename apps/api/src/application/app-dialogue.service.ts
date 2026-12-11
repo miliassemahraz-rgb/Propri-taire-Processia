@@ -196,9 +196,7 @@ export class AppDialogueService {
   async apply(ctx: MissionContext, userId: string, id: string): Promise<ApplyAppProposalResult> {
     const actor: StatusActor = ctx.missionRole === 'manager' ? 'mission_lead' : 'consultant';
     const outcome = await ctx.run(
-      async (
-        tx,
-      ): Promise<{ ok: ApplyAppProposalResult } | { stale: AuthError }> => {
+      async (tx): Promise<{ ok: ApplyAppProposalResult } | { stale: AuthError }> => {
         const row = await this.find(tx, ctx.missionId, id);
         if (row.status !== 'pending') throw new AuthError('CONFLICT', { status: row.status });
         try {
@@ -290,7 +288,12 @@ export class AppDialogueService {
       toBe: (await this.models.getModel(tx, ctx.missionId)).model,
     }));
     if (Object.keys(app.elements).length === 0) {
-      return this.say(ctx, userId, 'assistant', 'Le modèle de l’application est vide : lancez d’abord la proposition.');
+      return this.say(
+        ctx,
+        userId,
+        'assistant',
+        'Le modèle de l’application est vide : lancez d’abord la proposition.',
+      );
     }
     let plan: AppEditPlan;
     let aiCallId: string | null;

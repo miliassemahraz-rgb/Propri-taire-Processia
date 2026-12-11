@@ -90,7 +90,9 @@ export function defaultAppScope(toBe: BusinessModel): string[] {
   const macros = Object.values(toBe.elements).filter(
     (e): e is Activity => e.kind === 'activity' && e.level === 'macro',
   );
-  const pilot = macros.filter((m) => (DEFAULT_APP_PROCESS_CODES as readonly string[]).includes(m.code));
+  const pilot = macros.filter((m) =>
+    (DEFAULT_APP_PROCESS_CODES as readonly string[]).includes(m.code),
+  );
   return (pilot.length > 0 ? pilot : macros).map((m) => m.code).sort(codeOrder);
 }
 
@@ -117,10 +119,13 @@ export function buildAppProposeInput(toBe: BusinessModel, scope?: string[]): App
   const taskIds = new Set<string>();
   const processDtos: AppProposeInput['processes'] = processes.map((p) => {
     const tasks = all
-      .filter((e): e is Activity => e.kind === 'activity' && e.level === 'task' && e.parentId === p.id)
+      .filter(
+        (e): e is Activity => e.kind === 'activity' && e.level === 'task' && e.parentId === p.id,
+      )
       .sort(
         (a, b) =>
-          (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) || byCode(a, b),
+          (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) ||
+          byCode(a, b),
       );
     for (const t of tasks) taskIds.add(t.id);
     const macro = macroOf(p);
@@ -296,7 +301,10 @@ export const appProposePipeline: PipelineDef<AppProposeInput, AppProposal> = {
     const issues: { path: string; message: string }[] = [];
     output.elements.forEach((e, i) => {
       if (seen.has(e.tmpId)) {
-        issues.push({ path: `elements.${i}.tmpId`, message: `Identifiant temporaire dupliqué : ${e.tmpId}.` });
+        issues.push({
+          path: `elements.${i}.tmpId`,
+          message: `Identifiant temporaire dupliqué : ${e.tmpId}.`,
+        });
       }
       seen.add(e.tmpId);
     });
@@ -424,13 +432,15 @@ export function materialiseAppElements(args: MaterialiseArgs): {
     built.set(p.tmpId, candidate as unknown as AppElement);
   });
   // Point fixe : un élément qui référence un élément écarté ou inconnu est écarté à son tour.
-  for (let changed = true; changed; ) {
+  for (let changed = true; changed;) {
     changed = false;
     for (const [tmpId, el] of [...built]) {
       const broken = collectAppRefs(el).find(
         (r) =>
           r.targetId !== tmpId &&
-          !(isTempId(r.targetId) ? built.has(r.targetId) : args.existing?.[r.targetId] !== undefined),
+          !(isTempId(r.targetId)
+            ? built.has(r.targetId)
+            : args.existing?.[r.targetId] !== undefined),
       );
       if (broken === undefined) continue;
       built.delete(tmpId);
@@ -473,7 +483,9 @@ export function buildAppProposalChangeSet(args: BuildAppProposalArgs): AppPropos
     as: 'ai',
   });
   if (elements.length === 0) {
-    throw new AppProposalError([{ path: 'elements', message: 'Aucun élément valide dans la proposition.' }]);
+    throw new AppProposalError([
+      { path: 'elements', message: 'Aucun élément valide dans la proposition.' },
+    ]);
   }
   const changeSet: AppChangeSet = {
     baseVersion: args.app.version,

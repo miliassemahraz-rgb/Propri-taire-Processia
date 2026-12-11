@@ -30,7 +30,9 @@ import { buildPilotToBe } from '../testing/pilot-tobe.js';
  */
 
 const AT = '2026-12-02T09:00:00.000Z';
-const provider = new FakeProvider({ scenarios: PILOT_APP_SCENARIOS as Record<string, FakeScenario> });
+const provider = new FakeProvider({
+  scenarios: PILOT_APP_SCENARIOS as Record<string, FakeScenario>,
+});
 const deps = { provider };
 const ctx = { clientId: 'client' };
 
@@ -111,14 +113,30 @@ describe('app.edit (fournisseur factice)', () => {
       (e): e is AppEntity => e.kind === 'app_entity' && e.label === label,
     ) as AppEntity;
 
-  async function plan(instruction: string, history: { role: 'user' | 'assistant'; content: string }[] = []): Promise<AppEditPlan> {
-    return runPipeline(appEditPipeline, buildAppEditInput({ app: model, toBe, instruction, history }), ctx, deps);
+  async function plan(
+    instruction: string,
+    history: { role: 'user' | 'assistant'; content: string }[] = [],
+  ): Promise<AppEditPlan> {
+    return runPipeline(
+      appEditPipeline,
+      buildAppEditInput({ app: model, toBe, instruction, history }),
+      ctx,
+      deps,
+    );
   }
 
   it('ajoute un champ à un objet', async () => {
     const p = await plan('Ajoute un champ « Numéro de TVA » à l’objet « Client du cabinet »');
     expect(p.actions).toHaveLength(1);
-    const cs = buildAppEditChangeSet({ app: model, toBe, plan: p, instruction: 'x', userId: 'u1', aiCallId: null, at: AT });
+    const cs = buildAppEditChangeSet({
+      app: model,
+      toBe,
+      plan: p,
+      instruction: 'x',
+      userId: 'u1',
+      aiCallId: null,
+      at: AT,
+    });
     expect(cs.cause).toBe('dialogue_edit');
     const applied = applyAppChangeSet(model, cs, { actor: 'consultant', at: AT, userId: 'u1' });
     expect(applied.ok).toBe(true);
@@ -136,13 +154,25 @@ describe('app.edit (fournisseur factice)', () => {
     ]) {
       const p = await plan(instruction);
       if (p.clarification !== undefined) continue;
-      const cs = buildAppEditChangeSet({ app: model, toBe, plan: p, instruction, userId: 'u1', aiCallId: null, at: AT });
-      expect(applyAppChangeSet(model, cs, { actor: 'consultant', at: AT, userId: 'u1' }).ok).toBe(true);
+      const cs = buildAppEditChangeSet({
+        app: model,
+        toBe,
+        plan: p,
+        instruction,
+        userId: 'u1',
+        aiCallId: null,
+        at: AT,
+      });
+      expect(applyAppChangeSet(model, cs, { actor: 'consultant', at: AT, userId: 'u1' }).ok).toBe(
+        true,
+      );
     }
   });
 
   it('pose une question quand la cible est inconnue ou la consigne incomplète', async () => {
-    expect((await plan('Ajoute un champ « Fax » à l’objet « Inconnu »')).clarification).toContain('Inconnu');
+    expect((await plan('Ajoute un champ « Fax » à l’objet « Inconnu »')).clarification).toContain(
+      'Inconnu',
+    );
     expect((await plan('Fais quelque chose')).clarification).toBeTruthy();
     const second = await plan('à l’objet « Client du cabinet »', [
       { role: 'user', content: 'Ajoute un champ « Fax »' },
@@ -157,7 +187,11 @@ describe('app.edit (fournisseur factice)', () => {
       buildAppEditChangeSet({
         app: model,
         toBe,
-        plan: { explanation: 'x', actions: [{ action: 'remove', target: target.code }], touched: [] },
+        plan: {
+          explanation: 'x',
+          actions: [{ action: 'remove', target: target.code }],
+          touched: [],
+        },
         instruction: 'x',
         userId: 'u1',
         aiCallId: null,

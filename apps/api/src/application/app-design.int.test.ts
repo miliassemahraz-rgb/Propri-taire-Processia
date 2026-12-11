@@ -104,10 +104,10 @@ describe('WP-29 : conception de l’application', () => {
       `insert into model_versions (mission_id, version, snapshot, cause) values ($1, $2, $3, 'to_be_composition')`,
       [MISSION, toBe.version, JSON.stringify(snapshot)],
     );
-    await admin.query(`update missions set head_version = $2, phase = 'application' where id = $1`, [
-      MISSION,
-      toBe.version,
-    ]);
+    await admin.query(
+      `update missions set head_version = $2, phase = 'application' where id = $1`,
+      [MISSION, toBe.version],
+    );
     const dto = await overview();
     expect(dto.headVersion).toBe(0);
     expect(dto.model).toBeNull();
@@ -165,8 +165,11 @@ describe('WP-29 : conception de l’application', () => {
       .body as AppCascadeDto;
     expect(blockedCascade.blockedBy.map((b) => b.id)).toContain(doc.id);
     expect(
-      (await consultant.call('POST', `${base}/elements/${pinned.id}/decision`, { decision: 'reject' }))
-        .status,
+      (
+        await consultant.call('POST', `${base}/elements/${pinned.id}/decision`, {
+          decision: 'reject',
+        })
+      ).status,
     ).toBe(400);
 
     const target = find(dto, 'app_entity', 'Écriture à contrôler');

@@ -14,7 +14,16 @@ import { buildPilotAppModel } from './pilot-app.js';
 import type { ScenarioRequest } from './pilot.js';
 
 const DONNEES_RE = /<donnees>\n([\s\S]*?)\n<\/donnees>/;
-const BASE = new Set(['id', 'code', 'kind', 'fromIds', 'provenance', 'fieldProvenance', 'status', 'meta']);
+const BASE = new Set([
+  'id',
+  'code',
+  'kind',
+  'fromIds',
+  'provenance',
+  'fieldProvenance',
+  'status',
+  'meta',
+]);
 
 const canon = (s: string): string =>
   s
@@ -81,10 +90,7 @@ export function pilotAppProposeScenario(req: ScenarioRequest): unknown {
       kind: e.kind,
       rationale: e.provenance.rationale ?? `Issu du TO-BE (${e.fromIds.join(', ')})`,
       fromCodes: e.fromIds,
-      content: retag(
-        Object.fromEntries(Object.entries(e).filter(([k]) => !BASE.has(k))),
-        tmp,
-      ),
+      content: retag(Object.fromEntries(Object.entries(e).filter(([k]) => !BASE.has(k))), tmp),
     })),
   };
 }
@@ -159,7 +165,8 @@ function plansFor(data: EditData, instruction: string): Plan | null {
   // Ajouter un champ : « ajoute un champ « X » à l'objet « Y » ».
   if (/\b(ajoute|ajouter|cree|creer)\b.*\bchamp\b/.test(text)) {
     const [label, entityHint] = names;
-    if (label === undefined) return clarify('Quel est le nom du champ à ajouter (entre guillemets) ?');
+    if (label === undefined)
+      return clarify('Quel est le nom du champ à ajouter (entre guillemets) ?');
     const entity = findEntity(entityHint);
     if (entity === undefined || entity === 'ambiguous') return noEntity(entityHint);
     const key = keyOf(label);
@@ -181,7 +188,8 @@ function plansFor(data: EditData, instruction: string): Plan | null {
     const entity = findEntity(entityHint);
     if (entity === undefined || entity === 'ambiguous') return noEntity(entityHint);
     const field = entity.fields?.find((f) => canon(f.label) === canon(label));
-    if (field === undefined) return clarify(`Je ne trouve pas le champ « ${label} » dans « ${entity.label} ».`);
+    if (field === undefined)
+      return clarify(`Je ne trouve pas le champ « ${label} » dans « ${entity.label} ».`);
     return {
       explanation: `Retire le champ « ${field.label} » de l’objet « ${entity.label} ».`,
       actions: [{ action: 'remove_field', target: entity.code, fieldKey: field.key }],
@@ -195,11 +203,14 @@ function plansFor(data: EditData, instruction: string): Plan | null {
     const entity = findEntity(entityHint);
     if (entity === undefined || entity === 'ambiguous') return noEntity(entityHint);
     const field = entity.fields?.find((f) => canon(f.label) === canon(label));
-    if (field === undefined) return clarify(`Je ne trouve pas le champ « ${label} » dans « ${entity.label} ».`);
+    if (field === undefined)
+      return clarify(`Je ne trouve pas le champ « ${label} » dans « ${entity.label} ».`);
     const required = /\bobligatoire\b/.test(text);
     return {
       explanation: `Rend le champ « ${field.label} » de l’objet « ${entity.label} » ${required ? 'obligatoire' : 'facultatif'}.`,
-      actions: [{ action: 'update_field', target: entity.code, fieldKey: field.key, patch: { required } }],
+      actions: [
+        { action: 'update_field', target: entity.code, fieldKey: field.key, patch: { required } },
+      ],
       touched: [entity.code],
     };
   }
@@ -212,7 +223,9 @@ function plansFor(data: EditData, instruction: string): Plan | null {
     const matches = data.elements.filter((e) => canon(e.label ?? '') === canon(from));
     if (matches.length === 0) return clarify(`Je ne trouve pas l’élément « ${from} ».`);
     if (matches.length > 1) {
-      return clarify(`Plusieurs éléments s’appellent « ${from} » : ${matches.map((m) => m.code).join(', ')}. Lequel ?`);
+      return clarify(
+        `Plusieurs éléments s’appellent « ${from} » : ${matches.map((m) => m.code).join(', ')}. Lequel ?`,
+      );
     }
     const [target] = matches as [EditElement];
     return {
@@ -231,8 +244,15 @@ export function pilotAppEditScenario(req: ScenarioRequest): unknown {
   const previous = [...data.history].reverse().find((h) => h.role === 'user');
   const last = data.history.at(-1);
   // Une réponse à une question de clarification s'ajoute à la consigne d'origine.
-  if (previous !== undefined && last?.role === 'assistant' && (alone === null || alone.clarification !== undefined)) {
-    const merged = plansFor(data, `${previous.content.trim().replace(/[.!]+$/, '')} ${data.instruction}`);
+  if (
+    previous !== undefined &&
+    last?.role === 'assistant' &&
+    (alone === null || alone.clarification !== undefined)
+  ) {
+    const merged = plansFor(
+      data,
+      `${previous.content.trim().replace(/[.!]+$/, '')} ${data.instruction}`,
+    );
     if (merged !== null) return merged;
   }
   return alone ?? clarify(HELP);
