@@ -102,6 +102,7 @@ export function MissionFrame({ children }: { children: ReactNode }) {
           { href: `${base}/cartographie`, label: t('shell.nav.mapping') },
           { href: `${base}/diagnostic`, label: t('shell.nav.diagnostic') },
           { href: `${base}/to-be`, label: t('shell.nav.toBe') },
+          { href: `${base}/conception`, label: t('shell.nav.conception') },
           { href: `${base}/validation`, label: t('shell.nav.validation') },
           { href: `${base}/generation`, label: t('shell.nav.generation') },
           { href: `${base}/exports`, label: t('shell.nav.exports') },

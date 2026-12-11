@@ -12,6 +12,7 @@ export const JOB_QUEUES = {
   analysisFlow: 'analysis.flow',
   analysisDiagnostic: 'analysis.diagnostic',
   analysisOptimisations: 'analysis.optimisations',
+  appPropose: 'app.propose',
   exportCreate: 'export.create',
   /** Génération du code d'une application (plan, écriture, contrôles) : WP-33. */
   appgenGenerate: 'appgen.generate',

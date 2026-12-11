@@ -245,6 +245,12 @@ docker compose up --build --wait -d && docker compose down -v           # pile c
 - Ajouter une dépendance : décision tracée, mise à jour de `allowlist/dependencies.json` (version exacte).
 - Ne pas lancer `docker compose down -v` hors du dossier du squelette : les volumes de Processia (projet `processia`) sont distincts.
 
+## Conception de l'application (WP-29)
+
+- Page `/missions/<id>/conception` (phase `application`, c'est-à-dire après la clôture de la validation du TO-BE) ; routes sous `/missions/<id>/application` (409 `PHASE_LOCKED` avant).
+- Fournisseur factice : « Proposer le modèle » rejoue le modèle du pilote (`buildPilotAppModel`) sur le TO-BE de la mission ; le dialogue comprend « Ajoute un champ « X » à l'objet « Y » », « Retire le champ », « Rends le champ obligatoire », « Renomme « A » en « B » ».
+- Tests : `pnpm exec vitest run apps/api/src/application/app-design.test.ts` ; intégration `app-design.int.test.ts` (base de test dédiée) ; E2E `tests/z-conception.spec.ts` (capture : `E2E_SCREENSHOT=1`). Les E2E partagent `processia_test` : ne pas en lancer deux en même temps.
+
 ## Réinitialiser
 
 ```bash

@@ -53,6 +53,8 @@ export const GUIDED_RUN_KINDS = [
   'diagnostic',
   /** Proposition des optimisations du TO-BE (WP-22). */
   'optimisations',
+  /** Proposition du modèle de l'application depuis le TO-BE clos (WP-29). */
+  'app_propose',
 ] as const;
 export type GuidedRunKind = (typeof GUIDED_RUN_KINDS)[number];
 

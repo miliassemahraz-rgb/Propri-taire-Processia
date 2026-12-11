@@ -387,6 +387,45 @@ export const dialogueMessages = pgTable(
   (t) => [index('dialogue_messages_thread_idx').on(t.missionId, t.thread, t.createdAt)],
 );
 
+/**
+ * Propositions de modification du modèle de l'application (WP-29), comme `change_proposals` pour le
+ * modèle métier : un AppChangeSet prêt, en aperçu, que le consultant applique ou abandonne.
+ */
+export const appProposals = pgTable(
+  'app_proposals',
+  {
+    id: pk(),
+    missionId: missionId(),
+    baseVersion: integer('base_version').notNull(),
+    instruction: text('instruction').notNull(),
+    changeSet: jsonb('change_set').$type<Json>().notNull(),
+    explanation: text('explanation'),
+    diff: jsonb('diff').$type<Json>(),
+    warnings: jsonb('warnings').$type<Json>(),
+    status: text('status').notNull().default('pending'),
+    createdBy: uuid('created_by').references(() => users.id),
+    aiCallId: uuid('ai_call_id').references(() => aiCalls.id),
+    appliedVersion: integer('applied_version'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('app_proposals_mission_idx').on(t.missionId, t.status)],
+);
+
+/** Fil du dialogue de la page « Conception » (WP-29). */
+export const appDialogueMessages = pgTable(
+  'app_dialogue_messages',
+  {
+    id: pk(),
+    missionId: missionId(),
+    authorId: uuid('author_id').references(() => users.id),
+    role: text('role').notNull(),
+    content: text('content').notNull(),
+    proposalId: uuid('proposal_id').references(() => appProposals.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index('app_dialogue_messages_mission_idx').on(t.missionId, t.createdAt)],
+);
+
 export const sources = pgTable(
   'sources',
   {
@@ -688,6 +727,8 @@ export const MISSION_SCOPED_TABLES = [
   'model_version_elements',
   'change_proposals',
   'dialogue_messages',
+  'app_proposals',
+  'app_dialogue_messages',
   'sources',
   'source_chunks',
   'analysis_runs',

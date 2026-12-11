@@ -57,6 +57,13 @@ async function seedMission(missionId: string, label: string): Promise<void> {
   await admin
     .insert(s.dialogueMessages)
     .values({ missionId, thread: 'analysis', role: 'user', content: label });
+  const [appProposal] = await admin
+    .insert(s.appProposals)
+    .values({ missionId, baseVersion: 1, instruction: label, changeSet: {} })
+    .returning({ id: s.appProposals.id });
+  await admin
+    .insert(s.appDialogueMessages)
+    .values({ missionId, role: 'user', content: label, proposalId: appProposal?.id ?? null });
   const [source] = await admin
     .insert(s.sources)
     .values({ missionId, kind: 'free_text', title: label })

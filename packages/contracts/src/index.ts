@@ -16,3 +16,4 @@ export * from './optimisations/index.js';
 export * from './tobe/index.js';
 export * from './runner/index.js';
 export * from './generation/index.js';
+export * from './application/index.js';

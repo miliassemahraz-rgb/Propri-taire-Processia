@@ -49,6 +49,17 @@ import {
   type OptimisationsOverviewDto,
   type StartDiagnosticResult,
   type StartOptimisationsResult,
+  type AppDesignDto,
+  type StartAppProposalResult,
+  type AppDecisionRequest,
+  type AppDecisionResult,
+  type AppCascadeDto,
+  type AppVersionDto,
+  type AppRollbackResult,
+  type AppDialogueDto,
+  type SendAppMessageResult,
+  type AppProposalDto,
+  type ApplyAppProposalResult,
   type SubmissionMappingDto,
   type ExportArtifactDto,
   type BpmnZipScope,
@@ -553,6 +564,64 @@ export const endpoints = {
       method: 'POST',
       body: { noticeIds },
       schema: typed<{ updated: number }>(),
+    }),
+
+  // Conception de l'application (WP-29)
+  appDesign: (id: string) =>
+    apiRequest(`/missions/${id}/application`, { schema: typed<AppDesignDto>() }),
+  startAppProposal: (id: string) =>
+    apiRequest(`/missions/${id}/application/runs`, {
+      method: 'POST',
+      body: {},
+      schema: typed<StartAppProposalResult>(),
+    }),
+  appHistory: (id: string) =>
+    apiRequest(`/missions/${id}/application/history`, { schema: typed<AppVersionDto[]>() }),
+  rollbackApp: (id: string, toVersion: number) =>
+    apiRequest(`/missions/${id}/application/rollback`, {
+      method: 'POST',
+      body: { toVersion },
+      schema: typed<AppRollbackResult>(),
+    }),
+  appCascade: (id: string, elementId: string) =>
+    apiRequest(`/missions/${id}/application/elements/${elementId}/cascade`, {
+      schema: typed<AppCascadeDto>(),
+    }),
+  decideAppElement: (id: string, elementId: string, decision: AppDecisionRequest) =>
+    apiRequest(`/missions/${id}/application/elements/${elementId}/decision`, {
+      method: 'POST',
+      body: decision,
+      schema: typed<AppDecisionResult>(),
+    }),
+  appDialogue: (id: string) =>
+    apiRequest(`/missions/${id}/application/dialogue`, { schema: typed<AppDialogueDto>() }),
+  sendAppMessage: (id: string, text: string) =>
+    apiRequest(`/missions/${id}/application/dialogue/messages`, {
+      method: 'POST',
+      body: { text },
+      schema: typed<SendAppMessageResult>(),
+    }),
+  regenerateAppProposal: (id: string, proposalId: string) =>
+    apiRequest(`/missions/${id}/application/dialogue/proposals/${proposalId}/regenerate`, {
+      method: 'POST',
+      body: {},
+      schema: typed<SendAppMessageResult>(),
+    }),
+  appProposal: (id: string, proposalId: string) =>
+    apiRequest(`/missions/${id}/application/proposals/${proposalId}`, {
+      schema: typed<AppProposalDto>(),
+    }),
+  applyAppProposal: (id: string, proposalId: string) =>
+    apiRequest(`/missions/${id}/application/proposals/${proposalId}/apply`, {
+      method: 'POST',
+      body: {},
+      schema: typed<ApplyAppProposalResult>(),
+    }),
+  discardAppProposal: (id: string, proposalId: string) =>
+    apiRequest(`/missions/${id}/application/proposals/${proposalId}/discard`, {
+      method: 'POST',
+      body: {},
+      schema: typed<AppProposalDto>(),
     }),
 
   // Notifications du compte

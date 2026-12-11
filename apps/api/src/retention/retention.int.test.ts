@@ -149,6 +149,14 @@ async function populate(missionId: string, suffix: string): Promise<void> {
     [missionId, id(3)],
   );
   await q(
+    `insert into app_proposals (id, mission_id, base_version, instruction, change_set, ai_call_id) values ($1, $2, 1, 'faire', '{}', $3)`,
+    [id(4), missionId, id(2)],
+  );
+  await q(
+    `insert into app_dialogue_messages (mission_id, role, content, proposal_id) values ($1, 'user', 'Texte libre', $2)`,
+    [missionId, id(4)],
+  );
+  await q(
     `insert into analysis_runs (mission_id, kind, status) values ($1, 'extraction', 'succeeded')`,
     [missionId],
   );

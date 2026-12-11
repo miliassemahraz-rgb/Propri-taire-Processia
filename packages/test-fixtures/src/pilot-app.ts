@@ -60,7 +60,7 @@ const choices = (...pairs: [string, string][]): { value: string; label: string }
 
 export function buildPilotAppModel(
   toBe: BusinessModel,
-  options: { missionId?: string } = {},
+  options: { missionId?: string; lenient?: boolean } = {},
 ): AppModel {
   const newId = sequentialIdGenerator(0x31);
   const counters = new Map<string, number>();
@@ -68,10 +68,14 @@ export function buildPilotAppModel(
   const elements: Record<string, AppElement> = {};
 
   const from = (codes: readonly string[]): string[] =>
-    codes.map((code) => {
+    codes.flatMap((code) => {
       const id = byCode.get(code);
-      if (id === undefined) throw new Error(`Élément du TO-BE introuvable : ${code}`);
-      return id;
+      if (id === undefined) {
+        // `lenient` : le scénario factice de `app.propose` ignore les codes absents du TO-BE reçu.
+        if (options.lenient === true) return [];
+        throw new Error(`Élément du TO-BE introuvable : ${code}`);
+      }
+      return [id];
     });
 
   /** Champs communs : code séquentiel par type, confirmé par le consultant. */
