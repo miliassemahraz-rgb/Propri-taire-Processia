@@ -197,6 +197,7 @@
       "mapping": "Cartographie",
       "diagnostic": "Diagnostic",
       "toBe": "TO-BE (préparation)",
+      "generation": "Génération",
       "exports": "Exports"
     },
     "mode": {
@@ -254,6 +255,7 @@
     "missionMapping": "Cartographie de la mission",
     "missionDiagnostic": "Diagnostic de la mission",
     "missionToBe": "TO-BE (préparation) de la mission",
+    "missionGeneration": "Génération de l’application de la mission",
     "missionExports": "Exports de la mission"
   },
   "notFound": {
@@ -2081,6 +2083,112 @@
     "rejected": "Constat {code} rejeté.",
     "showMore": "Afficher les {count} autres constats",
     "showLess": "Réduire la liste"
+  },
+  "generation": {
+    "heading": "Génération de l’application",
+    "intro": "L’agent écrit le code de l’application à partir du modèle de l’application : un plan, puis une tâche à la fois (un commit chacune), des contrôles dans un bac à sable isolé et au plus trois tours de correction par contrôle. Rien n’est écrit avant votre validation du plan, et la génération s’arrête d’elle-même au plafond de coût.",
+    "validatorNotice": "La génération de l’application est un travail de l’équipe Processia.",
+    "loading": "Chargement de la génération…",
+    "simulatedChecks": "Contrôles simulés : démonstration seulement, le code n’est pas exécuté.",
+    "version": "Version du modèle à générer : {head}. Dernière version générée : {generated}.",
+    "noVersion": "Aucun modèle d’application n’existe encore : la conception de l’application doit précéder la génération.",
+    "incoherent": "Le modèle de l’application a {count} erreur(s) de cohérence : corrigez-les dans la conception avant de générer.",
+    "estimateHeading": "Estimation du coût d’une première génération",
+    "estimate": "Environ {expected} € (de {low} € à {high} €) pour {tasks} tâches, selon la tarification configurée. Au plafond de {cap} €, comptez {relaunches} génération(s) avec relance.",
+    "capLabel": "Plafond de coût de cette génération (€)",
+    "capHelp": "Par défaut 20 €. La génération s’arrête proprement au plafond et reprend à la relance.",
+    "capInvalid": "Indiquez un montant positif.",
+    "start": "Préparer le plan",
+    "started": "Plan en préparation.",
+    "approve": "Valider le plan et lancer l’écriture",
+    "approved": "Écriture lancée.",
+    "resume": "Relancer avec ce plafond",
+    "resumed": "Génération relancée : les tâches faites ne sont pas refaites.",
+    "cancel": "Abandonner",
+    "cancelled": "Génération abandonnée.",
+    "currentHeading": "Génération en cours ou dernière génération",
+    "status": {
+      "planning": "Plan en préparation",
+      "plan_ready": "Plan à valider",
+      "writing": "Écriture en cours",
+      "checking": "Contrôles en cours",
+      "fixing": "Correction en cours",
+      "paused_budget": "En pause : plafond atteint",
+      "failed": "En échec",
+      "completed": "Terminée",
+      "cancelled": "Abandonnée"
+    },
+    "progress": "Tâches terminées",
+    "progressText": "{done} sur {total}",
+    "costHeading": "Coût",
+    "cost": "{spent} € dépensés sur un plafond de {cap} €. Coût cumulé de la version {version} : {total} €.",
+    "costMeter": "Plafond consommé",
+    "costMeterText": "{spent} € sur {cap} €",
+    "paused": "Le plafond de coût est atteint : la génération est en pause, au point où elle s’est arrêtée. Choisissez un nouveau plafond pour la relancer ; les tâches déjà faites ne sont pas refaites.",
+    "failedNotice": "La génération s’est arrêtée sur une erreur ({code}). Vous pouvez la relancer : les tâches faites sont conservées.",
+    "planHeading": "Plan",
+    "tasksHeading": "Journal des tâches",
+    "tasksCaption": "Tâches de la génération : état, fichiers, commit et coût",
+    "col": {
+      "key": "Tâche",
+      "title": "Intitulé",
+      "files": "Fichiers",
+      "status": "État",
+      "commit": "Commit",
+      "cost": "Coût (€)"
+    },
+    "kind": {
+      "write": "Écriture",
+      "fix": "Correction"
+    },
+    "taskStatus": {
+      "pending": "À faire",
+      "running": "En cours",
+      "done": "Faite",
+      "failed": "En échec"
+    },
+    "files": "{count} fichier(s)",
+    "noCommit": "Aucun",
+    "checksHeading": "Contrôles",
+    "check": "Passage {round} : {status} ({commit})",
+    "checkSimulated": "simulé",
+    "checkStatus": {
+      "passed": "réussi",
+      "failed": "en échec",
+      "timeout": "délai dépassé",
+      "refused": "refusé",
+      "error": "erreur"
+    },
+    "stepStatus": {
+      "passed": "réussi",
+      "failed": "en échec",
+      "timeout": "délai dépassé",
+      "oom": "mémoire insuffisante",
+      "skipped": "non exécuté"
+    },
+    "step": "{command} : {status}",
+    "fixRounds": "Tours de correction utilisés : {rounds}",
+    "historyHeading": "Générations de la mission",
+    "historyCaption": "Historique des générations : version, état et coût",
+    "historyCol": {
+      "created": "Créée le",
+      "version": "Version",
+      "status": "État",
+      "cost": "Coût (€)",
+      "relaunch": "Relance"
+    },
+    "yes": "oui",
+    "no": "non",
+    "errors": {
+      "GENERATION_IN_PROGRESS": "Une génération est déjà en cours pour cette mission.",
+      "NO_APP_MODEL": "Aucun modèle d’application à générer.",
+      "MODEL_INCOHERENT": "Le modèle de l’application est incohérent : corrigez-le avant de générer.",
+      "NOTHING_TO_GENERATE": "Rien de nouveau à générer depuis la dernière version générée.",
+      "GENERATION_NOT_AWAITING_PLAN": "Cette génération n’attend pas la validation d’un plan.",
+      "GENERATION_NOT_RESUMABLE": "Seule une génération en pause ou en échec peut être relancée.",
+      "GENERATION_NOT_CANCELLABLE": "Cette génération ne peut pas être abandonnée dans son état actuel.",
+      "GENERATION_HAS_NO_PLAN": "Cette génération n’a pas de plan : lancez-en une nouvelle."
+    }
   },
   "optimisations": {
     "heading": "TO-BE (préparation)",

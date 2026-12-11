@@ -46,6 +46,18 @@ const TOBE_REASON_KEYS = {
   SUBMISSION_CLOSED: 'errors.SUBMISSION_CLOSED',
 } as const satisfies Record<string, MessageKey>;
 
+/** Causes de `409 CONFLICT` propres à la génération du code (WP-33). */
+const GENERATION_REASON_KEYS = {
+  GENERATION_IN_PROGRESS: 'generation.errors.GENERATION_IN_PROGRESS',
+  NO_APP_MODEL: 'generation.errors.NO_APP_MODEL',
+  MODEL_INCOHERENT: 'generation.errors.MODEL_INCOHERENT',
+  NOTHING_TO_GENERATE: 'generation.errors.NOTHING_TO_GENERATE',
+  GENERATION_NOT_AWAITING_PLAN: 'generation.errors.GENERATION_NOT_AWAITING_PLAN',
+  GENERATION_NOT_RESUMABLE: 'generation.errors.GENERATION_NOT_RESUMABLE',
+  GENERATION_NOT_CANCELLABLE: 'generation.errors.GENERATION_NOT_CANCELLABLE',
+  GENERATION_HAS_NO_PLAN: 'generation.errors.GENERATION_HAS_NO_PLAN',
+} as const satisfies Record<string, MessageKey>;
+
 /** Message affichable pour une erreur quelconque (jamais le texte brut du serveur). */
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiRequestError) {
@@ -92,6 +104,13 @@ export function errorMessage(error: unknown): string {
     }
     if (error.code === 'CONFLICT' && reason === 'NOTHING_TO_DECIDE') {
       return t('errors.NOTHING_TO_DECIDE');
+    }
+    if (
+      error.code === 'CONFLICT' &&
+      typeof reason === 'string' &&
+      reason in GENERATION_REASON_KEYS
+    ) {
+      return t(GENERATION_REASON_KEYS[reason as keyof typeof GENERATION_REASON_KEYS]);
     }
     if (error.code === 'CONFLICT' && typeof reason === 'string' && reason in TOBE_REASON_KEYS) {
       return t(TOBE_REASON_KEYS[reason as keyof typeof TOBE_REASON_KEYS]);
