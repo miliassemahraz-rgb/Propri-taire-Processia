@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useParams, usePathname } from 'next/navigation';
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { MissionSummary } from '@processia/contracts';
 import { t } from '@processia/i18n';
 import { Notice, StatusBadge } from '@processia/ui';
@@ -53,6 +53,19 @@ export function MissionFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   const { state: session } = useSession();
+  const navRef = useRef<HTMLElement>(null);
+
+  // La barre d'onglets défile dans son propre conteneur : l'onglet actif est amené en vue.
+  useEffect(() => {
+    const active = navRef.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (active === null || active === undefined) return;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    active.scrollIntoView({
+      block: 'nearest',
+      inline: 'nearest',
+      behavior: reduce ? 'auto' : 'smooth',
+    });
+  }, [pathname, loaded.status, session.status]);
 
   useEffect(() => {
     let cancelled = false;
@@ -130,7 +143,7 @@ export function MissionFrame({ children }: { children: ReactNode }) {
           </div>
           <PresenceBar />
         </header>
-        <nav aria-label={t('a11y.missionNav')} className="subnav">
+        <nav ref={navRef} aria-label={t('a11y.missionNav')} className="subnav">
           {links.map((link) => (
             <Link
               key={link.href}

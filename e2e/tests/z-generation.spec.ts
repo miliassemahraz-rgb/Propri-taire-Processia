@@ -117,6 +117,24 @@ test.describe('Génération', () => {
     await context.close();
   });
 
+  test('mise en page : pas de défilement horizontal à 375, 768 et 1440 px', async ({ browser }) => {
+    for (const width of [375, 768, 1440]) {
+      const context = await browser.newContext({ viewport: { width, height: 900 } });
+      const page = await context.newPage();
+      await loginAnyState(page, ACCOUNTS.consultantA);
+      await page.goto(`/missions/${missionId}/generation`);
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Génération de l’application' }),
+      ).toBeVisible();
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      ).toBe(true);
+      const shots = process.env['E2E_UI_SHOTS'];
+      if (shots) await page.screenshot({ path: `${shots}/generation-${width}.png` });
+      await context.close();
+    }
+  });
+
   test('le validateur n’a pas accès à la génération', async ({ browser }) => {
     const context = await browser.newContext();
     const page = await context.newPage();
