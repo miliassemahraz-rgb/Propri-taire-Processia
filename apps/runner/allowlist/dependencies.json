@@ -39,6 +39,7 @@
     "eslint-config-prettier",
     "eslint-plugin-i18next",
     "eslint-plugin-jsx-a11y",
+    "eslint-plugin-security",
     "exceljs",
     "file-type",
     "globals",
