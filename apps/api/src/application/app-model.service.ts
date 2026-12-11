@@ -246,7 +246,7 @@ export class AppModelService {
     return row.head;
   }
 
-  private async loadDiffs(
+  async loadDiffs(
     tx: MissionTx,
     missionId: string,
     from: number,

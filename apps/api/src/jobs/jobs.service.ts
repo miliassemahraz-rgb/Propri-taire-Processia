@@ -12,6 +12,7 @@ export const JOB_QUEUES = {
   analysisFlow: 'analysis.flow',
   analysisDiagnostic: 'analysis.diagnostic',
   analysisOptimisations: 'analysis.optimisations',
+  appPropose: 'app.propose',
   exportCreate: 'export.create',
 } as const;
 export type JobQueue = (typeof JOB_QUEUES)[keyof typeof JOB_QUEUES];

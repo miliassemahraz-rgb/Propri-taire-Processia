@@ -1,15 +1,20 @@
 import { Module } from '@nestjs/common';
+import { AiModule } from '../ai/ai.module.js';
 import { AuthModule } from '../auth/auth.module.js';
+import { ModelModule } from '../model/model.module.js';
+import { AppDesignService } from './app-design.service.js';
+import { AppDialogueService } from './app-dialogue.service.js';
 import { AppModelService } from './app-model.service.js';
+import { ApplicationController } from './application.controller.js';
 
 /**
- * Modèle de l'application (incrément 2, WP-28) : persistance versionnée. Pas de route dans ce
- * lot : l'API, la proposition par l'IA et la page « Conception » arrivent avec WP-29, qui
- * déclarera `@RequiresPhase('application')` sur ses routes.
+ * Modèle de l'application (incrément 2) : persistance versionnée (WP-28), proposition par l'IA,
+ * décisions, dialogue et historique (WP-29, routes sous `missions/:id/application`).
  */
 @Module({
-  imports: [AuthModule],
-  providers: [AppModelService],
-  exports: [AppModelService],
+  imports: [AuthModule, AiModule, ModelModule],
+  controllers: [ApplicationController],
+  providers: [AppModelService, AppDesignService, AppDialogueService],
+  exports: [AppModelService, AppDesignService, AppDialogueService],
 })
 export class ApplicationModule {}
