@@ -58,6 +58,8 @@ beforeAll(async () => {
   app = moduleRef.createNestApplication();
   await app.listen(0, '127.0.0.1');
   baseUrl = await app.getUrl();
+  // Le dépôt d'une exécution précédente (même mission de départ) ne doit pas servir.
+  await app.get(StorageService).deleteArtifact(`workspaces/${MISSION}/repo.bundle`);
   await app.get(JobsService).startConsuming();
   consultant = await client().signIn('consultante1@processia.local');
   validator = await client().signIn('validateur@processia.local');
