@@ -173,6 +173,8 @@ export function GenerationPage() {
     canEdit &&
     overview !== null &&
     !hasActive &&
+    // Une génération en pause ou en échec se relance ou s'abandonne avant d'en commencer une autre.
+    !(current !== null && ['paused_budget', 'failed'].includes(current.status)) &&
     overview.headVersion > 0 &&
     overview.coherenceErrors === 0 &&
     overview.headVersion !== overview.generatedVersion;

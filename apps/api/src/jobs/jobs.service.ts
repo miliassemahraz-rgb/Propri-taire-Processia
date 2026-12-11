@@ -50,10 +50,7 @@ export class JobsService implements OnModuleDestroy {
   }
 
   /** État et sortie d'une tâche (suivi du runner) ; `null` si elle n'existe plus. */
-  async getJob(
-    queue: JobQueue,
-    id: string,
-  ): Promise<{ state: string; output: unknown } | null> {
+  async getJob(queue: JobQueue, id: string): Promise<{ state: string; output: unknown } | null> {
     const boss = await this.ensureStarted();
     const job = await boss.getJobById(queue, id);
     return job === null ? null : { state: job.state, output: job.output };

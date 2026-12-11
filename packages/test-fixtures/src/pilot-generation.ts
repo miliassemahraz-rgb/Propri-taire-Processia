@@ -1,3 +1,4 @@
+import { smallModel } from '@processia/model';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -79,4 +80,12 @@ export function loadPilotGeneration(): PilotGeneration {
     ),
     fixes: raw.fixes.map((fix) => ({ ...fix, changes: fix.changes.map(resolveChange) })),
   };
+}
+
+/**
+ * Modèle d'application du scénario de génération enregistré (petit modèle cohérent de WP-28),
+ * rattaché à une mission : instantané de la version 1, posé en base par les tests (E2E).
+ */
+export function pilotAppModelSnapshot(missionId: string): unknown {
+  return { ...structuredClone(smallModel().model), missionId, version: 1 };
 }

@@ -91,7 +91,11 @@ async function populate(missionId: string, suffix: string): Promise<void> {
   );
   // Espace de travail de génération et rapports du runner (WP-33, PO-363) : purgés avec la mission.
   await storage.putArtifact(`workspaces/${missionId}/repo.bundle`, Buffer.from('b'), 'text/plain');
-  await storage.putArtifact(`runner/${missionId}/t-${suffix}/report.json`, Buffer.from('{}'), 'text/plain');
+  await storage.putArtifact(
+    `runner/${missionId}/t-${suffix}/report.json`,
+    Buffer.from('{}'),
+    'text/plain',
+  );
   const id = (n: number) => `00000000-0000-7000-8000-${suffix}${String(n).padStart(10, '0')}`;
 
   await q(

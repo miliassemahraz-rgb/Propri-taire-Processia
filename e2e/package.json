@@ -11,6 +11,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
+    "@types/pg": "8.23.1",
     "@playwright/test": "1.65.1",
     "@processia/config": "workspace:*",
     "@processia/test-fixtures": "workspace:*",
@@ -20,6 +21,7 @@
     "jszip": "3.10.2",
     "mammoth": "1.13.0",
     "otplib": "13.6.0",
+    "pg": "8.23.1",
     "unpdf": "2.2.3"
   }
 }

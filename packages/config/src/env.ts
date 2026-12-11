@@ -162,7 +162,9 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
     );
   }
   if (env.NODE_ENV === 'production' && env.APPGEN_CHECKS === 'simulated') {
-    throw new Error('APPGEN_CHECKS=simulated est réservée aux démonstrations : refusée en production.');
+    throw new Error(
+      'APPGEN_CHECKS=simulated est réservée aux démonstrations : refusée en production.',
+    );
   }
   if (env.NODE_ENV === 'production' && !env.ALLOW_DEMO_SECRETS) {
     const weak = SECRET_VARIABLES.filter((name) => DEMO_MARKER.test(env[name]));
