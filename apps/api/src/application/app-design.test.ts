@@ -21,6 +21,7 @@ import {
 } from '@processia/model';
 import { PILOT_APP_SCENARIOS } from '@processia/test-fixtures';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { appProposeFailureLog } from './app-design.service.js';
 import { buildPilotToBe } from '../testing/pilot-tobe.js';
 
 /**
@@ -198,5 +199,13 @@ describe('app.edit (fournisseur factice)', () => {
         at: AT,
       }),
     ).toThrow(/encore utilisé/);
+  });
+});
+
+describe('journal d’échec de app.propose', () => {
+  it('ne contient que l’identifiant et le code', () => {
+    expect(appProposeFailureLog('run-1', 'APP_PROPOSAL_INVALID')).toBe(
+      "Proposition de l'application run-1 en échec : APP_PROPOSAL_INVALID",
+    );
   });
 });

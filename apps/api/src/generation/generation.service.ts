@@ -56,6 +56,7 @@ import type { MissionContext } from '../policy/mission-context.js';
 import { StorageService } from '../storage/storage.service.js';
 import { DbGenerationStore, taskFromRow } from './db-store.js';
 import { QueueCheckRunner } from './runner-client.js';
+import { generationStaleSeconds } from './timing.js';
 import { openMissionWorkspace, saveMissionWorkspace } from './workspace-store.js';
 
 const jobDataSchema = z.object({
@@ -67,6 +68,11 @@ export type GenerationJobData = z.infer<typeof jobDataSchema>;
 
 type GenerationRow = typeof appGenerations.$inferSelect;
 type TaskRow = typeof appGenerationTasks.$inferSelect;
+
+/** États où un worker travaille (hors `plan_ready`, qui attend le consultant). */
+const RUNNING_STATUSES = ['planning', 'writing', 'checking', 'fixing'] as const;
+/** Délai après lequel l'absence d'identifiant de tâche ou une tâche terminée trahit un abandon. */
+const JOB_GRACE_MS = 60_000;
 
 const num = (value: string | null): number => (value === null ? 0 : Number(value));
 
@@ -108,7 +114,7 @@ function taskToDto(row: TaskRow): GenerationTaskDto {
   };
 }
 
-function skeletonDir(env: Env): string {
+export function generationSkeletonDir(env: Env): string {
   if (env.APPGEN_SKELETON_DIR !== undefined) return resolve(env.APPGEN_SKELETON_DIR);
   // apps/api/{src,dist}/generation -> racine du dépôt.
   return resolve(dirname(fileURLToPath(import.meta.url)), '../../../../templates/app-skeleton');
@@ -147,6 +153,7 @@ export class GenerationService implements OnModuleInit {
   // ------------------------------------------------------------------ lecture
 
   async overview(ctx: MissionContext): Promise<GenerationOverviewDto> {
+    await this.reapStale(ctx);
     return ctx.run(async (tx) => {
       const head = await this.appModels.headVersion(tx, ctx.missionId);
       const rows = await tx
@@ -229,6 +236,7 @@ export class GenerationService implements OnModuleInit {
     userId: string,
     capEur: number | undefined,
   ): Promise<GenerationDto> {
+    await this.reapStale(ctx);
     const created = await ctx.run(async (tx) => {
       await tx.execute(
         sql`select pg_advisory_xact_lock(hashtextextended(${`${ctx.missionId}:generation`}, 0))`,
@@ -262,34 +270,48 @@ export class GenerationService implements OnModuleInit {
   /** Le consultant valide le plan : l'écriture démarre. */
   async approve(ctx: MissionContext, generationId: string): Promise<GenerationDto> {
     const row = await ctx.run(async (tx) => {
-      const current = await this.load(tx, generationId);
-      if (current.status !== 'plan_ready') {
-        throw new AuthError('CONFLICT', { reason: 'GENERATION_NOT_AWAITING_PLAN' });
-      }
+      // La condition d'état est dans le WHERE : deux clics, ou une annulation simultanée, ne
+      // passent pas tous les deux.
       const [updated] = await tx
         .update(appGenerations)
-        .set({ status: 'writing', updatedAt: new Date() })
-        .where(eq(appGenerations.id, generationId))
+        .set({ status: 'writing', jobId: null, updatedAt: new Date() })
+        .where(and(eq(appGenerations.id, generationId), eq(appGenerations.status, 'plan_ready')))
         .returning();
-      return updated ?? current;
+      if (updated === undefined) {
+        await this.load(tx, generationId);
+        throw new AuthError('CONFLICT', { reason: 'GENERATION_NOT_AWAITING_PLAN' });
+      }
+      return updated;
     });
     await this.enqueue(ctx.missionId, generationId, 'run');
     return toDto(row);
   }
 
-  /** Abandonne un plan non validé ou une génération arrêtée ; le code déjà écrit reste dans le dépôt. */
+  /**
+   * Abandonne un plan non validé ou une génération arrêtée ; le code déjà écrit reste dans le
+   * dépôt. Une génération « active » dont la tâche n'existe plus ou n'a plus bougé s'abandonne
+   * aussi : sinon elle bloquerait toute nouvelle génération.
+   */
   async cancel(ctx: MissionContext, generationId: string): Promise<GenerationDto> {
-    return ctx.run(async (tx) => {
-      const current = await this.load(tx, generationId);
-      if (!['plan_ready', 'paused_budget', 'failed'].includes(current.status)) {
+    const current = await ctx.run((tx) => this.load(tx, generationId));
+    let allowed: string[] = ['plan_ready', 'paused_budget', 'failed'];
+    if ((RUNNING_STATUSES as readonly string[]).includes(current.status)) {
+      if (!(await this.isAbandoned(current))) {
         throw new AuthError('CONFLICT', { reason: 'GENERATION_NOT_CANCELLABLE' });
       }
+      allowed = [current.status];
+    }
+    return ctx.run(async (tx) => {
       const [updated] = await tx
         .update(appGenerations)
         .set({ status: 'cancelled', updatedAt: new Date() })
-        .where(eq(appGenerations.id, generationId))
+        .where(and(eq(appGenerations.id, generationId), inArray(appGenerations.status, allowed)))
         .returning();
-      return toDto(updated ?? current);
+      if (updated === undefined) {
+        await this.load(tx, generationId);
+        throw new AuthError('CONFLICT', { reason: 'GENERATION_NOT_CANCELLABLE' });
+      }
+      return toDto(updated);
     });
   }
 
@@ -304,6 +326,7 @@ export class GenerationService implements OnModuleInit {
     generationId: string,
     capEur: number | undefined,
   ): Promise<GenerationDto> {
+    await this.reapStale(ctx);
     const created = await ctx.run(async (tx) => {
       await tx.execute(
         sql`select pg_advisory_xact_lock(hashtextextended(${`${ctx.missionId}:generation`}, 0))`,
@@ -312,6 +335,15 @@ export class GenerationService implements OnModuleInit {
       const source = await this.load(tx, generationId);
       if (!['paused_budget', 'failed'].includes(source.status)) {
         throw new AuthError('CONFLICT', { reason: 'GENERATION_NOT_RESUMABLE' });
+      }
+      // Une source ne se relance qu'une fois : la suite se reprend depuis la ligne qui en est issue.
+      const [child] = await tx
+        .select({ id: appGenerations.id })
+        .from(appGenerations)
+        .where(eq(appGenerations.resumesId, source.id))
+        .limit(1);
+      if (child !== undefined) {
+        throw new AuthError('CONFLICT', { reason: 'GENERATION_ALREADY_RESUMED' });
       }
       const tasks = await tx
         .select()
@@ -339,8 +371,11 @@ export class GenerationService implements OnModuleInit {
         })
         .returning();
       if (row === undefined) throw new Error('Insertion de la génération impossible.');
+      // Les corrections non terminées ne sont pas reprises : le moteur n'exécute que les tâches
+      // d'écriture, il en rouvrirait de nouvelles si besoin.
+      const carried = tasks.filter((task) => task.kind === 'write' || task.status === 'done');
       await tx.insert(appGenerationTasks).values(
-        tasks.map((task) => ({
+        carried.map((task) => ({
           missionId: ctx.missionId,
           generationId: row.id,
           seq: task.seq,
@@ -378,23 +413,34 @@ export class GenerationService implements OnModuleInit {
     }
     let workspace: GitWorkspace | undefined;
     try {
-      const { createdBy, current, previous } = await withMission(this.db, missionId, async (tx) => {
-        const [row] = await tx
-          .select()
-          .from(appGenerations)
-          .where(eq(appGenerations.id, generationId));
-        return {
-          createdBy: row?.createdBy ?? null,
-          current: await this.appModels.loadModel(tx, missionId, store.state.modelVersion),
-          previous: await this.appModels.loadModel(tx, missionId, store.state.previousModelVersion),
-        };
-      });
+      const { createdBy, resumesId, current, previous } = await withMission(
+        this.db,
+        missionId,
+        async (tx) => {
+          const [row] = await tx
+            .select()
+            .from(appGenerations)
+            .where(eq(appGenerations.id, generationId));
+          return {
+            createdBy: row?.createdBy ?? null,
+            resumesId: row?.resumesId ?? null,
+            current: await this.appModels.loadModel(tx, missionId, store.state.modelVersion),
+            previous: await this.appModels.loadModel(
+              tx,
+              missionId,
+              store.state.previousModelVersion,
+            ),
+          };
+        },
+      );
       const clientId = await this.clientOf(missionId);
       workspace = await openMissionWorkspace(this.storage, missionId, {
         branch: store.state.branch,
         baseBranch:
           store.state.previousModelVersion > 0 ? `gen/v${store.state.previousModelVersion}` : null,
-        skeletonDir: skeletonDir(this.env),
+        skeletonDir: generationSkeletonDir(this.env),
+        // Une génération neuve ne continue pas la branche d'une génération annulée avant elle.
+        fresh: resumesId === null && store.tasks.every((task) => task.commit === null),
       });
       const deps = {
         store,
@@ -404,6 +450,7 @@ export class GenerationService implements OnModuleInit {
         model: current,
         previousModel: previous,
         persist: (ws: GitWorkspace) => saveMissionWorkspace(this.storage, missionId, ws),
+        deadlineMs: Date.now() + this.env.APPGEN_MAX_RUN_SECONDS * 1000,
       };
       if (job.phase === 'plan') {
         const models = await this.modelNames(clientId);
@@ -480,17 +527,78 @@ export class GenerationService implements OnModuleInit {
     generationId: string,
     phase: GenerationJobData['phase'],
   ): Promise<void> {
-    const jobId = await this.jobs.send(
-      JOB_QUEUES.appgenGenerate,
-      { missionId, generationId, phase } satisfies GenerationJobData,
-      { retryLimit: 0 },
-    );
-    await withMission(this.db, missionId, (tx) =>
+    try {
+      const jobId = await this.jobs.send(
+        JOB_QUEUES.appgenGenerate,
+        { missionId, generationId, phase } satisfies GenerationJobData,
+        { retryLimit: 0 },
+      );
+      if (jobId === null) throw new Error('JOB_ENQUEUE_FAILED');
+      await withMission(this.db, missionId, (tx) =>
+        tx
+          .update(appGenerations)
+          .set({ jobId, updatedAt: new Date() })
+          .where(eq(appGenerations.id, generationId)),
+      );
+    } catch (error) {
+      // La ligne ne reste pas « active » sans tâche : elle passe en échec, relançable ou abandonnable.
+      this.logger.error(`Génération ${generationId} : mise en file impossible.`);
+      await withMission(this.db, missionId, (tx) =>
+        tx
+          .update(appGenerations)
+          .set({
+            status: 'failed',
+            errorCode: 'JOB_ENQUEUE_FAILED',
+            errorDetail: null,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(appGenerations.id, generationId),
+              inArray(appGenerations.status, [...RUNNING_STATUSES]),
+            ),
+          ),
+      );
+      throw error;
+    }
+  }
+
+  /**
+   * Une génération active est abandonnée si sa tâche n'existe plus, a échoué, a expiré ou s'est
+   * terminée sans statut terminal, ou si elle n'a plus bougé depuis le seuil configuré.
+   */
+  private async isAbandoned(row: GenerationRow): Promise<boolean> {
+    const idleMs = Date.now() - row.updatedAt.getTime();
+    if (idleMs > generationStaleSeconds(this.env) * 1000) return true;
+    if (idleMs < JOB_GRACE_MS) return false;
+    if (row.jobId === null) return true;
+    try {
+      const job = await this.jobs.getJob(JOB_QUEUES.appgenGenerate, row.jobId);
+      return job === null || !['created', 'retry', 'active'].includes(job.state);
+    } catch {
+      // File injoignable : on ne tranche pas sur ce seul signal.
+      return false;
+    }
+  }
+
+  /** Passe en échec (`STALE`) les générations actives abandonnées : elles ne bloquent plus. */
+  private async reapStale(ctx: MissionContext): Promise<void> {
+    const active = await ctx.run((tx) =>
       tx
-        .update(appGenerations)
-        .set({ jobId, updatedAt: new Date() })
-        .where(eq(appGenerations.id, generationId)),
+        .select()
+        .from(appGenerations)
+        .where(inArray(appGenerations.status, [...RUNNING_STATUSES])),
     );
+    for (const row of active) {
+      if (!(await this.isAbandoned(row))) continue;
+      this.logger.warn(`Génération ${row.id} abandonnée : marquée en échec.`);
+      await ctx.run((tx) =>
+        tx
+          .update(appGenerations)
+          .set({ status: 'failed', errorCode: 'STALE', errorDetail: null, updatedAt: new Date() })
+          .where(and(eq(appGenerations.id, row.id), eq(appGenerations.status, row.status))),
+      );
+    }
   }
 
   private async load(tx: MissionTx, generationId: string): Promise<GenerationRow> {

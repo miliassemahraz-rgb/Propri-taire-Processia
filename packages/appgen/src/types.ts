@@ -42,6 +42,10 @@ export type GenerationErrorCode =
   | 'CHECKS_FAILED'
   | 'CHECKS_REFUSED'
   | 'CHECKS_ERROR'
+  | 'BUDGET_EXCEEDED'
+  | 'TIMEOUT'
+  | 'STALE'
+  | 'JOB_ENQUEUE_FAILED'
   | 'INTERNAL';
 
 export interface GenerationTask {

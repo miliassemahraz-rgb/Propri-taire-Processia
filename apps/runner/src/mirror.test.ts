@@ -88,13 +88,20 @@ describe('miroir npm en liste blanche', () => {
     expect(response.status).toBe(403);
     expect(((await response.json()) as { error: string }).error).toContain('other');
     expect((await fetch(`${base}/other/-/other-1.0.0.tgz`)).status).toBe(403);
-    expect(hits).toEqual([]);
+    // Seules les métadonnées des paquets autorisés ont été lues pour décider.
+    expect(hits.every((hit) => hit === '/main' || hit === '/dep' || hit === '/peer')).toBe(true);
   });
 
-  it('admet les dépendances déclarées par un paquet autorisé déjà servi, pas avant', async () => {
+  it('admet l’archive d’une dépendance transitive demandée sans lire les métadonnées du parent', async () => {
     const { base } = await mirrorOver(['main']);
-    expect((await fetch(`${base}/dep`)).status).toBe(403);
-    await fetch(`${base}/main`);
+    // Installation depuis un fichier de verrouillage : aucune métadonnée lue avant l'archive.
+    expect((await fetch(`${base}/dep/-/x-1.0.0.tgz`)).status).toBe(200);
+    expect((await fetch(`${base}/peer/-/x-1.0.0.tgz`)).status).toBe(200);
+    expect((await fetch(`${base}/other/-/other-1.0.0.tgz`)).status).toBe(403);
+  });
+
+  it('admet les dépendances déclarées par un paquet autorisé', async () => {
+    const { base } = await mirrorOver(['main']);
     expect((await fetch(`${base}/dep`)).status).toBe(200);
     expect((await fetch(`${base}/peer`)).status).toBe(200);
     expect((await fetch(`${base}/other`)).status).toBe(403);

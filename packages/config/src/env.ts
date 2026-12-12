@@ -127,6 +127,13 @@ export const envSchema = z.object({
   APPGEN_SKELETON_DIR: z.string().min(1).optional(),
   /** Durée maximale d'attente du rapport du runner pour un lot de contrôles, en secondes. */
   APPGEN_CHECK_WAIT_SECONDS: z.coerce.number().int().min(10).max(7200).default(3300),
+  /** Durée maximale d'une exécution de l'agent (secondes) : passée, il enregistre l'échec TIMEOUT (relançable). */
+  APPGEN_MAX_RUN_SECONDS: z.coerce.number().int().min(600).max(86_400).default(21_600),
+  /**
+   * Inactivité (secondes) au-delà de laquelle une génération active est tenue pour abandonnée.
+   * Absent : attente maximale d'un lot de contrôles plus 30 minutes.
+   */
+  APPGEN_STALE_SECONDS: z.coerce.number().int().min(60).max(172_800).optional(),
 
   // Export PDF (WP-15) : Chromium du worker. Absent : celui que Playwright a installé.
   PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: z.string().min(1).optional(),

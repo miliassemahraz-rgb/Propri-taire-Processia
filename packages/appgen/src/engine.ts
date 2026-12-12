@@ -56,6 +56,18 @@ export interface EngineDeps {
   persist: (workspace: GitWorkspace) => Promise<void>;
   checkBatch?: number;
   maxFixRounds?: number;
+  /**
+   * Échéance (ms depuis l'époque) : passée, l'agent n'entame plus rien et enregistre l'échec
+   * `TIMEOUT` (relançable) avant que la tâche pg-boss n'expire.
+   */
+  deadlineMs?: number;
+  now?: () => number;
+}
+
+function assertInTime(deps: EngineDeps): void {
+  if (deps.deadlineMs !== undefined && (deps.now ?? Date.now)() >= deps.deadlineMs) {
+    throw new GenerationError('TIMEOUT', 'durée maximale d’exécution atteinte');
+  }
 }
 
 /** Contrôle d'entrée d'une génération : modèle cohérent (PO-344) et différence non vide. */
@@ -107,7 +119,8 @@ export async function planGeneration(
     await store.setPlan(result.output.summary, result.output.tasks, estimate(result.output.tasks));
     await store.patch({ status: 'plan_ready' });
   } catch (error) {
-    if (error instanceof AiBudgetExceeded) throw error;
+    // Plafond atteint avant même le plan : rien à reprendre, le consultant relance avec un autre plafond.
+    if (error instanceof AiBudgetExceeded) throw new GenerationError('BUDGET_EXCEEDED');
     throw new GenerationError('PLAN_FAILED', errorName(error));
   }
 }
@@ -127,6 +140,7 @@ export async function runGeneration(deps: EngineDeps): Promise<void> {
     let sinceChecks = 0;
     for (const task of store.tasks.filter((t) => t.kind === 'write' && t.status !== 'done')) {
       if (exhausted(deps)) return pause(deps);
+      assertInTime(deps);
       await writeTask(deps, task);
       sinceChecks += 1;
       await store.patch({ checksDue: true });
@@ -217,6 +231,7 @@ async function checkAndFix(deps: EngineDeps): Promise<boolean> {
     return true;
   }
   for (let attempt = 0; attempt < 3 * (maxRounds + 1) + 1; attempt += 1) {
+    assertInTime(deps);
     await store.patch({ status: 'checking' });
     const revision = await workspace.head();
     const report = await checks.run({ revision, archive: await workspace.archive(revision) });

@@ -309,7 +309,8 @@ export function GenerationPage() {
           ) : null}
           {current.status === 'failed' ? (
             <Notice tone="danger" role="alert">
-              {t('generation.failedNotice', { code: current.errorCode ?? 'INTERNAL' })}
+              {failureReason(current.errorCode) ??
+                t('generation.failedNotice', { code: current.errorCode ?? 'INTERNAL' })}
             </Notice>
           ) : null}
           {Object.keys(current.fixRounds).length > 0 ? (
@@ -498,4 +499,20 @@ export function GenerationPage() {
       </Link>
     </div>
   );
+}
+
+/** Explication d'un code d'échec connu de l'interface ; `null` pour les autres (message générique). */
+function failureReason(code: string | null): string | null {
+  switch (code) {
+    case 'BUDGET_EXCEEDED':
+      return t('generation.failureReason.BUDGET_EXCEEDED');
+    case 'TIMEOUT':
+      return t('generation.failureReason.TIMEOUT');
+    case 'STALE':
+      return t('generation.failureReason.STALE');
+    case 'JOB_ENQUEUE_FAILED':
+      return t('generation.failureReason.JOB_ENQUEUE_FAILED');
+    default:
+      return null;
+  }
 }
