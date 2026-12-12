@@ -161,6 +161,10 @@ async function populate(missionId: string, suffix: string): Promise<void> {
     [id(4), missionId, id(2)],
   );
   await q(
+    `insert into app_mockups (mission_id, model_version, screen_id, screen_code, digest, content, html, ai_call_id) values ($1, 1, 'screen-1', 'SCR-01', 'd', '{}', '<p>x</p>', $2)`,
+    [missionId, id(2)],
+  );
+  await q(
     `insert into app_dialogue_messages (mission_id, role, content, proposal_id) values ($1, 'user', 'Texte libre', $2)`,
     [missionId, id(4)],
   );

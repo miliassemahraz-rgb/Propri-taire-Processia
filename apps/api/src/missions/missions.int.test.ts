@@ -383,6 +383,15 @@ describe('WP-06 : droits, missions, affectations', () => {
     expect((await patch('mapping')).status).toBe(409);
     expect((await patch('analysis')).status).toBe(409);
     expect((await patch('transformation')).status).toBe(200);
+    // La génération ne s'ouvre pas à la main : la conception doit être validée (WP-30).
+    const locked = await patch('generation');
+    expect(locked.status).toBe(409);
+    expect(locked.body.code).toBe('PHASE_LOCKED');
+    await admin.query(
+      `insert into validation_submissions (mission_id, kind, round, model_version, status, submitted_by)
+       values ($1, 'app_design', 1, 1, 'validated', $2)`,
+      [MISSION, SEED_IDS.manager],
+    );
     expect((await patch('generation')).status).toBe(200);
     // Nom et description restent modifiables sans changer de phase.
     expect(

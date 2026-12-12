@@ -2,12 +2,26 @@
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import type { SubmissionKind, SubmissionPreviewDto } from '@processia/contracts';
+import type { SubmissionBlocker, SubmissionKind, SubmissionPreviewDto } from '@processia/contracts';
 import { t } from '@processia/i18n';
 import type { ElementKind } from '@processia/model';
 import { Button, Dialog, Notice, TextField, showToast } from '@processia/ui';
 import { endpoints } from '../../lib/endpoints';
 import { errorMessage } from '../../lib/errors';
+
+type DesignBlocker = Extract<
+  SubmissionBlocker,
+  | 'EMPTY_MODEL'
+  | 'WRONG_PHASE'
+  | 'ALREADY_VALIDATED'
+  | 'HYPOTHESES_PENDING'
+  | 'APP_INCOHERENT'
+  | 'MOCKUPS_MISSING'
+>;
+type OtherBlocker = Exclude<
+  SubmissionBlocker,
+  'HYPOTHESES_PENDING' | 'APP_INCOHERENT' | 'MOCKUPS_MISSING'
+>;
 
 type Loaded =
   | { status: 'loading' }
@@ -31,6 +45,7 @@ export function SubmitToValidator({
 }) {
   const asIs = kind === 'as_is';
   const toBe = kind === 'to_be';
+  const design = kind === 'app_design';
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
@@ -72,19 +87,23 @@ export function SubmitToValidator({
   return (
     <>
       <Button onPress={() => void show()} data-testid={`submit-${kind}`}>
-        {asIs
-          ? t('validation.submit.buttonAsIs')
-          : toBe
-            ? t('validation.submit.buttonToBe')
-            : t('validation.submit.button')}
+        {design
+          ? t('validation.submit.buttonDesign')
+          : asIs
+            ? t('validation.submit.buttonAsIs')
+            : toBe
+              ? t('validation.submit.buttonToBe')
+              : t('validation.submit.button')}
       </Button>
       <Dialog
         title={
-          asIs
-            ? t('validation.submit.titleAsIs')
-            : toBe
-              ? t('validation.submit.titleToBe')
-              : t('validation.submit.title')
+          design
+            ? t('validation.submit.titleDesign')
+            : asIs
+              ? t('validation.submit.titleAsIs')
+              : toBe
+                ? t('validation.submit.titleToBe')
+                : t('validation.submit.title')
         }
         isOpen={open}
         onOpenChange={setOpen}
@@ -101,24 +120,34 @@ export function SubmitToValidator({
           {preview !== null ? (
             <>
               <p>
-                {asIs
-                  ? t('validation.submit.introAsIs', { version: preview.modelVersion })
-                  : toBe
-                    ? t('validation.submit.introToBe', { version: preview.modelVersion })
-                    : t('validation.submit.intro', { version: preview.modelVersion })}
+                {design
+                  ? t('validation.submit.introDesign', { version: preview.modelVersion })
+                  : asIs
+                    ? t('validation.submit.introAsIs', { version: preview.modelVersion })
+                    : toBe
+                      ? t('validation.submit.introToBe', { version: preview.modelVersion })
+                      : t('validation.submit.intro', { version: preview.modelVersion })}
               </p>
               <p data-testid="submit-included">
-                {toBe
-                  ? t('validation.submit.includedToBe', { count: preview.includedCount })
-                  : t('validation.submit.included', { count: preview.includedCount })}
+                {design && preview.design !== undefined
+                  ? t('validation.submit.includedDesign', {
+                      elements: preview.design.elementCount,
+                      mockups: preview.design.mockupCount,
+                      screens: preview.design.screenCount,
+                    })
+                  : toBe
+                    ? t('validation.submit.includedToBe', { count: preview.includedCount })
+                    : t('validation.submit.included', { count: preview.includedCount })}
               </p>
               {preview.blocker !== null ? (
                 <Notice tone="warning" role="alert">
-                  {asIs
-                    ? t(`validation.submit.blockerAsIs.${preview.blocker}`)
-                    : toBe
-                      ? t(`validation.submit.blockerToBe.${preview.blocker}`)
-                      : t(`validation.submit.blocker.${preview.blocker}`)}
+                  {design
+                    ? t(`validation.submit.blockerDesign.${preview.blocker as DesignBlocker}`)
+                    : asIs
+                      ? t(`validation.submit.blockerAsIs.${preview.blocker as OtherBlocker}`)
+                      : toBe
+                        ? t(`validation.submit.blockerToBe.${preview.blocker as OtherBlocker}`)
+                        : t(`validation.submit.blocker.${preview.blocker as OtherBlocker}`)}
                 </Notice>
               ) : null}
               <section className="stack-sm" aria-labelledby="submit-excluded">

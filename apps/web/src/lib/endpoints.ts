@@ -53,6 +53,8 @@ import {
   type StartOptimisationsResult,
   type AppDesignDto,
   type StartAppProposalResult,
+  type StartMockupsResult,
+  type MockupsOverviewDto,
   type AppDecisionRequest,
   type AppDecisionResult,
   type AppCascadeDto,
@@ -80,6 +82,8 @@ import {
   type SubmissionDto,
   type SubmissionElementDto,
   type SubmissionKind,
+  type SubmissionMockupDto,
+  type MockupDocumentDto,
   type SubmissionPreviewDto,
   type ValidateSubmissionResult,
   type QuestionDto,
@@ -587,6 +591,34 @@ export const endpoints = {
       method: 'POST',
       body: { noticeIds },
       schema: typed<{ updated: number }>(),
+    }),
+
+  // Maquettes de l'application et refus de la conception (WP-30)
+  mockupsOverview: (id: string) =>
+    apiRequest(`/missions/${id}/application/mockups`, { schema: typed<MockupsOverviewDto>() }),
+  startMockups: (id: string) =>
+    apiRequest(`/missions/${id}/application/mockups/runs`, {
+      method: 'POST',
+      body: {},
+      schema: typed<StartMockupsResult>(),
+    }),
+  mockup: (id: string, screenId: string) =>
+    apiRequest(`/missions/${id}/application/mockups/${screenId}`, {
+      schema: typed<MockupDocumentDto>(),
+    }),
+  submissionMockups: (id: string, submissionId: string) =>
+    apiRequest(`/missions/${id}/submissions/${submissionId}/mockups`, {
+      schema: typed<SubmissionMockupDto[]>(),
+    }),
+  submissionMockup: (id: string, submissionId: string, screenId: string) =>
+    apiRequest(`/missions/${id}/submissions/${submissionId}/mockups/${screenId}`, {
+      schema: typed<MockupDocumentDto>(),
+    }),
+  refuseSubmission: (id: string, submissionId: string, comment: string) =>
+    apiRequest(`/missions/${id}/submissions/${submissionId}/refuse`, {
+      method: 'POST',
+      body: { comment },
+      schema: typed<SubmissionDto>(),
     }),
 
   // Conception de l'application (WP-29)

@@ -25,6 +25,7 @@ export const GUIDED_KINDS: readonly GuidedRunKind[] = [
   'diagnostic',
   'optimisations',
   'app_propose',
+  'app_mockup',
 ];
 
 export interface GuidedRunState {

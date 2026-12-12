@@ -33,6 +33,7 @@ export const PURGE_ORDER: readonly MissionScopedTable[] = [
   'dialogue_messages',
   'app_dialogue_messages',
   'app_proposals',
+  'app_mockups',
   'questions',
   'source_chunks',
   'validation_submissions',

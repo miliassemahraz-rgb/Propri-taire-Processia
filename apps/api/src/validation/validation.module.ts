@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ApplicationModule } from '../application/application.module.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { ExportsModule } from '../exports/exports.module.js';
 import { ModelModule } from '../model/model.module.js';
@@ -16,7 +17,14 @@ import { CommentsController, ValidationController } from './validation.controlle
  * cartographie. Générique pour `analysis_dossier`, `as_is` et `to_be` (WP-21, WP-23).
  */
 @Module({
-  imports: [AuthModule, ModelModule, ExportsModule, NotificationsModule, StorageModule],
+  imports: [
+    AuthModule,
+    ApplicationModule,
+    ModelModule,
+    ExportsModule,
+    NotificationsModule,
+    StorageModule,
+  ],
   controllers: [ValidationController, ToBeController, CommentsController, MappingGateController],
   providers: [SubmissionsService, CommentsService, ToBeService],
   exports: [SubmissionsService, CommentsService, ToBeService],

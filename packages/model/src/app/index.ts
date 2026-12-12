@@ -9,3 +9,4 @@ export * from './ops/sort.js';
 export * from './parse.js';
 export * from './schema/index.js';
 export * from './testing/index.js';
+export * from './mockup.js';

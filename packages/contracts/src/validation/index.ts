@@ -4,7 +4,11 @@ import type { ExportArtifactDto } from '../deliverables/index.js';
 
 /** Contrats du circuit de validation, des commentaires et des signalements (WP-16, spécification 2.7). */
 
-export const SUBMISSION_KINDS = ['analysis_dossier', 'as_is', 'to_be'] as const;
+/**
+ * Types de soumission. `app_design` (WP-30) : la conception de l'application, modèle et maquettes
+ * d'une version figée du modèle de l'application (et non du modèle métier).
+ */
+export const SUBMISSION_KINDS = ['analysis_dossier', 'as_is', 'to_be', 'app_design'] as const;
 export type SubmissionKind = (typeof SUBMISSION_KINDS)[number];
 export const submissionKindSchema = z.enum(SUBMISSION_KINDS);
 
@@ -14,6 +18,8 @@ export const SUBMISSION_STATUSES = [
   'superseded',
   'withdrawn',
   'closed',
+  /** Refusée par le validateur, avec son commentaire (conception de l'application, WP-30). */
+  'refused',
 ] as const;
 export type SubmissionStatus = (typeof SUBMISSION_STATUSES)[number];
 
@@ -56,6 +62,10 @@ export const SUBMISSION_BLOCKERS = [
   'DEPENDENCY_CYCLE',
   'OPTIMISATION_CONFLICT',
   'DEPENDENCY_NOT_CONFIRMED',
+  /** Conception (WP-30) : des hypothèses restent à décider, le modèle a des erreurs de cohérence, des maquettes manquent. */
+  'HYPOTHESES_PENDING',
+  'APP_INCOHERENT',
+  'MOCKUPS_MISSING',
 ] as const;
 export type SubmissionBlocker = (typeof SUBMISSION_BLOCKERS)[number];
 
@@ -67,8 +77,21 @@ export interface SubmissionPreviewDto {
   excludedHypotheses: ExcludedHypothesisDto[];
   /** Soumission en cours (`submitted`) du même type, que la nouvelle remplacerait. */
   replaces: { id: string; round: number } | null;
+  /** Conception de l'application (WP-30) : ce que la soumission figerait. */
+  design?: SubmissionDesignPreviewDto;
   /** Raison pour laquelle la soumission est impossible ; `null` si elle est possible. */
   blocker: SubmissionBlocker | null;
+}
+
+export interface SubmissionDesignPreviewDto {
+  elementCount: number;
+  screenCount: number;
+  /** Écrans dont la maquette est à jour. */
+  mockupCount: number;
+  /** Éléments encore à l'état d'hypothèse (à décider avant la soumission). */
+  hypothesisCount: number;
+  /** Constats de cohérence de gravité « erreur ». */
+  errorCount: number;
 }
 
 export const createSubmissionSchema = z.object({
@@ -83,6 +106,31 @@ export const decideSubmissionSchema = z.object({
   comment: z.string().trim().max(2000).optional(),
 });
 export type DecideSubmissionRequest = z.infer<typeof decideSubmissionSchema>;
+
+/** Refus de la conception par le validateur : le commentaire dit ce qu'il faut revoir. */
+export const refuseSubmissionSchema = z.object({
+  comment: z.string().trim().min(1).max(2000),
+});
+export type RefuseSubmissionRequest = z.infer<typeof refuseSubmissionSchema>;
+
+/** Écran dont la maquette est jointe à une soumission de la conception (version figée). */
+export interface SubmissionMockupDto {
+  screenId: string;
+  code: string;
+  label: string;
+  type: string;
+  /** Libellés des rôles pour lesquels l'écran est prévu. */
+  roles: string[];
+}
+
+/** Maquette d'un écran de la version figée : le document HTML s'affiche dans un cadre isolé. */
+export interface MockupDocumentDto {
+  screenId: string;
+  code: string;
+  label: string;
+  modelVersion: number;
+  html: string;
+}
 
 export interface ValidateSubmissionResult {
   /** Version du modèle produite par la validation (`null` si aucun élément n'a changé). */
@@ -186,6 +234,8 @@ export interface NotificationDto {
 export const NOTIFICATION_KINDS = {
   submitted: 'submission.submitted',
   validated: 'submission.validated',
+  /** Conception de l'application refusée par le validateur, avec son commentaire (WP-30). */
+  refused: 'submission.refused',
   withdrawn: 'submission.withdrawn',
   comment: 'comment.created',
   postValidation: 'post_validation_notice',

@@ -158,3 +158,39 @@ export interface ApplyAppProposalResult {
   version: number;
   proposal: AppProposalDto;
 }
+
+// ------------------------------------------------------------------ maquettes (WP-30)
+
+/** Genre de l'exécution `analysis_runs` de la production des maquettes. */
+export const APP_MOCKUP_RUN_KIND = 'app_mockup' as const;
+
+/** `ready` : maquette à jour ; `outdated` : l'écran a changé depuis sa maquette ; `missing` : jamais produite. */
+export type MockupState = 'ready' | 'outdated' | 'missing';
+
+export interface MockupScreenDto {
+  screenId: string;
+  code: string;
+  label: string;
+  type: string;
+  /** Libellés des rôles de l'écran. */
+  roles: string[];
+  /** Codes du TO-BE dont l'écran découle (processus P03, tâches...). */
+  fromCodes: string[];
+  state: MockupState;
+}
+
+export interface MockupsOverviewDto {
+  /** Version de tête du modèle de l'application (0 : pas de modèle). */
+  headVersion: number;
+  screens: MockupScreenDto[];
+  /** Dernière production (`app_mockup`). */
+  lastRun: AppRunDto | null;
+  /** Soumission de la conception : la plus récente, ou `null`. */
+  submission: { id: string; round: number; status: string; modelVersion: number } | null;
+  /** La conception a été validée par le client : la génération est ouverte. */
+  validated: boolean;
+}
+
+export interface StartMockupsResult {
+  runId: string;
+}

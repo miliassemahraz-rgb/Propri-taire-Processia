@@ -14,6 +14,8 @@ export const JOB_QUEUES = {
   analysisDiagnostic: 'analysis.diagnostic',
   analysisOptimisations: 'analysis.optimisations',
   appPropose: 'app.propose',
+  /** Production des maquettes interactives (WP-30). */
+  appMockup: 'app.mockup',
   exportCreate: 'export.create',
   /** Génération du code d'une application (plan, écriture, contrôles) : WP-33. */
   appgenGenerate: 'appgen.generate',

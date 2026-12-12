@@ -77,6 +77,15 @@ async function seedMission(missionId: string, label: string): Promise<void> {
   await admin
     .insert(s.appDialogueMessages)
     .values({ missionId, role: 'user', content: label, proposalId: appProposal?.id ?? null });
+  await admin.insert(s.appMockups).values({
+    missionId,
+    modelVersion: 1,
+    screenId: `screen-${label}`,
+    screenCode: 'SCR-01',
+    digest: 'd',
+    content: {},
+    html: '<p>maquette</p>',
+  });
   const [source] = await admin
     .insert(s.sources)
     .values({ missionId, kind: 'free_text', title: label })
@@ -175,7 +184,7 @@ describe('migrations et rôles', () => {
     await migrateDatabase(urls);
     await migrateDatabase(urls);
     expect(await applied()).toBe(before);
-    expect(before).toBe(10);
+    expect(before).toBe(11);
   });
 
   it("l'application utilise un rôle non propriétaire, sans SUPERUSER ni BYPASSRLS", async () => {

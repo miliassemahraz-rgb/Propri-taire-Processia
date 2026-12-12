@@ -55,6 +55,8 @@ export const GUIDED_RUN_KINDS = [
   'optimisations',
   /** Proposition du modèle de l'application depuis le TO-BE clos (WP-29). */
   'app_propose',
+  /** Production des maquettes interactives des écrans de l'application (WP-30). */
+  'app_mockup',
 ] as const;
 export type GuidedRunKind = (typeof GUIDED_RUN_KINDS)[number];
 

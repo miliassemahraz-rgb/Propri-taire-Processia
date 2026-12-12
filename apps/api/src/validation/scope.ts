@@ -1,4 +1,8 @@
-import type { SubmissionBlocker, SubmissionKind } from '@processia/contracts';
+import type {
+  SubmissionBlocker,
+  SubmissionDesignPreviewDto,
+  SubmissionKind,
+} from '@processia/contracts';
 import { MISSION_PHASES, type MissionPhase } from '@processia/contracts';
 import {
   deliverableView,
@@ -7,6 +11,7 @@ import {
   type Element,
   type ToBeIssues,
 } from '@processia/model';
+import { designBlocker } from '../application/design-scope.js';
 
 /**
  * Éléments qui ne sont jamais « validés » par le client : écarts, constats et optimisations
@@ -54,6 +59,8 @@ export const PHASE_AFTER_VALIDATION: Record<SubmissionKind, MissionPhase | null>
   analysis_dossier: 'mapping',
   as_is: 'transformation',
   to_be: null,
+  // La conception validée ouvre la génération du code (WP-30, ADR 0049).
+  app_design: 'generation',
 };
 
 /**
@@ -68,6 +75,7 @@ const MIN_PHASE_TO_SUBMIT: Record<SubmissionKind, MissionPhase> = {
   analysis_dossier: 'analysis',
   as_is: 'mapping',
   to_be: 'transformation',
+  app_design: 'application',
 };
 
 export const phaseRank = (phase: string): number => MISSION_PHASES.indexOf(phase as MissionPhase);
@@ -115,9 +123,16 @@ export function submissionBlocker(input: {
   alreadyValidated: boolean;
   /** Contrôles du TO-BE (soumission `to_be`). */
   toBe?: ToBeIssues | null;
+  /** Ce que figerait la conception de l'application (soumission `app_design`, WP-30). */
+  design?: SubmissionDesignPreviewDto | null;
 }): SubmissionBlocker | null {
   if (input.alreadyValidated) return 'ALREADY_VALIDATED';
   if (phaseRank(input.phase) < phaseRank(MIN_PHASE_TO_SUBMIT[input.kind])) return 'WRONG_PHASE';
+  if (input.kind === 'app_design') {
+    return input.design === undefined || input.design === null
+      ? 'EMPTY_MODEL'
+      : designBlocker(input.design);
+  }
   if (input.head === 0 || (input.kind !== 'to_be' && input.deliveredCount === 0)) {
     return 'EMPTY_MODEL';
   }

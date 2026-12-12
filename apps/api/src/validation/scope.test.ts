@@ -53,6 +53,7 @@ describe('périmètre des soumissions (WP-16)', () => {
       analysis_dossier: 'mapping',
       as_is: 'transformation',
       to_be: null,
+      app_design: 'generation',
     });
     expect(phaseRank('analysis')).toBeLessThan(phaseRank('mapping'));
     expect(phaseRank('mapping')).toBeLessThan(phaseRank('transformation'));

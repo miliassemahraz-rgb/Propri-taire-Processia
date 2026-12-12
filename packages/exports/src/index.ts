@@ -46,3 +46,13 @@ export const EXPORT_FORMAT_META: Record<ExportFormat, { mime: string; extension:
 export function sha256Hex(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex');
 }
+
+export {
+  contrastRatio,
+  escapeHtml,
+  MOCKUP_RENDER_VERSION,
+  mockupHtmlProblems,
+  mockupPalette,
+  renderMockupHtml,
+} from './mockup/render.js';
+export type { RenderMockupInput } from './mockup/render.js';
