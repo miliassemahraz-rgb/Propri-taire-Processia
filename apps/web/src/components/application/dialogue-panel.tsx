@@ -212,7 +212,7 @@ export function AppDialoguePanel({ missionId, canEdit, onApplied, refreshKey }: 
       className="stack"
       data-testid="app-dialogue-panel"
     >
-      <h2 id="app-dialogue-heading" className="h3">
+      <h2 id="app-dialogue-heading" tabIndex={-1} className="h3">
         {t('application.dialogue.heading')}
       </h2>
       <p className="muted small">{t('application.dialogue.help')}</p>

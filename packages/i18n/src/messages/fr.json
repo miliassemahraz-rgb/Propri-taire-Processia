@@ -2333,6 +2333,10 @@
   "application": {
     "heading": "Conception de l’application",
     "intro": "À partir du TO-BE validé, l’outil propose le modèle de l’application : entités, rôles, écrans, workflows, règles, droits, notifications, documents, indicateurs, exceptions, conservation et charte. Tout est une hypothèse : vous confirmez, corrigez ou rejetez chaque élément, ou vous le modifiez par le dialogue.",
+    "skip": {
+      "dialogue": "Aller au dialogue",
+      "history": "Aller à l’historique"
+    },
     "locked": "La conception de l’application démarre quand le client a validé le TO-BE.",
     "lockedLink": "Suivre la validation",
     "validatorNotice": "La conception de l’application est un travail de l’équipe Processia. Vous validerez ensuite le dossier de conception.",
