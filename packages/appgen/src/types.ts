@@ -1,4 +1,5 @@
-import type { PipelineDef, PlanTask, StructuredRequest } from '@processia/ai';
+import type { PipelineDef, PlanTask, ReviewFinding, StructuredRequest } from '@processia/ai';
+import type { CheckCategory } from '@processia/checks';
 
 /** Plafond de coût IA d'une génération, en euros [PO-306]. */
 export const DEFAULT_BUDGET_EUR = 20;
@@ -13,6 +14,7 @@ export const GENERATION_STATUSES = [
   'writing',
   'checking',
   'fixing',
+  'reviewing',
   'paused_budget',
   'failed',
   'completed',
@@ -27,6 +29,7 @@ export const ACTIVE_STATUSES: readonly GenerationStatus[] = [
   'writing',
   'checking',
   'fixing',
+  'reviewing',
 ];
 
 export const TASK_STATUSES = ['pending', 'running', 'done', 'failed'] as const;
@@ -42,6 +45,8 @@ export type GenerationErrorCode =
   | 'CHECKS_FAILED'
   | 'CHECKS_REFUSED'
   | 'CHECKS_ERROR'
+  | 'CONTROL_FILES_MODIFIED'
+  | 'REVIEW_FAILED'
   | 'BUDGET_EXCEEDED'
   | 'TIMEOUT'
   | 'STALE'
@@ -70,6 +75,8 @@ export interface GenerationTask {
 export interface CheckStepSummary {
   command: string;
   script?: string;
+  /** Catégorie de la spécification 3.2 (absente des rapports d'avant WP-34). */
+  category?: CheckCategory;
   status: 'passed' | 'failed' | 'timeout' | 'oom' | 'skipped';
   durationMs: number;
   /** Fin de la sortie (tronquée) ; jamais journalisée. */
@@ -82,6 +89,8 @@ export interface CheckReport {
   refusals: { code: string; subject: string; detail: string }[];
   /** Clé S3 du rapport complet du runner. */
   reportKey: string | null;
+  /** Dépendances hors liste blanche (nom -> version) : signalées au consultant, jamais ajoutées par l'IA. */
+  missingDependencies?: Record<string, string>;
   /** Vrai pour le vérificateur simulé (démonstration et E2E), jamais en production. */
   simulated: boolean;
   error?: string;
@@ -125,7 +134,7 @@ export interface CheckStepRequest {
   command: 'install' | 'typecheck' | 'lint' | 'test' | 'build';
 }
 
-/** Les contrôles déjà disponibles (WP-34 ajoutera e2e, accessibilité, sécurité, conformité). */
+/** Contrôles du catalogue fermé du runner qui ne demandent aucun service (WP-33). */
 export const AVAILABLE_CHECKS: readonly CheckStepRequest['command'][] = [
   'install',
   'typecheck',
@@ -134,7 +143,32 @@ export const AVAILABLE_CHECKS: readonly CheckStepRequest['command'][] = [
   'build',
 ];
 
+/** Le relecteur IA a rendu ses constats pour une révision. */
+export interface ReviewRecord {
+  revision: string;
+  verdict: 'ok' | 'concerns' | 'blocking';
+  summary: string;
+  findings: ReviewFinding[];
+  costEur: number;
+  aiCallId: string | null;
+}
+
+/** Fichier de la différence d'une génération (relecture du consultant et relecture IA). */
+export interface DiffFile {
+  path: string;
+  oldPath?: string;
+  status: 'added' | 'modified' | 'deleted' | 'renamed';
+  additions: number;
+  deletions: number;
+  binary: boolean;
+  /** Différence unifiée du fichier (bornée) ; vide pour un binaire. */
+  patch: string;
+  truncated: boolean;
+}
+
 export interface CheckRunner {
+  /** Vrai pour le vérificateur simulé : les rapports sont marqués. */
+  readonly simulated?: boolean;
   run(input: { revision: string; archive: Uint8Array }): Promise<CheckReport>;
 }
 
@@ -142,6 +176,8 @@ export interface CheckRunner {
 export interface GenerationStore {
   readonly state: GenerationState;
   readonly tasks: readonly GenerationTask[];
+  /** Relectures IA déjà faites pour cette génération. */
+  readonly reviews: readonly ReviewRecord[];
   patch(change: Partial<Omit<GenerationState, 'id' | 'missionId'>>): Promise<void>;
   /** Remplace le plan : crée les tâches d'écriture en attente. */
   setPlan(summary: string, tasks: PlanTask[], estimateEur: number | null): Promise<void>;
@@ -149,4 +185,5 @@ export interface GenerationStore {
   /** Ajoute une tâche de correction (`F01`…) et la renvoie. */
   addFixTask(title: string): Promise<GenerationTask>;
   recordCheck(round: number, report: CheckReport, revision: string): Promise<void>;
+  recordReview(review: ReviewRecord): Promise<void>;
 }

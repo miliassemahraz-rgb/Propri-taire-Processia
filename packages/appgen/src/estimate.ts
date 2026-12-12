@@ -34,6 +34,10 @@ export const ESTIMATE_COEFFICIENTS = {
   /** Plan : jetons d'entrée par élément du modèle et sortie par tâche. */
   planInputTokensPerElement: 350,
   planOutputTokensPerTask: 220,
+  /** Relecture IA séparée (`code.review`) : un appel sur la différence complète, bornée. */
+  reviewSystemTokens: 600,
+  reviewMaxDiffTokens: 60_000,
+  reviewOutputTokens: 3_500,
   /** Dispersion des jetons de sortie autour de l'attendu. */
   outputSpread: { low: 0.75, high: 1.5 },
 } as const;
@@ -58,6 +62,8 @@ export interface ModelNames {
   plan: string;
   write: string;
   fix: string;
+  /** Modèle de `code.review` ; absent : celui du plan (le plus capable, [PO-317]). */
+  review?: string;
 }
 
 export interface CostEstimate {
@@ -67,7 +73,7 @@ export interface CostEstimate {
   lowEur: number;
   expectedEur: number;
   highEur: number;
-  breakdownEur: { plan: number; write: number; fix: number };
+  breakdownEur: { plan: number; write: number; fix: number; review: number };
   /** Générations de 20 € qu'il faut enchaîner pour couvrir l'attendu. */
   relaunches: (capEur: number) => number;
   tokens: { input: number; output: number };
@@ -145,14 +151,34 @@ function estimateWorkload(
       prices,
     );
 
+  // Relecture : la différence entière (3 fichiers de 1 100 jetons par tâche), bornée à 60 000 jetons.
+  const reviewAt = (spread: number): number =>
+    cost(
+      {
+        inputTokens:
+          c.reviewSystemTokens +
+          c.elementsTokens +
+          Math.min(
+            c.reviewMaxDiffTokens,
+            Math.round(work.tasks * filesPerTask * c.outputTokensPerFile),
+          ),
+        outputTokens: Math.round(c.reviewOutputTokens * spread),
+      },
+      models.review ?? models.plan,
+      prices,
+    );
+
   const writeExpected = writeAt(1);
   const fixExpected = fixAt(c.fixRoundsPerBatch.expected, 1);
-  const lowEur = plan + writeAt(c.outputSpread.low) + fixAt(c.fixRoundsPerBatch.low, 1);
+  const review = reviewAt(1);
+  const lowEur = plan + writeAt(c.outputSpread.low) + fixAt(c.fixRoundsPerBatch.low, 1) + review;
+  // Haut : deux relectures (une demande de correction du consultant refait la relecture).
   const highEur =
     plan * 1.5 +
     writeAt(c.outputSpread.high) +
-    fixAt(c.fixRoundsPerBatch.high, c.outputSpread.high);
-  const expectedEur = plan + writeExpected + fixExpected;
+    fixAt(c.fixRoundsPerBatch.high, c.outputSpread.high) +
+    2 * reviewAt(c.outputSpread.high);
+  const expectedEur = plan + writeExpected + fixExpected + review;
   const perTaskTokens = c.systemTokens + c.elementsTokens + c.neighborTokens + c.conventionsTokens;
   return {
     tasks: work.tasks,
@@ -160,14 +186,29 @@ function estimateWorkload(
     lowEur: round2(lowEur),
     expectedEur: round2(expectedEur),
     highEur: round2(highEur),
-    breakdownEur: { plan: round2(plan), write: round2(writeExpected), fix: round2(fixExpected) },
+    breakdownEur: {
+      plan: round2(plan),
+      write: round2(writeExpected),
+      fix: round2(fixExpected),
+      review: round2(review),
+    },
     relaunches: (capEur) => Math.max(1, Math.ceil(expectedEur / capEur)),
     tokens: {
       input: Math.round(
-        planUsage.inputTokens + work.tasks * perTaskTokens + batches * c.fixInputTokens,
+        planUsage.inputTokens +
+          work.tasks * perTaskTokens +
+          batches * c.fixInputTokens +
+          c.reviewSystemTokens +
+          c.elementsTokens +
+          Math.min(
+            c.reviewMaxDiffTokens,
+            Math.round(work.tasks * filesPerTask * c.outputTokensPerFile),
+          ),
       ),
       output: Math.round(
-        planUsage.outputTokens + work.tasks * filesPerTask * c.outputTokensPerFile,
+        planUsage.outputTokens +
+          work.tasks * filesPerTask * c.outputTokensPerFile +
+          c.reviewOutputTokens,
       ),
     },
   };

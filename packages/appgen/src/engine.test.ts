@@ -136,7 +136,8 @@ describe('agent de génération', () => {
     await runGeneration(reference.deps);
     const costs = reference.store.tasks.map((t) => t.costEur);
     const planCost = reference.store.state.spentEur - costs.reduce((a, b) => a + b, 0);
-    const capAfterTwo = planCost + (costs[0] ?? 0) + (costs[1] ?? 0);
+    // Un peu en dessous du coût exact (les montants sont arrondis au millionième d'euro à chaque appel).
+    const capAfterTwo = planCost + (costs[0] ?? 0) + (costs[1] ?? 0) - 2e-6;
 
     const first = await setup({ capEur: capAfterTwo, checks: null });
     await planGeneration(first.deps, () => null);

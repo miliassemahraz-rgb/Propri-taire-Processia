@@ -40,6 +40,8 @@ export const PURGE_ORDER: readonly MissionScopedTable[] = [
   'model_versions',
   'app_model_versions',
   'app_models',
+  'app_generation_approvals',
+  'app_generation_reviews',
   'app_generation_checks',
   'app_generation_tasks',
   'app_generations',

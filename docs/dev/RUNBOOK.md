@@ -226,6 +226,15 @@ L'agent (`packages/appgen`) écrit le code dans un dépôt Git par mission (bund
 - **Tests** : `pnpm exec vitest run packages/appgen` (agent, sans service) ; `pnpm exec vitest run --config vitest.int.config.ts apps/api/src/generation` (base, S3, contrôles simulés) ; `APPGEN_RUNNER_INT=1 … generation-runner.int.test.ts` (vrai runner, Docker, registre npm joignable depuis l'hôte ; désactivé tant que [PO-385] n'est pas tranchée) ; E2E `e2e/tests/z-generation.spec.ts`.
 - **Reprise** : une génération en pause (plafond) ou en échec se relance depuis la page (nouveau plafond) ; les tâches faites ne sont pas refaites.
 
+## Contrôles, relecture IA et approbation (WP-34)
+
+Après l'écriture, la génération passe les contrôles de Processia (`packages/checks` : fichiers de contrôle, secrets, dépendances, contrôle d'accès, conformité au modèle) puis ceux du runner (dont `check:sast`), corrige jusqu'à trois tours par contrôle, puis lance la relecture IA `code.review` (état `reviewing`). Le consultant lit les constats et les différences dans la page « Génération », puis approuve ou demande une correction ; la recette reste impossible sans approbation de la révision de tête (ADR 0050).
+
+- **Variables** : `APPGEN_CHECKS_E2E` (`false` : étape `e2e` du runner, Playwright et axe, non validée dans le bac à sable [PO-413]), `APPGEN_CONFORMITY_SCOPE` (`planned` ou `full` [PO-411]). Le modèle de la relecture se règle dans la configuration IA du client (pipeline `code.review`).
+- **Routes** : `GET .../generations/:id/diff`, `GET .../recette`, `POST .../approve-code` (`acknowledgeFindings`), `POST .../request-correction` (`message`, `capEur`).
+- **Tests** : `pnpm exec vitest run packages/checks packages/appgen` ; `pnpm exec vitest run --config vitest.int.config.ts apps/api/src/generation` ; E2E `e2e/tests/z-generation-review.spec.ts` (capture : `E2E_SCREENSHOT=1`) ; vrai runner : `pnpm turbo run build --filter=@processia/runner` puis `APPGEN_RUNNER_INT=1 pnpm exec vitest run --config vitest.int.config.ts apps/api/src/generation/generation-runner.int.test.ts` (environ 8 minutes, image `processia-runner-build:1` à construire une fois).
+- **Migration** : `0010_app_generation_review` (la 0009 est réservée à WP-30).
+
 ## Squelette des applications générées (WP-31)
 
 Projet autonome dans `templates/app-skeleton/` (ADR 0040 et 0041), hors du workspace, du lint et des tests de Processia. Il a son `pnpm install`, son lockfile et ses commandes :

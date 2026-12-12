@@ -1,5 +1,5 @@
 {
-  "description": "Génération enregistrée du pilote : l'objet « Dossier client » (P03) et son écran de liste, ajoutés au squelette. Rejouée par le fournisseur factice ; le défaut volontaire de T02 est corrigé par code.fix.",
+  "description": "Génération enregistrée du pilote : l'objet « Dossier client » (P03) et son écran de liste, ajoutés au squelette. Rejouée par le fournisseur factice ; le défaut volontaire de T02 est corrigé par code.fix ; une demande de correction du consultant ajoute un commentaire au contrôleur ; la relecture IA rend deux constats (moyen et information).",
   "plan": {
     "summary": "Ajouter l'objet Dossier client (table, module d'API, droits, test) puis son écran de liste.",
     "tasks": [
@@ -52,7 +52,7 @@
         "key": "T04",
         "title": "Écran de liste des dossiers clients",
         "description": "Page de liste accessible, textes dans le catalogue français, entrée de navigation soumise au droit de lecture.",
-        "covers": ["app_screen:dossier_liste"],
+        "covers": ["app_screen:dossiers"],
         "files": [
           { "path": "apps/web/src/app/(app)/dossiers-clients/page.tsx", "action": "create" },
           { "path": "apps/web/src/i18n/fr.json", "action": "modify" },
@@ -179,6 +179,18 @@
           "path": "apps/api/src/dossier-clients/dossier-clients.service.ts",
           "search": "input.fiscal_year },",
           "replacement": "input.fiscalYear },"
+        }
+      ]
+    },
+    {
+      "match": "\"command\": \"consultant\"",
+      "summary": "Documentation du contrôleur des dossiers clients, demandée par le consultant.",
+      "changes": [
+        {
+          "op": "replace",
+          "path": "apps/api/src/dossier-clients/dossier-clients.controller.ts",
+          "search": "@Controller('dossier-clients')",
+          "replacement": "/** Dossiers clients : liste et création, chaque route sous @Can. */\n@Controller('dossier-clients')"
         }
       ]
     }

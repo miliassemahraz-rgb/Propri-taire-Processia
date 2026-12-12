@@ -2120,7 +2120,8 @@
       "paused_budget": "En pause : plafond atteint",
       "failed": "En échec",
       "completed": "Terminée",
-      "cancelled": "Abandonnée"
+      "cancelled": "Abandonnée",
+      "reviewing": "Relecture IA en cours"
     },
     "progress": "Tâches terminées",
     "progressText": "{done} sur {total}",
@@ -2134,7 +2135,9 @@
       "BUDGET_EXCEEDED": "Le plafond de coût IA est atteint avant la fin du plan : aucun plan n’a pu être établi. Abandonnez cette génération, relevez le plafond ou attendez la période suivante, puis préparez un nouveau plan.",
       "TIMEOUT": "La durée maximale d’exécution est atteinte : la génération s’est arrêtée proprement. Relancez-la, les tâches faites sont conservées.",
       "STALE": "La génération ne répondait plus (tâche perdue ou expirée) : elle a été arrêtée. Relancez-la ou abandonnez-la.",
-      "JOB_ENQUEUE_FAILED": "La tâche n’a pas pu être mise en file : la génération n’a pas démarré. Relancez-la ou abandonnez-la."
+      "JOB_ENQUEUE_FAILED": "La tâche n’a pas pu être mise en file : la génération n’a pas démarré. Relancez-la ou abandonnez-la.",
+      "CONTROL_FILES_MODIFIED": "Le code généré modifie les fichiers de contrôle du projet (dossier checks, liste blanche, configuration de sécurité) : la génération est refusée et rien n’est corrigé automatiquement. Abandonnez-la et relancez-en une.",
+      "REVIEW_FAILED": "La relecture IA n’a pas pu se faire : relancez la génération, les tâches faites sont conservées."
     },
     "planHeading": "Plan",
     "tasksHeading": "Journal des tâches",
@@ -2176,7 +2179,89 @@
       "oom": "mémoire insuffisante",
       "skipped": "non exécuté"
     },
-    "step": "{command} : {status}",
+    "step": "{command} ({category}) : {status}",
+    "category": {
+      "control_files": "fichiers de contrôle",
+      "dependencies": "dépendances",
+      "install": "installation",
+      "typecheck": "types",
+      "lint": "règles de code",
+      "tests": "tests",
+      "e2e": "scénarios de bout en bout",
+      "accessibility": "accessibilité",
+      "security": "analyse de sécurité",
+      "secrets": "secrets",
+      "access_control": "contrôle d’accès",
+      "conformity": "conformité au modèle",
+      "build": "construction"
+    },
+    "findingsHeading": "Constats des contrôles de Processia",
+    "missingDependencies": "Dépendances hors liste blanche demandées par le code : {list}. La liste blanche n’est modifiée que sur décision de Processia.",
+    "review": {
+      "heading": "Relecture IA",
+      "intro": "Une seconde IA, distincte de celle qui écrit, relit les différences. Ses constats sont des avis : ils ne modifient ni le code ni le modèle.",
+      "verdict": {
+        "ok": "Aucune réserve",
+        "concerns": "Des réserves",
+        "blocking": "Des points bloquants"
+      },
+      "finding": "{severity} : {title}",
+      "findingPath": "Fichier : {path}",
+      "recommendation": "Recommandation : {text}",
+      "none": "Aucun constat.",
+      "severity": {
+        "critical": "Critique",
+        "high": "Élevé",
+        "medium": "Moyen",
+        "low": "Faible",
+        "info": "Information"
+      },
+      "category": {
+        "injection": "injection",
+        "access_control": "contrôle d’accès",
+        "secrets": "secrets",
+        "tenant_isolation": "cloisonnement des missions",
+        "model_conformity": "conformité au modèle",
+        "quality": "qualité"
+      }
+    },
+    "diff": {
+      "heading": "Différences",
+      "summary": "{files} fichier(s) modifié(s), {additions} ligne(s) ajoutée(s), {deletions} supprimée(s).",
+      "load": "Afficher les différences",
+      "loading": "Chargement des différences…",
+      "file": "{path} ({status}, +{additions} −{deletions})",
+      "binary": "Fichier binaire : pas d’aperçu.",
+      "truncated": "Différence tronquée : le fichier est trop long pour être affiché en entier.",
+      "region": "Différence de {path}",
+      "status": {
+        "added": "ajouté",
+        "modified": "modifié",
+        "deleted": "supprimé",
+        "renamed": "renommé"
+      }
+    },
+    "decision": {
+      "heading": "Décision du consultant",
+      "intro": "L’approbation porte sur cette révision du code. Une correction produit une nouvelle révision à relire et à approuver de nouveau.",
+      "acknowledge": "J’ai lu les constats critiques ou élevés de la relecture ({count}).",
+      "approveCode": "Approuver le code",
+      "codeApproved": "Code approuvé : la recette est possible.",
+      "correctionLabel": "Correction demandée",
+      "correctionHelp": "Décrivez ce qu’il faut corriger. Le message est transmis à l’agent, qui corrige puis relance les contrôles et la relecture.",
+      "correctionInvalid": "Décrivez la correction attendue.",
+      "requestCorrection": "Demander une correction",
+      "correctionRequested": "Correction demandée.",
+      "approvedOn": "Approuvé le {date} (révision {revision}).",
+      "correctionOn": "Correction demandée le {date} : {message}"
+    },
+    "recette": {
+      "heading": "Recette",
+      "allowed": "La recette est possible sur la révision {revision}.",
+      "NOT_COMPLETED": "La recette est impossible : la génération n’est pas terminée.",
+      "NOT_REVIEWED": "La recette est impossible : la dernière révision n’a pas été relue par l’IA.",
+      "NOT_APPROVED": "La recette est impossible tant que le consultant n’a pas approuvé le code de cette révision."
+    },
     "fixRounds": "Tours de correction utilisés : {rounds}",
     "historyHeading": "Générations de la mission",
     "historyCaption": "Historique des générations : version, état et coût",
@@ -2197,7 +2282,11 @@
       "GENERATION_NOT_AWAITING_PLAN": "Cette génération n’attend pas la validation d’un plan.",
       "GENERATION_NOT_RESUMABLE": "Seule une génération en pause ou en échec peut être relancée.",
       "GENERATION_NOT_CANCELLABLE": "Cette génération ne peut pas être abandonnée dans son état actuel.",
-      "GENERATION_HAS_NO_PLAN": "Cette génération n’a pas de plan : lancez-en une nouvelle."
+      "GENERATION_HAS_NO_PLAN": "Cette génération n’a pas de plan : lancez-en une nouvelle.",
+      "GENERATION_NOT_REVIEWABLE": "Le code ne peut être relu ou approuvé qu’une fois la génération terminée.",
+      "FINDINGS_NOT_ACKNOWLEDGED": "Prenez connaissance des constats critiques ou élevés avant d’approuver.",
+      "GENERATION_NOT_CORRECTABLE": "Seule une génération terminée peut recevoir une demande de correction.",
+      "CODE_NOT_APPROVED": "Le code n’est pas approuvé : la recette est impossible."
     }
   },
   "optimisations": {

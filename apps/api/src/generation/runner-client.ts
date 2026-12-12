@@ -4,6 +4,7 @@ import {
   summariseRunnerReport,
   type CheckReport,
   type CheckRunner,
+  type ChecksTaskOptions,
 } from '@processia/appgen';
 import { RUNNER_QUEUE, runnerChecksReportSchema, workspaceKeyPrefix } from '@processia/contracts';
 import { JOB_QUEUES, type JobsService } from '../jobs/jobs.service.js';
@@ -22,6 +23,7 @@ export class QueueCheckRunner implements CheckRunner {
     private readonly jobs: JobsService,
     private readonly storage: StorageService,
     private readonly waitSeconds: number,
+    private readonly options: ChecksTaskOptions = {},
     private readonly sleep: (ms: number) => Promise<void> = (ms) =>
       new Promise((resolve) => setTimeout(resolve, ms)),
   ) {}
@@ -36,6 +38,7 @@ export class QueueCheckRunner implements CheckRunner {
         taskId,
         revision: input.revision,
         sourceKey,
+        options: this.options,
       });
       const jobId = await this.jobs.send(JOB_QUEUES.appgenRun, task, { retryLimit: 0 });
       if (jobId === null) return this.failure('enqueue');

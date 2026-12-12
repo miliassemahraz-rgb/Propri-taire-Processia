@@ -131,13 +131,14 @@ describe.skipIf(process.env['APPGEN_RUNNER_INT'] !== '1')(
       expect(done.checks[0]?.steps.find((s) => s.command === 'typecheck')?.status).toBe('failed');
       expect(done.checks[1]?.status).toBe('passed');
       expect(done.checks[1]?.simulated).toBe(false);
-      expect(done.checks[1]?.steps.map((s) => s.status)).toEqual([
-        'passed',
-        'passed',
-        'passed',
-        'passed',
-        'passed',
-      ]);
+      // Contrôles du runner (dont l'analyse de sécurité) et contrôles de Processia, tous réussis.
+      const steps = done.checks[1]?.steps ?? [];
+      expect(steps.map((s) => s.status).filter((status) => status !== 'passed')).toEqual([]);
+      expect(steps.map((s) => s.script ?? s.command)).toEqual(
+        expect.arrayContaining(['check:sast', 'control_files', 'access_control', 'conformity']),
+      );
+      expect(done.review?.verdict).toBeDefined();
+      expect(done.recette).toMatchObject({ allowed: false, reason: 'NOT_APPROVED' });
       expect(done.fixRounds['typecheck']).toBe(1);
       expect(done.tasks.filter((t) => t.status === 'done')).toHaveLength(5);
       expect(done.spentEur).toBeLessThan(20);

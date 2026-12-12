@@ -1,12 +1,14 @@
-import type { PlanTask } from '@processia/ai';
+import type { PlanTask, ReviewFinding } from '@processia/ai';
 import type {
   CheckReport,
   GenerationState,
   GenerationStore,
   GenerationTask,
+  ReviewRecord,
 } from '@processia/appgen';
 import {
   appGenerationChecks,
+  appGenerationReviews,
   appGenerations,
   appGenerationTasks,
   withMission,
@@ -35,6 +37,17 @@ export function taskFromRow(row: TaskRow): GenerationTask {
   };
 }
 
+export function reviewFromRow(row: typeof appGenerationReviews.$inferSelect): ReviewRecord {
+  return {
+    revision: row.revision,
+    verdict: row.verdict as ReviewRecord['verdict'],
+    summary: row.summary,
+    findings: row.findings as ReviewFinding[],
+    costEur: Number(row.costEur),
+    aiCallId: row.aiCallId,
+  };
+}
+
 export function stateFromRow(row: GenerationRow): GenerationState {
   return {
     id: row.id,
@@ -58,14 +71,17 @@ export function stateFromRow(row: GenerationRow): GenerationState {
 export class DbGenerationStore implements GenerationStore {
   state: GenerationState;
   tasks: GenerationTask[];
+  reviews: ReviewRecord[];
 
   private constructor(
     private readonly db: Database,
     state: GenerationState,
     tasks: GenerationTask[],
+    reviews: ReviewRecord[],
   ) {
     this.state = state;
     this.tasks = tasks;
+    this.reviews = reviews;
   }
 
   static async load(
@@ -84,7 +100,17 @@ export class DbGenerationStore implements GenerationStore {
         .from(appGenerationTasks)
         .where(eq(appGenerationTasks.generationId, generationId))
         .orderBy(appGenerationTasks.seq);
-      return new DbGenerationStore(db, stateFromRow(row), tasks.map(taskFromRow));
+      const reviews = await tx
+        .select()
+        .from(appGenerationReviews)
+        .where(eq(appGenerationReviews.generationId, generationId))
+        .orderBy(appGenerationReviews.createdAt);
+      return new DbGenerationStore(
+        db,
+        stateFromRow(row),
+        tasks.map(taskFromRow),
+        reviews.map(reviewFromRow),
+      );
     });
   }
 
@@ -185,5 +211,21 @@ export class DbGenerationStore implements GenerationStore {
         simulated: report.simulated,
       }),
     );
+  }
+
+  async recordReview(review: ReviewRecord): Promise<void> {
+    await withMission(this.db, this.state.missionId, (tx) =>
+      tx.insert(appGenerationReviews).values({
+        missionId: this.state.missionId,
+        generationId: this.state.id,
+        revision: review.revision,
+        verdict: review.verdict,
+        summary: review.summary,
+        findings: review.findings,
+        costEur: review.costEur.toFixed(6),
+        aiCallId: review.aiCallId,
+      }),
+    );
+    this.reviews = [...this.reviews, review];
   }
 }

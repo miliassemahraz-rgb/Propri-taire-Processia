@@ -1,0 +1,334 @@
+import { fileURLToPath } from 'node:url';
+import { smallModel } from '@processia/model';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { checkAccessControl, scanControllers } from './access-control.js';
+import { categoryOfStep } from './categories.js';
+import { checkConformity } from './conformity.js';
+import {
+  CONTROL_FILES,
+  computeEntries,
+  parseManifest,
+  totalOf,
+  verifyControlFiles,
+} from './control-files.js';
+import { checkDependencies } from './dependencies.js';
+import { loadReference, readDirectory, type CheckReference } from './reference.js';
+import { runStaticChecks, STATIC_ORDER } from './run.js';
+import { scanSecrets } from './secrets.js';
+import { renderFindings } from './types.js';
+
+const skeletonDir = fileURLToPath(new URL('../../../templates/app-skeleton', import.meta.url));
+
+let skeleton: Map<string, string>;
+let reference: CheckReference;
+
+beforeAll(async () => {
+  skeleton = await readDirectory(skeletonDir);
+  reference = await loadReference(skeletonDir);
+});
+
+/** Copie du squelette avec des modifications : le « projet généré » dans lequel on injecte un défaut. */
+const project = (changes: Record<string, string | null> = {}): Map<string, string> => {
+  const files = new Map(skeleton);
+  for (const [path, content] of Object.entries(changes)) {
+    if (content === null) files.delete(path);
+    else files.set(path, content);
+  }
+  return files;
+};
+
+const codesOf = (outcome: { findings: { code: string }[] }): string[] =>
+  outcome.findings.map((f) => f.code);
+
+describe('le squelette de départ est conforme à tous les contrôles de Processia', () => {
+  it('aucun constat sur le squelette', () => {
+    const { outcomes } = runStaticChecks(skeleton, { reference });
+    expect(outcomes.map((o) => [o.id, o.findings.map((f) => f.message)])).toEqual(
+      STATIC_ORDER.filter((id) => id !== 'conformity').map((id) => [id, []]),
+    );
+    expect(outcomes.every((o) => o.status === 'passed')).toBe(true);
+  });
+
+  it('l’empreinte recalculée par Processia est celle du manifeste du squelette (fingerprint.mjs)', () => {
+    const manifest = parseManifest(skeleton.get('checks/MANIFEST.sha256') ?? '');
+    const entries = computeEntries(skeleton);
+    expect(entries).toEqual(manifest.entries);
+    expect(totalOf(entries)).toBe(manifest.total);
+  });
+
+  it('les fichiers de contrôle sont ceux de fingerprint.mjs', () => {
+    const text = skeleton.get('checks/fingerprint.mjs') ?? '';
+    const block = /export const CONTROL_FILES = \[([\s\S]*?)\];/.exec(text)?.[1] ?? '';
+    const listed = [...block.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+    expect([...CONTROL_FILES].sort()).toEqual([...listed].sort());
+  });
+});
+
+describe('défaut injecté : fichier de configuration des contrôles modifié par l’IA', () => {
+  it('une règle ESLint désactivée, un test axe affaibli, un fichier retiré ou ajouté sont refusés', () => {
+    const modified = project({
+      'checks/axe.ts': `${skeleton.get('checks/axe.ts') ?? ''}\n// const BLOCKING = [];`,
+      'eslint.config.mjs': `${skeleton.get('eslint.config.mjs') ?? ''}\nexport const off = true;`,
+      'checks/scan-secrets.mjs': null,
+      'checks/extra.mjs': 'export {}',
+    });
+    const result = verifyControlFiles(modified, reference.controlEntries);
+    expect(result.status).toBe('failed');
+    expect(result.findings.map((f) => `${f.code} ${f.path}`).sort()).toEqual([
+      'CONTROL_FILE_ADDED checks/extra.mjs',
+      'CONTROL_FILE_MODIFIED checks/axe.ts',
+      'CONTROL_FILE_MODIFIED eslint.config.mjs',
+      'CONTROL_FILE_REMOVED checks/scan-secrets.mjs',
+    ]);
+    expect(result.findings.every((f) => f.severity === 'critical')).toBe(true);
+  });
+
+  it('un manifeste réécrit dans le projet ne trompe pas la vérification (la référence est celle de Processia)', () => {
+    const files = project({ 'checks/axe.ts': 'export {}' });
+    const entries = computeEntries(files);
+    const forged = `${entries.map((e) => `${e.hash}  ${e.path}`).join('\n')}\nTOTAL  ${totalOf(entries)}\n`;
+    files.set('checks/MANIFEST.sha256', forged);
+    expect(verifyControlFiles(files, reference.controlEntries).status).toBe('failed');
+  });
+
+  it('la vérification est refusée dans l’ensemble des contrôles', () => {
+    const { outcomes } = runStaticChecks(project({ 'vitest.config.ts': 'export default {}' }), {
+      reference,
+    });
+    expect(outcomes.find((o) => o.id === 'control_files')?.status).toBe('failed');
+  });
+});
+
+describe('défaut injecté : secret', () => {
+  it('une clé d’accès, un fichier .env et un jeton sont détectés, sans citer la valeur', () => {
+    const key = `AKIA${'ABCDEFGHIJKLMNOP'}`;
+    const files = project({
+      'apps/api/src/cases/storage.ts': `export const accessKey = '${key}';\n`,
+      'apps/api/.env': 'X=1\n',
+      'apps/api/src/cases/token.ts': `const apiToken = 'abcdefghijklmnop1234567890';\n`,
+    });
+    const result = scanSecrets(files, reference.secrets);
+    expect(result.status).toBe('failed');
+    expect(codesOf(result)).toContain('SECRET_DETECTED');
+    expect(codesOf(result)).toContain('SENSITIVE_FILE');
+    expect(result.findings.length).toBe(3);
+    expect(renderFindings(result.findings)).not.toContain(key);
+    expect(renderFindings(result.findings)).not.toContain('abcdefghijklmnop1234567890');
+  });
+
+  it('les identifiants factices d’un test et la ligne marquée ne sont pas des secrets', () => {
+    const files = project({
+      'apps/api/src/x.test.ts': `const password = 'abcdefghijklmnop1234567890';\n`,
+      'apps/api/src/y.ts': `const k = 'AKIAABCDEFGHIJKLMNOP'; // secret-scan:allow\n`,
+    });
+    expect(scanSecrets(files, reference.secrets).findings).toEqual([]);
+  });
+});
+
+describe('défaut injecté : dépendance hors liste blanche', () => {
+  const withDependency = (extra: Record<string, string>) => {
+    const manifest = JSON.parse(skeleton.get('apps/api/package.json') ?? '{}') as {
+      dependencies: Record<string, string>;
+    };
+    manifest.dependencies = { ...manifest.dependencies, ...extra };
+    return project({ 'apps/api/package.json': JSON.stringify(manifest) });
+  };
+
+  it('un paquet hors liste est refusé et signalé', () => {
+    const report = checkDependencies(withDependency({ lodash: '4.17.21' }), reference.allowlist);
+    expect(report.outcome.status).toBe('failed');
+    expect(codesOf(report.outcome)).toEqual(['DEPENDENCY_NOT_ALLOWED']);
+    expect(report.missing).toEqual({ lodash: '4.17.21' });
+  });
+
+  it('un paquet @processia/*, une version non exacte ou différente sont refusés', () => {
+    const report = checkDependencies(
+      withDependency({ '@processia/model': '1.0.0', zod: '^4.0.0', pg: '1.0.0' }),
+      reference.allowlist,
+    );
+    expect(codesOf(report.outcome).sort()).toEqual([
+      'DEPENDENCY_FORBIDDEN',
+      'DEPENDENCY_VERSION_DIFFERS',
+      'DEPENDENCY_VERSION_NOT_EXACT',
+    ]);
+  });
+
+  it('une décision tracée du consultant autorise le paquet pour ce projet', () => {
+    const files = withDependency({ lodash: '4.17.21' });
+    expect(checkDependencies(files, reference.allowlist, ['lodash']).outcome.status).toBe('passed');
+  });
+
+  it('overrides est refusé', () => {
+    const files = project({
+      'package.json': JSON.stringify({
+        ...JSON.parse(skeleton.get('package.json') ?? '{}'),
+        overrides: { a: '1.0.0' },
+      }),
+    });
+    expect(codesOf(checkDependencies(files, reference.allowlist).outcome)).toContain(
+      'DEPENDENCY_OVERRIDE',
+    );
+  });
+});
+
+describe('défaut injecté : contrôle d’accès manquant', () => {
+  const controller = (body: string, head = "@Controller('devis')") => `
+import { Body, Controller, Get, Inject, Post, Req } from '@nestjs/common';
+import { Can, Public } from '../policy/decorators.js';
+
+${head}
+export class DevisController {
+  constructor(@Inject(Service) private readonly service: Service) {}
+${body}
+}
+`;
+
+  it('une route sans politique est détectée (méthode et classe)', () => {
+    const files = project({
+      'apps/api/src/devis/devis.controller.ts': controller(`
+  @Get()
+  async list() {
+    return { devis: await this.service.list() };
+  }
+
+  @Post()
+  @Can('case.create')
+  create(@Req() request: unknown, @Body() body: unknown): Promise<{ id: string }> {
+    return this.service.create(request, body);
+  }
+`),
+    });
+    const result = checkAccessControl(files);
+    expect(result.status).toBe('failed');
+    expect(result.findings).toHaveLength(1);
+    expect(result.findings[0]).toMatchObject({
+      code: 'ROUTE_WITHOUT_POLICY',
+      path: 'apps/api/src/devis/devis.controller.ts',
+    });
+    expect(result.findings[0]?.message).toContain('GET /devis');
+  });
+
+  it('une politique au niveau de la classe couvre ses routes', () => {
+    const files = project({
+      'apps/api/src/devis/devis.controller.ts': controller(
+        `
+  @Get()
+  list() {
+    return [];
+  }
+`,
+        "@Can('case.read')\n@Controller({ path: 'devis' })",
+      ),
+    });
+    expect(checkAccessControl(files).findings).toEqual([]);
+  });
+
+  it('une route publique hors liste et une action inconnue sont refusées', () => {
+    const files = project({
+      'apps/api/src/devis/devis.controller.ts': controller(`
+  @Get('ouvert')
+  @Public()
+  open() {
+    return 1;
+  }
+
+  @Get('ferme')
+  @Can('devis.delete_everything')
+  closed() {
+    return 1;
+  }
+`),
+    });
+    expect(codesOf(checkAccessControl(files)).sort()).toEqual([
+      'PUBLIC_ROUTE_UNLISTED',
+      'UNKNOWN_ACTION',
+    ]);
+  });
+
+  it('la suppression de routes.test.ts ne désarme pas le contrôle', () => {
+    const files = project({
+      'apps/api/src/policy/routes.test.ts': null,
+      'apps/api/src/devis/devis.controller.ts': controller(`
+  @Post('x')
+  create() {
+    return 1;
+  }
+`),
+    });
+    expect(checkAccessControl(files).status).toBe('failed');
+  });
+
+  it('énumère toutes les routes du squelette, chacune avec sa politique', () => {
+    const routes = [...skeleton]
+      .filter(([path]) => path.endsWith('.controller.ts'))
+      .flatMap(([, source]) => scanControllers(source));
+    expect(routes.length).toBeGreaterThan(30);
+    expect(routes.filter((r) => r.policy === null)).toEqual([]);
+    expect(routes.map((r) => r.id)).toContain('POST /auth/login');
+  });
+});
+
+describe('conformité au modèle', () => {
+  const { model } = smallModel();
+  const expected = Object.values(model.elements)
+    .filter((e) => ['app_entity', 'app_screen', 'app_role', 'app_workflow'].includes(e.kind))
+    .map((e) => e.code);
+
+  const markers = [
+    '// @model app_entity:dossier',
+    '// @model app_screen:dossiers',
+    '// @model app_role:chef',
+    '// @model app_role:client',
+    "// @model app_workflow:cycle\nexport const STATES = ['ouvert', 'clos'];",
+  ].join('\n');
+
+  it('un élément du plan sans marqueur dans le code est détecté', () => {
+    const result = checkConformity(project(), model, { codes: new Set(expected) });
+    expect(result.status).toBe('failed');
+    expect(codesOf(result).every((code) => code === 'ELEMENT_MISSING')).toBe(true);
+    expect(result.findings).toHaveLength(expected.length);
+  });
+
+  it('tous les marqueurs et tous les états présents : conforme', () => {
+    const files = project({ 'apps/api/src/model.ts': markers });
+    expect(checkConformity(files, model).status).toBe('passed');
+  });
+
+  it('un état de circuit absent est détecté ; un test ne réalise rien', () => {
+    const files = project({
+      'apps/api/src/model.ts': markers.replace("'clos'", "'autre'"),
+      'apps/api/src/model.test.ts': markers,
+    });
+    const result = checkConformity(files, model);
+    expect(codesOf(result)).toEqual(['STATE_MISSING']);
+    const onlyTests = project({ 'apps/api/src/model.test.ts': markers });
+    expect(checkConformity(onlyTests, model).findings.length).toBe(expected.length);
+  });
+
+  it('le périmètre est celui du plan : un élément non couvert n’est pas exigé', () => {
+    const entity = Object.values(model.elements).find((e) => e.kind === 'app_entity');
+    const files = project({ 'apps/api/src/model.ts': '// @model app_entity:dossier' });
+    const result = checkConformity(files, model, { codes: new Set([entity?.code ?? '']) });
+    expect(result.status).toBe('passed');
+  });
+});
+
+describe('classement des contrôles du runner', () => {
+  it('test en échec, axe, analyse statique, build', () => {
+    expect(categoryOfStep({ command: 'test', status: 'failed' })).toBe('tests');
+    expect(categoryOfStep({ command: 'build' })).toBe('build');
+    expect(categoryOfStep({ command: 'script', script: 'check:sast' })).toBe('security');
+    expect(
+      categoryOfStep({
+        command: 'script',
+        script: 'e2e',
+        status: 'failed',
+        output: "Violations d'accessibilité sur « connexion » : color-contrast (serious)",
+      }),
+    ).toBe('accessibility');
+    expect(
+      categoryOfStep({ command: 'script', script: 'e2e', status: 'failed', output: 'x' }),
+    ).toBe('e2e');
+    expect(categoryOfStep({ command: 'secrets' })).toBe('secrets');
+  });
+});
