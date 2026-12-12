@@ -35,10 +35,12 @@ function macroCodeOf(id: string): string | undefined {
   return el?.kind === 'activity' ? el.code : undefined;
 }
 
+const ctx = {} as never;
+
 /** Contenu factice de tous les écrans, comme le fait le service par lots. */
 function fakeContent(targets: ReturnType<typeof mockupTargets>['targets']) {
   const input = { appName: 'Pilote', screens: targets.map((t) => t.input) };
-  const request = mockupPipeline.buildRequest(input as never);
+  const request = mockupPipeline.buildRequest(input as never, ctx);
   const raw = pilotMockupScenario({ ...request, kind: 'mockup' } as never);
   return { input, content: MockupContentSchema.parse(raw) };
 }
@@ -48,7 +50,7 @@ describe('maquettes du pilote', () => {
     const { branding, targets } = mockupTargets(app);
     expect(targets.length).toBeGreaterThan(0);
     const { input, content } = fakeContent(targets);
-    expect(mockupPipeline.semanticCheck?.(content, input as never)).toEqual([]);
+    expect(mockupPipeline.semanticCheck?.(content, input as never, ctx)).toEqual([]);
     for (const target of targets) {
       const screen = normalizeMockupContent(
         content.screens.find((s) => s.code === target.code),

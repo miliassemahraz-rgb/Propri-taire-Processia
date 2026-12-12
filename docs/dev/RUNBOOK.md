@@ -251,6 +251,13 @@ docker compose up --build --wait -d && docker compose down -v           # pile c
 - Fournisseur factice : « Proposer le modèle » rejoue le modèle du pilote (`buildPilotAppModel`) sur le TO-BE de la mission ; le dialogue comprend « Ajoute un champ « X » à l'objet « Y » », « Retire le champ », « Rends le champ obligatoire », « Renomme « A » en « B » ».
 - Tests : `pnpm exec vitest run apps/api/src/application/app-design.test.ts` ; intégration `app-design.int.test.ts` (base de test dédiée) ; E2E `tests/z-conception.spec.ts` (capture : `E2E_SCREENSHOT=1`). Les E2E partagent `processia_test` : ne pas en lancer deux en même temps.
 
+## Maquettes et validation de la conception (WP-30)
+
+- Page `/missions/<id>/maquettes` (phase `application`) : « Générer les maquettes » lance le job `app.mockup` (fournisseur factice par défaut : texte d'exemple déterministe) ; seules les maquettes dont l'écran a changé sont recalculées. Chaque maquette s'affiche dans un cadre `sandbox` vide : aucun script, CSP stricte ; l'interaction est faite de CSS.
+- Soumission : « Soumettre la conception au validateur » (type `app_design`). Blocages : modèle vide, hypothèses non décidées, erreurs de cohérence, maquettes manquantes. Le validateur la commente, la valide (la mission passe en phase `generation`) ou la refuse avec un commentaire obligatoire (statut `refused`, nouvelle soumission ensuite).
+- La phase `generation` ne se pose pas à la main : `PATCH /missions/<id>` avec `generation` répond 409 `PHASE_LOCKED` tant que la conception n'est pas validée. Pour les tests : `update missions set phase = 'generation'` en base (voir `testing/seed-app-model.ts`).
+- Tests : `pnpm exec vitest run apps/api/src/application/mockups.test.ts` ; intégration `mockups.int.test.ts` (base de test dédiée) ; E2E `tests/z-maquettes.spec.ts` (capture : `E2E_SCREENSHOT=1`, écrit `docs/wp/WP-30-maquettes.png`). Le E2E rejoue tout le parcours jusqu'au TO-BE clos (environ 2 minutes) puis pose le modèle de l'application du pilote, tout confirmé, directement en base.
+
 ## Réinitialiser
 
 ```bash

@@ -26,6 +26,7 @@ import {
   mockupBranding,
   subItemFromIds,
   type AppModel,
+  type BusinessModel,
   type MockupBranding,
   type MockupScreenContent,
   type MockupScreenInput,
@@ -67,6 +68,21 @@ export function mockupDigest(branding: MockupBranding, input: MockupScreenInput)
   return createHash('sha256')
     .update(canonicalJson({ render: MOCKUP_RENDER_VERSION, branding, screen: input }))
     .digest('hex');
+}
+
+/** Code du macroprocessus (P03...) dont descend un élément du TO-BE ; à défaut, son propre code. */
+function macroCodeOf(toBe: BusinessModel, id: string): string | undefined {
+  let element = toBe.elements[id];
+  const own = element?.code;
+  for (
+    let depth = 0;
+    depth < 10 && element?.kind === 'activity' && element.level !== 'macro';
+    depth += 1
+  ) {
+    const parent: string | null | undefined = element.parentId;
+    element = parent === null || parent === undefined ? undefined : toBe.elements[parent];
+  }
+  return element?.kind === 'activity' && element.level === 'macro' ? element.code : own;
 }
 
 export function mockupTargets(app: AppModel): {
@@ -154,7 +170,7 @@ export class MockupService implements OnModuleInit {
           element === undefined
             ? []
             : [...element.fromIds, ...subItemFromIds(element)]
-                .map((id) => toBe.elements[id]?.code)
+                .map((id) => macroCodeOf(toBe, id))
                 .filter((code): code is string => code !== undefined);
         return {
           screenId: target.id,

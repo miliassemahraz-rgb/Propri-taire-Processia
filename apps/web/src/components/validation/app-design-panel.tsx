@@ -197,6 +197,7 @@ function DecisionActions({
               setComment(value);
               setMissing(false);
             }}
+            isInvalid={missing}
             errorMessage={missing ? t('validation.design.refuse.required') : undefined}
           />
           <div className="row end">
