@@ -360,6 +360,45 @@ test.describe('Conception de l’application', () => {
     await phone.close();
   });
 
+  test('liens d’évitement : le dialogue et l’historique sont à quelques tabulations', async ({
+    browser,
+  }) => {
+    for (const width of [1440, 375]) {
+      const context = await browser.newContext({ viewport: { width, height: 800 } });
+      const page = await context.newPage();
+      await loginAnyState(page, ACCOUNTS.consultantA);
+      await page.goto(`/missions/${missionId}/conception`);
+      await expect(page.getByTestId('app-tree')).toBeVisible({ timeout: 30_000 });
+      const cases = [
+        { link: 'Aller au dialogue', heading: 'Modifier par le dialogue' },
+        { link: 'Aller à l’historique', heading: /^Historique/ },
+      ];
+      for (const c of cases) {
+        await page.evaluate(() => {
+          window.scrollTo(0, 0);
+          (document.activeElement as HTMLElement | null)?.blur();
+        });
+        const link = page.getByRole('link', { name: c.link });
+        await expect(link).toBeVisible();
+        let tabs = 0;
+        while (tabs < 30 && !(await link.evaluate((el) => el === document.activeElement))) {
+          await page.keyboard.press('Tab');
+          tabs += 1;
+        }
+        expect(tabs).toBeLessThan(30);
+        await page.keyboard.press('Enter');
+        const heading = page.getByRole('heading', { name: c.heading });
+        await expect(heading).toBeFocused();
+        if (c.link === 'Aller au dialogue') {
+          await page.keyboard.press('Tab');
+          await expect(page.getByLabel('Votre demande')).toBeFocused();
+        }
+      }
+      await expectNoSeriousViolations(page);
+      await context.close();
+    }
+  });
+
   test('le validateur ne voit que l’avis de l’équipe', async ({ browser }) => {
     const context = await browser.newContext();
     const page = await context.newPage();

@@ -275,7 +275,7 @@ export function GenerationPage() {
           <p>
             <StatusLabel status={current.status} />
           </p>
-          <div role="status" data-testid="generation-progress">
+          <div data-testid="generation-progress">
             <ProgressMeter
               announce={WORKING.includes(current.status)}
               value={writes.length === 0 ? 0 : doneWrites / writes.length}

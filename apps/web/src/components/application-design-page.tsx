@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import type { MouseEvent } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { AppDesignDto } from '@processia/contracts';
 import { t } from '@processia/i18n';
@@ -18,6 +19,15 @@ import { AppHistoryPanel } from './application/history-panel';
 import { useMission } from './mission-frame';
 
 const WATCHED = ['app_propose'] as const;
+
+/** Lien d'évitement : fait défiler jusqu'au titre ciblé et lui donne le focus (RGAA 12.7). */
+function jumpTo(event: MouseEvent<HTMLAnchorElement>, id: string): void {
+  const target = document.getElementById(id);
+  if (target === null) return;
+  event.preventDefault();
+  target.focus();
+  target.scrollIntoView({ block: 'start' });
+}
 
 /** Même point de rupture que `.app-layout` (globals.css) : en dessous, le détail est un panneau. */
 const NARROW_QUERY = '(max-width: 800px)';
@@ -184,6 +194,17 @@ export function ApplicationDesignPage() {
               to: design.currentToBeVersion,
             })}
           </Notice>
+        ) : null}
+        {design !== null && hasModel ? (
+          <p className="small" data-testid="app-skip-links">
+            <a href="#app-dialogue-heading" onClick={(e) => jumpTo(e, 'app-dialogue-heading')}>
+              {t('application.skip.dialogue')}
+            </a>
+            {' · '}
+            <a href="#app-history-heading" onClick={(e) => jumpTo(e, 'app-history-heading')}>
+              {t('application.skip.history')}
+            </a>
+          </p>
         ) : null}
       </div>
 

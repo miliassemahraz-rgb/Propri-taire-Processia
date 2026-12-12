@@ -76,7 +76,7 @@ export function AppHistoryPanel({ missionId, canRollback, headVersion, onRolledB
       className="stack"
       data-testid="app-history-panel"
     >
-      <h2 id="app-history-heading" className="h3">
+      <h2 id="app-history-heading" tabIndex={-1} className="h3">
         {t('application.history.heading')}
       </h2>
       {error === null ? null : (

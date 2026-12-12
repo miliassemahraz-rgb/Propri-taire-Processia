@@ -106,6 +106,11 @@ test.describe('Génération', () => {
     await expect(page.getByTestId('generation-progress')).toContainText('4 sur 4', {
       timeout: 90_000,
     });
+    // Pas de double annonce : le conteneur n'est pas une zone `status` et le bloc en compte au plus
+    // une (celle du ProgressMeter, présente seulement pendant l'exécution).
+    const progress = page.getByTestId('generation-progress');
+    await expect(progress).not.toHaveAttribute('role', /.+/);
+    expect(await progress.getByRole('status').count()).toBeLessThanOrEqual(1);
     await expect(page.getByTestId('generation-fix-rounds')).toContainText('typecheck : 1');
     await expect(page.getByTestId('generation-check')).toHaveCount(2);
     await expect(page.getByTestId('generation-task')).toHaveCount(5);
