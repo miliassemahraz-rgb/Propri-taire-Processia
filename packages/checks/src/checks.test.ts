@@ -15,7 +15,7 @@ import { checkDependencies } from './dependencies.js';
 import { loadReference, readDirectory, type CheckReference } from './reference.js';
 import { runStaticChecks, STATIC_ORDER } from './run.js';
 import { scanSecrets } from './secrets.js';
-import { renderFindings } from './types.js';
+import { renderFindings, structureFindings } from './types.js';
 
 const skeletonDir = fileURLToPath(new URL('../../../templates/app-skeleton', import.meta.url));
 
@@ -141,6 +141,18 @@ describe('défaut injecté : dépendance hors liste blanche', () => {
     expect(report.missing).toEqual({ lodash: '4.17.21' });
   });
 
+  it('les constats sont structurés (code, emplacement, paramètres) : la page en construit le texte', () => {
+    const report = checkDependencies(withDependency({ lodash: '4.17.21' }), reference.allowlist);
+    expect(structureFindings(report.outcome.findings)).toEqual([
+      {
+        severity: 'high',
+        code: 'DEPENDENCY_NOT_ALLOWED',
+        path: 'apps/api/package.json',
+        params: { name: 'lodash', version: '4.17.21' },
+      },
+    ]);
+  });
+
   it('un paquet @processia/*, une version non exacte ou différente sont refusés', () => {
     const report = checkDependencies(
       withDependency({ '@processia/model': '1.0.0', zod: '^4.0.0', pg: '1.0.0' }),
@@ -206,6 +218,7 @@ ${body}
       path: 'apps/api/src/devis/devis.controller.ts',
     });
     expect(result.findings[0]?.message).toContain('GET /devis');
+    expect(result.findings[0]?.params).toMatchObject({ route: 'GET /devis', handler: 'list' });
   });
 
   it('une politique au niveau de la classe couvre ses routes', () => {

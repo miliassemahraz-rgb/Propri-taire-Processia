@@ -1,5 +1,5 @@
 import type { PipelineDef, PlanTask, ReviewFinding, StructuredRequest } from '@processia/ai';
-import type { CheckCategory } from '@processia/checks';
+import type { CheckCategory, StructuredFinding } from '@processia/checks';
 
 /** Plafond de coût IA d'une génération, en euros [PO-306]. */
 export const DEFAULT_BUDGET_EUR = 20;
@@ -47,6 +47,8 @@ export type GenerationErrorCode =
   | 'CHECKS_ERROR'
   | 'CONTROL_FILES_MODIFIED'
   | 'REVIEW_FAILED'
+  | 'CORRECTION_NO_CHANGE'
+  | 'CORRECTION_REFUSED'
   | 'BUDGET_EXCEEDED'
   | 'TIMEOUT'
   | 'STALE'
@@ -81,6 +83,8 @@ export interface CheckStepSummary {
   durationMs: number;
   /** Fin de la sortie (tronquée) ; jamais journalisée. */
   output: string;
+  /** Constats structurés d'un contrôle de Processia (code, emplacement, paramètres) : la page les met en mots. */
+  findings?: StructuredFinding[];
 }
 
 export interface CheckReport {
@@ -114,6 +118,12 @@ export interface GenerationState {
   estimateEur: number | null;
   errorCode: GenerationErrorCode | null;
   errorDetail: string | null;
+  /**
+   * Demande de correction du consultant (décision) encore à appliquer : posée à la demande, levée
+   * quand la correction est commitée ou définitivement refusée. Une relance après une pause la
+   * rejoue.
+   */
+  correctionId: string | null;
 }
 
 /** Résultat d'un appel IA pour la génération : coût estimé selon la tarification configurée. */
@@ -178,6 +188,8 @@ export interface GenerationStore {
   readonly tasks: readonly GenerationTask[];
   /** Relectures IA déjà faites pour cette génération. */
   readonly reviews: readonly ReviewRecord[];
+  /** Passages de contrôles déjà enregistrés pour cette génération : les tours continuent leur numérotation. */
+  readonly checkRounds: number;
   patch(change: Partial<Omit<GenerationState, 'id' | 'missionId'>>): Promise<void>;
   /** Remplace le plan : crée les tâches d'écriture en attente. */
   setPlan(summary: string, tasks: PlanTask[], estimateEur: number | null): Promise<void>;

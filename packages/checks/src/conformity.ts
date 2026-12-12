@@ -66,6 +66,7 @@ export function checkConformity(
         check: 'conformity',
         severity: 'high',
         code: 'ELEMENT_MISSING',
+        params: { element: element.code, kind: element.kind, key },
         message: `${element.code} (${element.kind}:${key}) : aucun fichier ne porte le marqueur « @model ${element.kind}:${key} »`,
       });
       continue;
@@ -81,6 +82,7 @@ export function checkConformity(
           severity: 'high',
           code: 'STATE_MISSING',
           path: here[0]?.path,
+          params: { element: element.code, state: state.key, circuit: key },
           message: `${element.code} : l'état « ${state.key} » du circuit ${key} n'apparaît dans aucun fichier du circuit`,
         });
       }

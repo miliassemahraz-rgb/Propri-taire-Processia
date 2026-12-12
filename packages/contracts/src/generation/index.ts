@@ -58,16 +58,24 @@ export interface GenerationCheckDto {
   revision: string;
   simulated: boolean;
   steps: GenerationCheckStepDto[];
-  /** Constats des contrôles de Processia, sans valeur ni contenu : emplacement et catégorie seulement. */
+  /** Constats des contrôles de Processia, sans valeur ni contenu : code, emplacement et paramètres. */
   findings: GenerationCheckFindingDto[];
   /** Dépendances hors liste blanche : le consultant peut décider de les ajouter (décision tracée). */
   missingDependencies: { name: string; version: string }[];
   createdAt: string;
 }
 
+/**
+ * Constat d'un contrôle de Processia : code stable, emplacement et paramètres ; la page construit
+ * le texte (`generation.finding.<code>`). Jamais une valeur secrète ni du code du projet.
+ */
 export interface GenerationCheckFindingDto {
   check: string;
-  line: string;
+  code: string;
+  severity: 'critical' | 'high' | 'medium' | 'low';
+  path: string | null;
+  line: number | null;
+  params: Record<string, string | number>;
 }
 
 export interface GenerationDto {

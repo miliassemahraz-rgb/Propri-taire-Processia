@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
+  GenerationCheckFindingDto,
   GenerationDetailDto,
   GenerationDiffDto,
   GenerationDto,
@@ -26,6 +27,13 @@ import { useCollab } from '../lib/collab';
 import { endpoints } from '../lib/endpoints';
 import { errorMessage } from '../lib/errors';
 import { formatDateTime } from '../lib/format';
+import {
+  findingText,
+  findingWhere,
+  keyedValue,
+  reviewKey,
+  type Keyed,
+} from '../lib/generation-view';
 import { useMission } from './mission-frame';
 
 const POLL_MS = 2000;
@@ -93,9 +101,11 @@ export function GenerationPage() {
   const [capText, setCapText] = useState('');
   const [capError, setCapError] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [diff, setDiff] = useState<GenerationDiffDto | null>(null);
+  // Différence ouverte et acquittement valent pour UNE révision relue : le rafraîchissement
+  // (suivi) qui apporte une autre génération ou une autre révision les remet à zéro.
+  const [diffState, setDiffState] = useState<Keyed<GenerationDiffDto | null> | null>(null);
   const [diffLoading, setDiffLoading] = useState(false);
-  const [acknowledged, setAcknowledged] = useState(false);
+  const [acknowledgedState, setAcknowledgedState] = useState<Keyed<boolean> | null>(null);
   const [correction, setCorrection] = useState('');
   const [correctionError, setCorrectionError] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -160,10 +170,18 @@ export function GenerationPage() {
     }
   }
 
+  const shown = loaded.status === 'ready' ? loaded.current : null;
+  const currentKey = reviewKey(shown);
+  const diff = keyedValue(diffState, currentKey, null);
+  const acknowledged = keyedValue(acknowledgedState, currentKey, false);
+  const setAcknowledged = (value: boolean): void =>
+    setAcknowledgedState({ key: currentKey, value });
+
   async function loadDiff(generationId: string): Promise<void> {
     setDiffLoading(true);
     try {
-      setDiff(await endpoints.generationDiff(missionId, generationId));
+      const loadedDiff = await endpoints.generationDiff(missionId, generationId);
+      setDiffState({ key: currentKey, value: loadedDiff });
     } catch (error) {
       showToast({ tone: 'error', title: errorMessage(error) });
     } finally {
@@ -202,8 +220,8 @@ export function GenerationPage() {
       );
       showToast({ tone: 'info', title: t('generation.decision.correctionRequested') });
       setCorrection('');
-      setAcknowledged(false);
-      setDiff(null);
+      setAcknowledgedState(null);
+      setDiffState(null);
       await reload();
     } catch (error) {
       showToast({ tone: 'error', title: errorMessage(error) });
@@ -505,7 +523,7 @@ export function GenerationPage() {
               <h3>{t('generation.checksHeading')}</h3>
               <ul className="plain">
                 {current.checks.map((check) => (
-                  <li key={check.round} data-testid="generation-check">
+                  <li key={`${check.round}-${check.createdAt}`} data-testid="generation-check">
                     {t('generation.check', {
                       round: check.round,
                       status: t(`generation.checkStatus.${check.status}`),
@@ -513,8 +531,10 @@ export function GenerationPage() {
                     })}
                     {check.simulated ? ` (${t('generation.checkSimulated')})` : ''}
                     <ul className="plain small muted">
-                      {check.steps.map((step) => (
-                        <li key={`${check.round}-${step.command}`}>
+                      {check.steps.map((step, stepIndex) => (
+                        <li
+                          key={`${check.round}-${step.command}-${step.script ?? ''}-${stepIndex}`}
+                        >
                           {t('generation.step', {
                             command: step.script ?? step.command,
                             category: categoryLabel(step.category ?? 'build'),
@@ -529,7 +549,7 @@ export function GenerationPage() {
                         <ul className="plain small muted">
                           {check.findings.map((finding, index) => (
                             <li key={`${check.round}-f${index}`}>
-                              {categoryLabel(finding.check)} : {finding.line}
+                              <FindingLine finding={finding} />
                             </li>
                           ))}
                         </ul>
@@ -797,9 +817,32 @@ function failureReason(code: string | null): string | null {
       return t('generation.failureReason.STALE');
     case 'JOB_ENQUEUE_FAILED':
       return t('generation.failureReason.JOB_ENQUEUE_FAILED');
+    case 'CORRECTION_NO_CHANGE':
+      return t('generation.failureReason.CORRECTION_NO_CHANGE');
+    case 'CORRECTION_REFUSED':
+      return t('generation.failureReason.CORRECTION_REFUSED');
     default:
       return null;
   }
+}
+
+/** Un constat des contrôles de Processia : catégorie, texte construit depuis son code, emplacement. */
+function FindingLine({ finding }: { finding: GenerationCheckFindingDto }) {
+  const where = findingWhere(finding);
+  return (
+    <>
+      {where === null
+        ? t('generation.finding.lineNoWhere', {
+            category: categoryLabel(finding.check),
+            text: findingText(finding),
+          })
+        : t('generation.finding.line', {
+            category: categoryLabel(finding.check),
+            text: findingText(finding),
+            where,
+          })}
+    </>
+  );
 }
 
 /** Libellé d'une catégorie de contrôle (liste fermée côté serveur). */

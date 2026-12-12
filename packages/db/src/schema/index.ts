@@ -654,6 +654,14 @@ export const appGenerations = pgTable(
     errorCode: text('error_code'),
     errorDetail: text('error_detail'),
     jobId: text('job_id'),
+    /**
+     * Première fin réussie de la génération (contrôles passés, code relu). Une correction demandée
+     * ensuite change le statut mais ne l'efface pas : la version reste « générée » pour la base des
+     * générations suivantes et pour l'aperçu.
+     */
+    completedAt: tstz('completed_at'),
+    /** Décision (`app_generation_approvals`) de la demande de correction encore à appliquer. */
+    correctionId: uuid('correction_id'),
     createdBy: uuid('created_by').references(() => users.id),
     createdAt: createdAt(),
     updatedAt: tstz('updated_at').notNull().defaultNow(),

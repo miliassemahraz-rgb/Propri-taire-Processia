@@ -278,6 +278,7 @@ export function checkAccessControl(
           code: 'ROUTE_WITHOUT_POLICY',
           path,
           line: route.line,
+          params: { route: route.id, controller: route.controller, handler: route.handler },
           message: `${route.id} (${route.controller}.${route.handler}) ne déclare ni @Can, ni @Public, ni @SessionOnly, ni @Authenticated`,
         });
         continue;
@@ -289,6 +290,7 @@ export function checkAccessControl(
           code: 'PUBLIC_ROUTE_UNLISTED',
           path,
           line: route.line,
+          params: { route: route.id, allowed: [...publicRoutes].join(', ') },
           message: `${route.id} est publique sans décision tracée (routes publiques admises : ${[...publicRoutes].join(', ')})`,
         });
       }
@@ -301,6 +303,7 @@ export function checkAccessControl(
             code: 'UNKNOWN_ACTION',
             path,
             line: route.line,
+            params: { route: route.id, action },
             message: `${route.id} : l'action « ${action} » n'existe pas dans policy/permissions.ts`,
           });
         }

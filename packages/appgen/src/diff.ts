@@ -6,6 +6,8 @@ export const DIFF_LIMITS = {
   patchChars: 40_000,
   totalChars: 600_000,
   reviewChars: 240_000,
+  /** Fichier supprimé : son contenu entier est en `-`, le relecteur n'a besoin que du début. */
+  deletedPatchChars: 4_000,
 } as const;
 
 /**
@@ -82,7 +84,9 @@ export function boundTotal(
 /**
  * Différence soumise à la relecture IA : les fichiers de sécurité d'abord (contrôleurs, services,
  * schémas, migrations), puis le reste, dans la limite du plafond. Un fichier qui ne tient plus est
- * signalé coupé : le relecteur sait ce qu'il n'a pas vu.
+ * signalé coupé : le relecteur sait ce qu'il n'a pas vu. Les fichiers supprimés restent dans
+ * l'entrée (une garde, une politique, une migration RLS ou un test de sécurité qui disparaît est
+ * un constat) : chemin et état toujours, début du contenu supprimé dans la limite du plafond.
  */
 export function reviewFiles(
   files: readonly DiffFile[],
@@ -95,11 +99,17 @@ export function reviewFiles(
         ? 2
         : 1;
   const ordered = files
-    .filter((file) => !file.binary && file.status !== 'deleted')
+    .filter((file) => !file.binary || file.status === 'deleted')
     .sort((a, b) => weight(a.path) - weight(b.path) || a.path.localeCompare(b.path));
   let used = 0;
   return ordered.map((file) => {
-    const room = Math.max(0, maxChars - used);
+    const room = Math.max(
+      0,
+      Math.min(
+        maxChars - used,
+        file.status === 'deleted' ? DIFF_LIMITS.deletedPatchChars : maxChars,
+      ),
+    );
     const patch = file.patch.length <= room ? file.patch : file.patch.slice(0, room);
     used += patch.length;
     return {

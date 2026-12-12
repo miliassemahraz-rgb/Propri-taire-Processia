@@ -69,6 +69,7 @@ export function scanSecrets(files: FileMap, config: SecretPatternConfig): Static
             code: 'SECRET_DETECTED',
             path,
             line: index + 1,
+            params: { pattern: pattern.name },
             message: pattern.name,
           });
         }
