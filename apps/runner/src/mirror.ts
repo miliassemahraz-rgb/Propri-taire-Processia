@@ -39,12 +39,105 @@ function send(res: ServerResponse, status: number, body: object): void {
   res.end(text);
 }
 
+interface Packument {
+  versions?: Record<
+    string,
+    {
+      dist?: { tarball?: string };
+      dependencies?: Record<string, string>;
+      optionalDependencies?: Record<string, string>;
+      peerDependencies?: Record<string, string>;
+    }
+  >;
+}
+
+function dependencyNames(document: Packument): string[] {
+  const names = new Set<string>();
+  for (const version of Object.values(document.versions ?? {})) {
+    for (const section of [
+      version.dependencies,
+      version.optionalDependencies,
+      version.peerDependencies,
+    ]) {
+      for (const dep of Object.keys(section ?? {})) if (NAME.test(dep)) names.add(dep);
+    }
+  }
+  return [...names];
+}
+
 export function createMirror(options: MirrorOptions): Server {
   const allowed = new Set(options.allowed);
   const reachable = new Set<string>();
   const upstream = options.upstream.replace(/\/+$/, '');
   const doFetch = options.fetchImpl ?? fetch;
-  const isAllowed = (name: string): boolean => allowed.has(name) || reachable.has(name);
+  // Fermeture des dépendances déclarées depuis la liste blanche, calculée une seule fois (à la
+  // première demande d'un nom inconnu) : un parcours unique, quelle que soit la concurrence.
+  let walk: Promise<boolean> | undefined;
+  let walked = false;
+
+  /** Noms déclarés (toutes versions) par un paquet ; métadonnées abrégées, jamais conservées. */
+  async function declaredBy(name: string): Promise<string[]> {
+    const response = await doFetch(`${upstream}/${name.replace('/', '%2f')}`, {
+      headers: { accept: 'application/vnd.npm.install-v1+json, application/json;q=0.8' },
+    });
+    if (response.status === 404) return [];
+    if (!response.ok) throw new Error('amont');
+    return dependencyNames((await response.json()) as Packument);
+  }
+
+  /** Vrai si le parcours est allé à son terme (aucune lecture amont en échec). */
+  async function walkClosure(): Promise<boolean> {
+    const seen = new Set<string>();
+    let frontier = [...allowed].filter((n) => NAME.test(n));
+    let complete = true;
+    while (frontier.length > 0) {
+      for (const n of frontier) seen.add(n);
+      const next = new Set<string>();
+      // Peu de lectures à la fois : les métadonnées de gros paquets pèsent dans un petit conteneur.
+      for (let i = 0; i < frontier.length; i += 4) {
+        const lists = await Promise.all(
+          frontier.slice(i, i + 4).map((n) =>
+            declaredBy(n).catch(() => {
+              complete = false;
+              return [] as string[];
+            }),
+          ),
+        );
+        for (const list of lists) {
+          for (const dep of list) {
+            reachable.add(dep);
+            if (!seen.has(dep)) next.add(dep);
+          }
+        }
+      }
+      frontier = [...next];
+    }
+    return complete;
+  }
+
+  /**
+   * Un client qui part d'un fichier de verrouillage demande l'archive d'une dépendance transitive
+   * sans avoir lu les métadonnées de son parent : on admet alors tout nom déclaré, de proche en
+   * proche, par un paquet de la liste blanche. Un nom que personne d'autorisé ne déclare reste
+   * refusé.
+   */
+  async function isAllowed(name: string): Promise<boolean> {
+    if (allowed.has(name) || reachable.has(name)) return true;
+    if (walked) return false;
+    walk ??= walkClosure().then((complete) => {
+      // Une lecture en échec n'est pas définitive : le prochain nom inconnu relance le parcours.
+      walked = complete;
+      walk = undefined;
+      return complete;
+    });
+    const running = walk;
+    let done = false;
+    void running.finally(() => {
+      done = true;
+    });
+    while (!reachable.has(name) && !done) await new Promise((r) => setTimeout(r, 25));
+    return reachable.has(name);
+  }
 
   async function packument(name: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
     const accept = req.headers.accept;
@@ -141,7 +234,7 @@ export function createMirror(options: MirrorOptions): Server {
         send(res, 404, { error: 'introuvable' });
         return;
       }
-      if (!isAllowed(name)) {
+      if (!(await isAllowed(name))) {
         send(res, 403, { error: `dépendance non autorisée : ${name}` });
         return;
       }

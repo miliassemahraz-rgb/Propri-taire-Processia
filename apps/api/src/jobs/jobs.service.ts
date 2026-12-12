@@ -3,6 +3,7 @@ import type { Env } from '@processia/config/env';
 import { resolveDbUrls } from '@processia/db';
 import { PgBoss, type SendOptions } from 'pg-boss';
 import { ENV } from '../env.js';
+import { generationJobExpirySeconds } from '../generation/timing.js';
 
 /** Nom des files pg-boss (une par type de tâche, spécification 1.3 `JobsModule`). */
 export const JOB_QUEUES = {
@@ -86,12 +87,19 @@ export class JobsService implements OnModuleDestroy {
     await boss.start();
     for (const queue of Object.values(JOB_QUEUES)) {
       // Génération et exécution de code : jamais rejouées sans décision (reprise explicite).
+      // L'agent s'arrête avant l'expiration (échéance du moteur) : voir `timing.ts`.
       await boss.createQueue(
         queue,
-        queue === JOB_QUEUES.appgenGenerate || queue === JOB_QUEUES.appgenRun
-          ? { retryLimit: 0, expireInSeconds: 4 * 3600 }
-          : { retryLimit: 2, retryDelay: 5, retryBackoff: true },
+        queue === JOB_QUEUES.appgenGenerate
+          ? { retryLimit: 0, expireInSeconds: generationJobExpirySeconds(this.env) }
+          : queue === JOB_QUEUES.appgenRun
+            ? { retryLimit: 0, expireInSeconds: 4 * 3600 }
+            : { retryLimit: 2, retryDelay: 5, retryBackoff: true },
       );
+      if (queue === JOB_QUEUES.appgenGenerate) {
+        // `createQueue` ne modifie pas une file existante : l'expiration suit la configuration.
+        await boss.updateQueue(queue, { expireInSeconds: generationJobExpirySeconds(this.env) });
+      }
     }
     this.boss = boss;
     return boss;

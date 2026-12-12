@@ -189,6 +189,21 @@ describe('Runner : orchestration des étapes', () => {
     expect(storage.reports.has(`runner/${task.missionId}/${task.taskId}/report.json`)).toBe(true);
   });
 
+  it('construit sous NODE_ENV=production, les autres étapes gardent l’environnement de base', async () => {
+    const driver = new FakeDriver(GOOD_MANIFESTS);
+    const { runner } = await setup(driver);
+    await runner.handle(
+      checksTask(await archivePath(), [
+        { command: 'typecheck', reports: [] },
+        { command: 'build', reports: [] },
+      ]),
+    );
+    const execs = driver.sessions[0]?.execs ?? [];
+    const envOf = (argv: string) => execs.find((e) => e.argv.join(' ') === argv)?.env;
+    expect(envOf('pnpm run build')?.['NODE_ENV']).toBe('production');
+    expect(envOf('pnpm run typecheck')?.['NODE_ENV']).toBeUndefined();
+  });
+
   it('s’arrête à la première étape en échec, sauf keepGoing (jamais après un install en échec)', async () => {
     const failTest = {
       results: [(argv: string) => (argv === 'pnpm run test' ? { exitCode: 1 } : undefined)],

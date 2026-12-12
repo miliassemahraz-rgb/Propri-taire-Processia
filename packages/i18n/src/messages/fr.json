@@ -2130,6 +2130,12 @@
     "costMeterText": "{spent} € sur {cap} €",
     "paused": "Le plafond de coût est atteint : la génération est en pause, au point où elle s’est arrêtée. Choisissez un nouveau plafond pour la relancer ; les tâches déjà faites ne sont pas refaites.",
     "failedNotice": "La génération s’est arrêtée sur une erreur ({code}). Vous pouvez la relancer : les tâches faites sont conservées.",
+    "failureReason": {
+      "BUDGET_EXCEEDED": "Le plafond de coût IA est atteint avant la fin du plan : aucun plan n’a pu être établi. Abandonnez cette génération, relevez le plafond ou attendez la période suivante, puis préparez un nouveau plan.",
+      "TIMEOUT": "La durée maximale d’exécution est atteinte : la génération s’est arrêtée proprement. Relancez-la, les tâches faites sont conservées.",
+      "STALE": "La génération ne répondait plus (tâche perdue ou expirée) : elle a été arrêtée. Relancez-la ou abandonnez-la.",
+      "JOB_ENQUEUE_FAILED": "La tâche n’a pas pu être mise en file : la génération n’a pas démarré. Relancez-la ou abandonnez-la."
+    },
     "planHeading": "Plan",
     "tasksHeading": "Journal des tâches",
     "tasksCaption": "Tâches de la génération : état, fichiers, commit et coût",

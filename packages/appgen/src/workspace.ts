@@ -56,6 +56,12 @@ export interface OpenWorkspaceOptions {
   baseBranch?: string | null;
   /** Dossier du squelette (`templates/app-skeleton`) copié pour une première génération. */
   skeletonDir: string;
+  /**
+   * Démarrage neuf (pas une reprise) : si la branche existe déjà (génération précédente annulée
+   * ou abandonnée en cours de route), elle est recréée depuis `baseBranch` ou le squelette au lieu
+   * d'être continuée.
+   */
+  fresh?: boolean;
 }
 
 /**
@@ -83,7 +89,12 @@ export class GitWorkspace {
         await ws.git(['fetch', '-q', '--update-head-ok', file, '+refs/heads/*:refs/heads/*']);
         await rm(file, { force: true });
       }
-      const branches = await ws.branches();
+      let branches = await ws.branches();
+      if (options.fresh === true && branches.includes(options.branch)) {
+        // HEAD est sur `main` (non née ou distincte) : la branche de travail peut être supprimée.
+        await ws.git(['branch', '-q', '-D', options.branch]);
+        branches = await ws.branches();
+      }
       if (branches.includes(options.branch)) {
         await ws.git(['checkout', '-q', '-f', options.branch]);
       } else if (options.baseBranch !== undefined && options.baseBranch !== null) {

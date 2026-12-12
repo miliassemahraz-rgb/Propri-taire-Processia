@@ -91,6 +91,14 @@ RUN printf '%s\n' '<?xml version="1.0"?>' \
       > /etc/fonts/local.conf \
  && fc-cache -f \
  && fc-match sans-serif | grep -q Liberation
+# L'agent de génération (WP-33) écrit les projets avec le CLI `git` et copie le squelette de
+# l'application : les deux doivent être dans l'image (le worker échoue au démarrage sinon).
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git \
+ && rm -rf /var/lib/apt/lists/* \
+ && git --version
+COPY --from=build --chown=pwuser:pwuser /workspace/templates/app-skeleton /app/templates/app-skeleton
+ENV APPGEN_SKELETON_DIR=/app/templates/app-skeleton
 COPY --from=build --chown=pwuser:pwuser /out/api ./
 USER pwuser
 CMD ["node", "dist/worker.js"]

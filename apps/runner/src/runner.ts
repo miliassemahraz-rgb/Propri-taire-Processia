@@ -547,7 +547,10 @@ export class Runner {
     let result: ExecResult;
     try {
       if (step.command === 'install') mirror = await this.startMirror(session, allowlist);
-      result = await session.exec({ argv: stepArgv(step), env: serviceEnv, timeoutMs });
+      // L'image fixe NODE_ENV=development (l'installation doit garder les dépendances de
+      // développement) ; une construction Next.js sous cette valeur échoue au prérendu.
+      const env = step.command === 'build' ? { ...serviceEnv, NODE_ENV: 'production' } : serviceEnv;
+      result = await session.exec({ argv: stepArgv(step), env, timeoutMs });
     } catch (error) {
       return {
         ...emptyStep(step, 'failed'),

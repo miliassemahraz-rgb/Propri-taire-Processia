@@ -10,7 +10,7 @@ export const repoBundleKey = (missionId: string): string =>
 export async function openMissionWorkspace(
   storage: StorageService,
   missionId: string,
-  options: { branch: string; baseBranch: string | null; skeletonDir: string },
+  options: { branch: string; baseBranch: string | null; skeletonDir: string; fresh?: boolean },
 ): Promise<GitWorkspace> {
   const bundle = await storage.getArtifactOrNull(repoBundleKey(missionId));
   return GitWorkspace.open({
@@ -18,6 +18,7 @@ export async function openMissionWorkspace(
     branch: options.branch,
     baseBranch: options.baseBranch,
     skeletonDir: options.skeletonDir,
+    ...(options.fresh === undefined ? {} : { fresh: options.fresh }),
   });
 }
 

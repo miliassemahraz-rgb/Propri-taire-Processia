@@ -337,9 +337,7 @@ export class AppDesignService implements OnModuleInit {
               ? ((error.getResponse() as { details?: { reason?: string } }).details?.reason ??
                 error.code)
               : 'UNKNOWN';
-      this.logger.error(
-        `Proposition de l'application ${runId} en échec : ${code}${error instanceof Error ? ` (${error.message.slice(0, 200)})` : ''}`,
-      );
+      this.logger.error(appProposeFailureLog(runId, code));
       await patch({ status: 'failed', progress: 100, error: code });
     }
   }
@@ -490,4 +488,9 @@ export class AppDesignService implements OnModuleInit {
     );
     return { version: result.version };
   }
+}
+
+/** Journal d'échec de `app.propose` : l'identifiant et le code seulement (jamais un message, qui peut citer la mission). */
+export function appProposeFailureLog(runId: string, code: string): string {
+  return `Proposition de l'application ${runId} en échec : ${code}`;
 }

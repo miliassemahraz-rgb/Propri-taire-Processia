@@ -7,6 +7,7 @@ import {
   type PipelineDef,
   type PriceTable,
 } from '@processia/ai';
+import { AiBudgetExceeded } from '@processia/ai';
 import { emptyAppModel, smallModel, type AppModel } from '@processia/model';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SimulatedCheckRunner } from './checks.js';
@@ -196,5 +197,47 @@ describe('agent de génération', () => {
     // Refus sémantique du pipeline (une reprise puis erreur) ou refus de l'espace de travail.
     expect(['TASK_FAILED', 'CHANGES_REFUSED', 'INTERNAL']).toContain(store.state.errorCode);
     expect((await workspace.read('checks/eslint.base.mjs')) ?? '').not.toBe('export default [];');
+  });
+  it('plan : plafond IA atteint → code dédié BUDGET_EXCEEDED, pas INTERNAL', async () => {
+    const { deps } = await setup({ capEur: 20 });
+    deps.ai = {
+      run: async () => {
+        throw new AiBudgetExceeded(10, 10);
+      },
+    };
+    const failure: unknown = await planGeneration(deps, () => null).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(GenerationError);
+    expect(failure).toMatchObject({ code: 'BUDGET_EXCEEDED' });
+  });
+
+  it('écriture : l’échéance dépassée enregistre l’échec TIMEOUT avant toute nouvelle tâche', async () => {
+    const { deps, store, counter } = await setup({ capEur: 1000, checks: null });
+    await planGeneration(deps, () => null);
+    deps.deadlineMs = 1000;
+    deps.now = () => 2000;
+    await runGeneration(deps);
+    expect(store.state.status).toBe('failed');
+    expect(store.state.errorCode).toBe('TIMEOUT');
+    expect(counter['code.write'] ?? 0).toBe(0);
+  });
+
+  it('espace de travail : un démarrage neuf recrée la branche, une reprise la continue', async () => {
+    const first = await setup({ capEur: 1000, checks: null });
+    await planGeneration(first.deps, () => null);
+    await runGeneration(first.deps);
+    const bundle = await first.workspace.bundle();
+    const done = await first.workspace.head();
+    const resumed = await GitWorkspace.open({ bundle, branch: 'gen/v1', skeletonDir: SKELETON });
+    workspaces.push(resumed);
+    expect(await resumed.head()).toBe(done);
+    const fresh = await GitWorkspace.open({
+      bundle,
+      branch: 'gen/v1',
+      skeletonDir: SKELETON,
+      fresh: true,
+    });
+    workspaces.push(fresh);
+    expect(await fresh.head()).not.toBe(done);
+    expect(await fresh.read('apps/api/src/dossier-clients/dossier-clients.service.ts')).toBeNull();
   });
 });
