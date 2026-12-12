@@ -6,6 +6,7 @@ import {
   decideSubmissionSchema,
   listCommentsSchema,
   markNoticesSeenSchema,
+  refuseSubmissionSchema,
   resolveCommentSchema,
   startExportSchema,
   submissionPreviewQuerySchema,
@@ -17,8 +18,10 @@ import {
   type DeliverablesPreviewDto,
   type ListCommentsQuery,
   type MarkNoticesSeenRequest,
+  type MockupDocumentDto,
   type NoticeDto,
   type PresignedUrlDto,
+  type RefuseSubmissionRequest,
   type ResolveCommentRequest,
   type StartExportRequest,
   type StartExportResult,
@@ -26,6 +29,7 @@ import {
   type SubmissionElementDto,
   type SubmissionKind,
   type SubmissionMappingDto,
+  type SubmissionMockupDto,
   type SubmissionPreviewDto,
   type ValidateSubmissionResult,
 } from '@processia/contracts';
@@ -196,6 +200,42 @@ export class ValidationController {
     @Body(new ZodPipe(decideSubmissionSchema)) body: DecideSubmissionRequest,
   ): Promise<ValidateSubmissionResult> {
     return this.submissions.validate(ctx, personOf(auth), submissionId, body.comment);
+  }
+
+  /** Le validateur refuse la conception de l'application, avec son commentaire (WP-30). */
+  @Can('submission.decide')
+  @HttpCode(200)
+  @Post('submissions/:submissionId/refuse')
+  refuse(
+    @CurrentMission() ctx: MissionContext,
+    @CurrentAuth() auth: AuthContext,
+    @Param('submissionId', uuidParam) submissionId: string,
+    @Body(new ZodPipe(refuseSubmissionSchema)) body: RefuseSubmissionRequest,
+  ): Promise<SubmissionDto> {
+    return this.submissions.refuse(ctx, personOf(auth), submissionId, body.comment);
+  }
+
+  /** Écrans dont la maquette est jointe à la version figée de la conception (WP-30). */
+  @Can('submission.read')
+  @Get('submissions/:submissionId/mockups')
+  mockups(
+    @CurrentMission() ctx: MissionContext,
+    @CurrentAuth() auth: AuthContext,
+    @Param('submissionId', uuidParam) submissionId: string,
+  ): Promise<SubmissionMockupDto[]> {
+    return this.submissions.mockupList(ctx, viewerOf(ctx, auth), submissionId);
+  }
+
+  /** Maquette d'un écran de la version figée : un document HTML pour un cadre isolé (WP-30). */
+  @Can('submission.read')
+  @Get('submissions/:submissionId/mockups/:screenId')
+  mockup(
+    @CurrentMission() ctx: MissionContext,
+    @CurrentAuth() auth: AuthContext,
+    @Param('submissionId', uuidParam) submissionId: string,
+    @Param('screenId', uuidParam) screenId: string,
+  ): Promise<MockupDocumentDto> {
+    return this.submissions.mockupDocument(ctx, viewerOf(ctx, auth), submissionId, screenId);
   }
 
   // ------------------------------------------------------------------ signalements

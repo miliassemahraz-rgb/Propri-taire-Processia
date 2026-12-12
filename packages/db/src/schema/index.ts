@@ -34,13 +34,14 @@ export const DIALOGUE_THREADS = ['analysis', 'mapping', 'transformation'] as con
 export const DIALOGUE_ROLES = ['user', 'assistant', 'system'] as const;
 export const SOURCE_KINDS = ['free_text', 'answer', 'document'] as const;
 export const QUESTION_STATUSES = ['open', 'answered', 'skipped'] as const;
-export const SUBMISSION_KINDS = ['analysis_dossier', 'as_is', 'to_be'] as const;
+export const SUBMISSION_KINDS = ['analysis_dossier', 'as_is', 'to_be', 'app_design'] as const;
 export const SUBMISSION_STATUSES = [
   'submitted',
   'validated',
   'superseded',
   'withdrawn',
   'closed',
+  'refused',
 ] as const;
 export const DECISION_VALUES = ['accepted', 'rejected'] as const;
 export const DECISION_CAUSES = ['direct', 'cascade'] as const;
@@ -426,6 +427,35 @@ export const appDialogueMessages = pgTable(
   (t) => [index('app_dialogue_messages_mission_idx').on(t.missionId, t.createdAt)],
 );
 
+/**
+ * Maquettes interactives des écrans du modèle de l'application (WP-30, ADR 0048) : une ligne par
+ * écran et par version du modèle. `digest` est l'empreinte de ce qui détermine la maquette (écran,
+ * charte, version du rendu) : une maquette dont l'empreinte est inchangée est reprise d'une version
+ * à l'autre sans nouvel appel d'IA ; la soumission de la conception en fige la version.
+ */
+export const appMockups = pgTable(
+  'app_mockups',
+  {
+    id: pk(),
+    missionId: missionId(),
+    modelVersion: integer('model_version').notNull(),
+    screenId: text('screen_id').notNull(),
+    screenCode: text('screen_code').notNull(),
+    digest: text('digest').notNull(),
+    /** Contenu illustratif de l'IA (jamais d'identifiant de modèle ni de donnée réelle). */
+    content: jsonb('content').$type<Json>().notNull(),
+    /** Document HTML autonome, sans script, affiché dans un cadre isolé. */
+    html: text('html').notNull(),
+    aiCallId: uuid('ai_call_id').references(() => aiCalls.id),
+    createdBy: uuid('created_by').references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('app_mockups_screen_uq').on(t.missionId, t.modelVersion, t.screenId),
+    index('app_mockups_digest_idx').on(t.missionId, t.screenId, t.digest),
+  ],
+);
+
 export const sources = pgTable(
   'sources',
   {
@@ -729,6 +759,7 @@ export const MISSION_SCOPED_TABLES = [
   'dialogue_messages',
   'app_proposals',
   'app_dialogue_messages',
+  'app_mockups',
   'sources',
   'source_chunks',
   'analysis_runs',

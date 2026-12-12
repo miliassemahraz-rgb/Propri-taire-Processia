@@ -49,7 +49,7 @@ function comment(overrides: Partial<CommentDto>): CommentDto {
 
 describe('étapes de validation', () => {
   it('sans soumission : le dossier est à soumettre, la suite est à venir', () => {
-    expect(validationSteps([]).map((s) => s.state)).toEqual(['toSubmit', 'soon', 'soon']);
+    expect(validationSteps([]).map((s) => s.state)).toEqual(['toSubmit', 'soon', 'soon', 'soon']);
   });
 
   it('une soumission en attente : étape en cours de validation', () => {
@@ -57,12 +57,13 @@ describe('étapes de validation', () => {
       'pending',
       'soon',
       'soon',
+      'soon',
     ]);
   });
 
   it('dossier validé : l’AS-IS devient à soumettre', () => {
     const steps = validationSteps([submission({ status: 'validated' })]);
-    expect(steps.map((s) => s.state)).toEqual(['validated', 'toSubmit', 'soon']);
+    expect(steps.map((s) => s.state)).toEqual(['validated', 'toSubmit', 'soon', 'soon']);
   });
 
   it('une soumission retirée ou remplacée ne compte pas comme validée', () => {

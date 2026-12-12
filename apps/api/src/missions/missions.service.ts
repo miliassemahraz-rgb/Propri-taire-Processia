@@ -61,6 +61,7 @@ const MIN_PHASE_AFTER_VALIDATION: Record<string, MissionPhase> = {
   analysis_dossier: 'mapping',
   as_is: 'transformation',
   to_be: 'application',
+  app_design: 'generation',
 };
 
 function isUniqueViolation(error: unknown): boolean {
@@ -255,7 +256,8 @@ export class MissionsService {
   }
 
   /**
-   * Refuse (409 `PHASE_REGRESSION`) un retour à une phase dont la validation par le client est
+   * Refuse (409 `PHASE_LOCKED`) d'ouvrir la génération sans conception validée, et (409
+   * `PHASE_REGRESSION`) un retour à une phase dont la validation par le client est
    * enregistrée : soumission `validated` (table `validation_submissions`) du livrable concerné.
    */
   private async assertPhaseAllowed(missionId: string, target: MissionPhase): Promise<void> {
@@ -278,6 +280,11 @@ export class MissionsService {
         ),
     );
     const rank = (phase: MissionPhase): number => MISSION_PHASES.indexOf(phase);
+    // La génération du code ne s'ouvre que par la validation de la conception (WP-30, ADR 0049) :
+    // la phase ne se pose pas à la main.
+    if (rank(target) >= rank('generation') && !validated.some((v) => v.kind === 'app_design')) {
+      throw new AuthError('PHASE_LOCKED', { reason: 'DESIGN_NOT_VALIDATED' });
+    }
     for (const { kind } of validated) {
       const min = MIN_PHASE_AFTER_VALIDATION[kind];
       if (min !== undefined && rank(target) < rank(min)) {

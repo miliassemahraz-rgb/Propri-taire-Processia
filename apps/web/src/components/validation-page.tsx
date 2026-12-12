@@ -9,6 +9,7 @@ import { endpoints } from '../lib/endpoints';
 import { errorMessage } from '../lib/errors';
 import { defaultSubmission, latestOf, validationSteps } from '../lib/validation';
 import { useMission } from './mission-frame';
+import { AppDesignPanel } from './validation/app-design-panel';
 import { AsIsPanel } from './validation/as-is-panel';
 import { ToBePanel } from './validation/to-be-panel';
 import { DossierPanel, type PanelProps } from './validation/dossier-panel';
@@ -26,6 +27,7 @@ export const PANELS: Record<SubmissionKind, ComponentType<PanelProps>> = {
   analysis_dossier: DossierPanel,
   as_is: AsIsPanel,
   to_be: ToBePanel,
+  app_design: AppDesignPanel,
 };
 
 type Loaded =
@@ -96,12 +98,31 @@ export function ValidationPage() {
   }, [submissions, selectedId]);
 
   const toBe = selected?.kind === 'to_be';
+  const design = selected?.kind === 'app_design';
   const heading = isValidator
-    ? t(toBe ? 'validation.validatorHeadingToBe' : 'validation.validatorHeading')
+    ? t(
+        design
+          ? 'validation.validatorHeadingDesign'
+          : toBe
+            ? 'validation.validatorHeadingToBe'
+            : 'validation.validatorHeading',
+      )
     : t('validation.heading');
   const intro = isValidator
-    ? t(toBe ? 'validation.introValidatorToBe' : 'validation.introValidator')
-    : t(toBe ? 'validation.introTeamToBe' : 'validation.introTeam');
+    ? t(
+        design
+          ? 'validation.introValidatorDesign'
+          : toBe
+            ? 'validation.introValidatorToBe'
+            : 'validation.introValidator',
+      )
+    : t(
+        design
+          ? 'validation.introTeamDesign'
+          : toBe
+            ? 'validation.introTeamToBe'
+            : 'validation.introTeam',
+      );
   const visible = (submissions ?? []).filter((s) => s.status !== 'withdrawn');
   const Panel = selected === null ? null : PANELS[selected.kind];
   const latestId =

@@ -59,6 +59,12 @@ function notificationText(item: NotificationDto): string {
         kind: text('kindLabel'),
         name: text('validatorName'),
       });
+    case 'submission.refused':
+      return t('shell.notifications.kinds.submission.refused', {
+        kind: text('kindLabel'),
+        name: text('validatorName'),
+        excerpt: text('excerpt'),
+      });
     case 'submission.withdrawn':
       return t('shell.notifications.kinds.submission.withdrawn', {
         kind: text('kindLabel'),

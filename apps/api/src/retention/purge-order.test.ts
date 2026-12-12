@@ -24,6 +24,7 @@ describe('ordre de purge', () => {
       ['model_versions', 'ai_calls'],
       ['app_dialogue_messages', 'app_proposals'],
       ['app_proposals', 'ai_calls'],
+      ['app_mockups', 'ai_calls'],
       ['app_model_versions', 'app_models'],
       ['app_model_versions', 'ai_calls'],
       ['app_generation_checks', 'app_generations'],

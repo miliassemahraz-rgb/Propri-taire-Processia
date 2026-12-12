@@ -11,12 +11,14 @@ import {
   type ExportArtifactDto,
   type ExportFormat,
   type MissionPhase,
+  type MockupDocumentDto,
   type NoticeDto,
   type PresignedUrlDto,
   type SubmissionDto,
   type SubmissionElementDto,
   type SubmissionKind,
   type SubmissionMappingDto,
+  type SubmissionMockupDto,
   type SubmissionPreviewDto,
   type SubmissionStatus,
   type SubmissionUpdatedMessage,
@@ -34,15 +36,23 @@ import {
 } from '@processia/db';
 import { t, type MessageKey } from '@processia/i18n';
 import {
+  buildMockupScreenInput,
+  diffAppModel,
   diffModels,
   listDiagrams,
+  listMockupScreens,
   rejectedOptimisationIds,
   type BusinessModel,
+  type AppModel,
+  type AppModelOp,
   type ChangeSet,
   type Element,
 } from '@processia/model';
 import { toBpmn } from '@processia/bpmn';
 import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { AppModelService } from '../application/app-model.service.js';
+import { appDesignScope } from '../application/design-scope.js';
+import { MockupService, toDocument } from '../application/mockup.service.js';
 import { AuthError } from '../auth/errors.js';
 import { CLOCK, type Clock } from '../auth/services.js';
 import { DB } from '../db/db.module.js';
@@ -95,6 +105,8 @@ export class SubmissionsService {
     @Inject(ExportsService) private readonly exportsService: ExportsService,
     @Inject(NotificationsService) private readonly notifications: NotificationsService,
     @Inject(StorageService) private readonly storage: StorageService,
+    @Inject(AppModelService) private readonly apps: AppModelService,
+    @Inject(MockupService) private readonly mockups: MockupService,
   ) {}
 
   // ------------------------------------------------------------------ lecture
@@ -124,6 +136,7 @@ export class SubmissionsService {
 
   /** Aperçu de la soumission : version figée, éléments inclus, hypothèses exclues, blocage. */
   async preview(ctx: MissionContext, kind: SubmissionKind): Promise<SubmissionPreviewDto> {
+    if (kind === 'app_design') return this.previewDesign(ctx);
     return ctx.run(async (tx) => {
       const head = await this.models.headVersion(tx, ctx.missionId);
       const model = await this.models.loadModel(tx, ctx.missionId, head);
@@ -169,6 +182,7 @@ export class SubmissionsService {
   async document(ctx: MissionContext, viewer: Viewer, id: string): Promise<DeliverablesPreviewDto> {
     return ctx.run(async (tx) => {
       const row = await this.load(tx, id, viewer);
+      if (row.kind === 'app_design') throw new AuthError('NOT_FOUND');
       return this.exportsService.preview(tx, ctx.missionId, row.modelVersion);
     });
   }
@@ -177,6 +191,19 @@ export class SubmissionsService {
   async elements(ctx: MissionContext, viewer: Viewer, id: string): Promise<SubmissionElementDto[]> {
     return ctx.run(async (tx) => {
       const row = await this.load(tx, id, viewer);
+      if (row.kind === 'app_design') {
+        // Conception de l'application : les éléments du modèle figé (version du modèle de l'application).
+        const app = await this.apps.loadModel(tx, ctx.missionId, row.modelVersion);
+        return Object.values(app.elements)
+          .sort((a, b) => a.code.localeCompare(b.code, 'fr', { numeric: true }))
+          .map((element) => ({
+            id: element.id,
+            code: element.code,
+            label: element.label,
+            kind: element.kind,
+            status: element.status.value,
+          }));
+      }
       const model = await this.models.loadModel(tx, ctx.missionId, row.modelVersion);
       return deliveredElements(model).map((element) => ({
         id: element.id,
@@ -309,8 +336,6 @@ export class SubmissionsService {
   ): Promise<SubmissionDto> {
     const viewer: Viewer = { userId: user.id, isValidator: false };
     const created = await ctx.run(async (tx) => {
-      const head = await this.models.lockHead(tx, ctx.missionId);
-      const model = await this.models.loadModel(tx, ctx.missionId, head);
       const [phaseRow] = await tx
         .select({ phase: missions.phase })
         .from(missions)
@@ -325,17 +350,46 @@ export class SubmissionsService {
           ),
         )
         .limit(1);
-      const scope = submissionScope(request.kind, model, {
-        rejectedIds: await this.rejectedIds(tx, request.kind),
-      });
-      const blocker = submissionBlocker({
-        kind: request.kind,
-        phase: phaseRow?.phase ?? ctx.phase,
-        head,
-        deliveredCount: scope.includedCount,
-        alreadyValidated: validated !== undefined,
-        toBe: scope.toBe,
-      });
+      let head: number;
+      let excludedIds: string[] = [];
+      let blocker: ReturnType<typeof submissionBlocker>;
+      if (request.kind === 'app_design') {
+        // Conception de l'application : la version figée est celle du modèle de l'application.
+        head = await this.apps.lockHead(tx, ctx.missionId);
+        const design = await this.designScope(tx, ctx.missionId, head);
+        blocker = submissionBlocker({
+          kind: request.kind,
+          phase: phaseRow?.phase ?? ctx.phase,
+          head,
+          deliveredCount: design.elementCount,
+          alreadyValidated: validated !== undefined,
+          design,
+        });
+        // Les maquettes à jour sont rattachées à la version figée (reprise sans appel d'IA).
+        if (blocker === null) {
+          await this.mockups.freeze(
+            tx,
+            ctx.missionId,
+            head,
+            await this.apps.loadModel(tx, ctx.missionId, head),
+          );
+        }
+      } else {
+        head = await this.models.lockHead(tx, ctx.missionId);
+        const model = await this.models.loadModel(tx, ctx.missionId, head);
+        const scope = submissionScope(request.kind, model, {
+          rejectedIds: await this.rejectedIds(tx, request.kind),
+        });
+        excludedIds = scope.excluded.map((element) => element.id);
+        blocker = submissionBlocker({
+          kind: request.kind,
+          phase: phaseRow?.phase ?? ctx.phase,
+          head,
+          deliveredCount: scope.includedCount,
+          alreadyValidated: validated !== undefined,
+          toBe: scope.toBe,
+        });
+      }
       if (blocker !== null) throw new AuthError('CONFLICT', { reason: blocker });
 
       const replaced = await tx
@@ -360,7 +414,7 @@ export class SubmissionsService {
           kind: request.kind,
           round,
           modelVersion: head,
-          excludedHypothesisIds: scope.excluded.map((element) => element.id),
+          excludedHypothesisIds: excludedIds,
           status: 'submitted',
           submittedBy: user.id,
           submittedAt: this.clock.now(),
@@ -388,7 +442,8 @@ export class SubmissionsService {
       await this.broadcast(tx, ctx.missionId, row.id, 'submitted');
       return (await this.toDtos(tx, ctx.missionId, [row], viewer))[0] as SubmissionDto;
     });
-    await this.startExports(ctx, user.id, created);
+    // Pas d'export de la conception : les exports décrivent le modèle métier (WP-40 documente l'application).
+    if (request.kind !== 'app_design') await this.startExports(ctx, user.id, created);
     return created;
   }
 
@@ -466,47 +521,57 @@ export class SubmissionsService {
       const kind = row.kind as SubmissionKind;
       if (kind === 'to_be') throw new AuthError('CONFLICT', { reason: 'DECIDE_PER_ELEMENT' });
 
-      const frozen = await this.models.loadModel(tx, ctx.missionId, row.modelVersion);
-      const current = await this.models.loadModel(tx, ctx.missionId, head);
-      // Contenu modifié ou retiré depuis la version figée : ces éléments restent à leur statut.
-      const drift = diffModels(frozen, current);
-      const changed = new Set<string>([
-        ...drift.removed,
-        ...drift.modified.filter((m) => m.fields.some((f) => f !== 'status')).map((m) => m.id),
-      ]);
       const skipped: string[] = [];
-      const ops: ChangeSet['ops'] = [];
-      for (const element of deliveredElements(frozen)) {
-        const now: Element | undefined = current.elements[element.id];
-        const eligible =
-          now !== undefined &&
-          (now.status.value === 'extracted' || now.status.value === 'confirmed');
-        if (changed.has(element.id) || !eligible) {
-          if (now?.status.value !== 'validated') skipped.push(element.id);
-          continue;
-        }
-        ops.push({ op: 'set_status', id: element.id, status: 'validated' });
-      }
-
       let version: number | null = null;
-      if (ops.length > 0) {
-        const committed = await this.models.commitInTx(
-          tx,
-          ctx.missionId,
-          {
-            baseVersion: head,
-            ops,
-            cause: 'validation',
-            summary: t('validation.changeSetSummary', {
-              kind: kindLabel(kind),
-              round: row.round,
-              count: ops.length,
-            }),
-          },
-          { userId: user.id, actor: 'validator' },
-          { submissionId: row.id },
-        );
-        version = committed.version;
+      let validatedCount = 0;
+      if (kind === 'app_design') {
+        const outcome = await this.validateDesign(tx, ctx.missionId, user, row);
+        version = outcome.version;
+        validatedCount = outcome.validated;
+        skipped.push(...outcome.skipped);
+      } else {
+        const frozen = await this.models.loadModel(tx, ctx.missionId, row.modelVersion);
+        const current = await this.models.loadModel(tx, ctx.missionId, head);
+        // Contenu modifié ou retiré depuis la version figée : ces éléments restent à leur statut.
+        const drift = diffModels(frozen, current);
+        const changed = new Set<string>([
+          ...drift.removed,
+          ...drift.modified.filter((m) => m.fields.some((f) => f !== 'status')).map((m) => m.id),
+        ]);
+        const ops: ChangeSet['ops'] = [];
+        for (const element of deliveredElements(frozen)) {
+          const now: Element | undefined = current.elements[element.id];
+          const eligible =
+            now !== undefined &&
+            (now.status.value === 'extracted' || now.status.value === 'confirmed');
+          if (changed.has(element.id) || !eligible) {
+            if (now?.status.value !== 'validated') skipped.push(element.id);
+            continue;
+          }
+          ops.push({ op: 'set_status', id: element.id, status: 'validated' });
+        }
+
+        if (ops.length > 0) {
+          const committed = await this.models.commitInTx(
+            tx,
+            ctx.missionId,
+            {
+              baseVersion: head,
+              ops,
+              cause: 'validation',
+              summary: t('validation.changeSetSummary', {
+                kind: kindLabel(kind),
+                round: row.round,
+                count: ops.length,
+              }),
+            },
+            { userId: user.id, actor: 'validator' },
+            { submissionId: row.id },
+          );
+          version = committed.version;
+        }
+
+        validatedCount = ops.length;
       }
 
       const [updated] = await tx
@@ -549,7 +614,7 @@ export class SubmissionsService {
       const submission = (await this.toDtos(tx, ctx.missionId, [updated ?? row], viewer))[0];
       return {
         version,
-        validatedCount: ops.length,
+        validatedCount,
         skippedChangedIds: skipped,
         phase,
         submission: submission as SubmissionDto,
@@ -583,6 +648,94 @@ export class SubmissionsService {
     });
   }
 
+  /**
+   * Refus de la conception par le validateur (WP-30) : la soumission passe à `refused`, le
+   * commentaire dit ce qu'il faut revoir ; le consultant corrige puis soumet de nouveau. Aucun
+   * élément ne change de statut et la phase ne bouge pas.
+   */
+  async refuse(
+    ctx: MissionContext,
+    user: { id: string; name: string },
+    id: string,
+    comment: string,
+  ): Promise<SubmissionDto> {
+    const viewer: Viewer = { userId: user.id, isValidator: true };
+    return ctx.run(async (tx) => {
+      await this.apps.lockHead(tx, ctx.missionId);
+      const row = await this.load(tx, id, viewer);
+      if (row.status !== 'submitted') throw new AuthError('CONFLICT', { reason: 'NOT_SUBMITTED' });
+      if (row.kind !== 'app_design')
+        throw new AuthError('CONFLICT', { reason: 'REFUSAL_UNSUPPORTED' });
+      const [updated] = await tx
+        .update(validationSubmissions)
+        .set({ status: 'refused', decidedBy: user.id, decidedAt: this.clock.now(), comment })
+        .where(eq(validationSubmissions.id, row.id))
+        .returning();
+      await this.notifications.create(tx, {
+        userIds: await this.memberIds(tx, ctx.missionId, ['manager', 'consultant']),
+        missionId: ctx.missionId,
+        kind: NOTIFICATION_KINDS.refused,
+        payload: {
+          submissionId: row.id,
+          kind: row.kind,
+          kindLabel: kindLabel(row.kind as SubmissionKind),
+          round: row.round,
+          validatorName: user.name,
+          excerpt: comment.slice(0, 200),
+        },
+        email: true,
+      });
+      await this.broadcast(tx, ctx.missionId, row.id, 'refused');
+      return (await this.toDtos(tx, ctx.missionId, [updated ?? row], viewer))[0] as SubmissionDto;
+    });
+  }
+
+  /** Écrans de la version figée de la conception, avec les rôles prévus (vue du validateur). */
+  async mockupList(
+    ctx: MissionContext,
+    viewer: Viewer,
+    id: string,
+  ): Promise<SubmissionMockupDto[]> {
+    return ctx.run(async (tx) => {
+      const row = await this.load(tx, id, viewer);
+      if (row.kind !== 'app_design') throw new AuthError('NOT_FOUND');
+      const app = await this.apps.loadModel(tx, ctx.missionId, row.modelVersion);
+      const frozen = new Set(
+        (await this.mockups.frozen(tx, row.modelVersion)).map((m) => m.screenId),
+      );
+      return listMockupScreens(app)
+        .filter((screen) => frozen.has(screen.id))
+        .map((screen) => ({
+          screenId: screen.id,
+          code: screen.code,
+          label: screen.label,
+          type: screen.type,
+          roles: buildMockupScreenInput(app, screen).roles.map((r) => r.label),
+        }));
+    });
+  }
+
+  /** Maquette d'un écran de la version figée : jamais celle de la tête. */
+  async mockupDocument(
+    ctx: MissionContext,
+    viewer: Viewer,
+    id: string,
+    screenId: string,
+  ): Promise<MockupDocumentDto> {
+    return ctx.run(async (tx) => {
+      const row = await this.load(tx, id, viewer);
+      if (row.kind !== 'app_design') throw new AuthError('NOT_FOUND');
+      const app = await this.apps.loadModel(tx, ctx.missionId, row.modelVersion);
+      const screen = app.elements[screenId];
+      if (screen === undefined || screen.kind !== 'app_screen') throw new AuthError('NOT_FOUND');
+      const found = (await this.mockups.frozen(tx, row.modelVersion)).find(
+        (m) => m.screenId === screenId,
+      );
+      if (found === undefined) throw new AuthError('NOT_FOUND');
+      return toDocument(found, screen.label);
+    });
+  }
+
   // ------------------------------------------------------------------ interne
 
   /**
@@ -591,6 +744,107 @@ export class SubmissionsService {
    */
   private async rejectedIds(tx: MissionTx, kind: SubmissionKind): Promise<Set<string>> {
     return kind === 'to_be' ? rejectedOptimisationIds(await loadDecisions(tx)) : new Set();
+  }
+
+  /** Ce que la soumission de la conception figerait : constats, hypothèses, maquettes. */
+  private async designScope(tx: MissionTx, missionId: string, head: number) {
+    const app = await this.apps.loadModel(tx, missionId, head);
+    const { model: toBe } = await this.models.getModel(tx, missionId);
+    return appDesignScope(app, toBe, await this.mockups.readyScreenIds(tx, app));
+  }
+
+  private async previewDesign(ctx: MissionContext): Promise<SubmissionPreviewDto> {
+    return ctx.run(async (tx) => {
+      const head = await this.apps.headVersion(tx, ctx.missionId);
+      const design = await this.designScope(tx, ctx.missionId, head);
+      const [validated] = await tx
+        .select({ id: validationSubmissions.id })
+        .from(validationSubmissions)
+        .where(
+          and(
+            eq(validationSubmissions.kind, 'app_design'),
+            inArray(validationSubmissions.status, ['validated', 'closed']),
+          ),
+        )
+        .limit(1);
+      const [open] = await tx
+        .select({ id: validationSubmissions.id, round: validationSubmissions.round })
+        .from(validationSubmissions)
+        .where(
+          and(
+            eq(validationSubmissions.kind, 'app_design'),
+            eq(validationSubmissions.status, 'submitted'),
+          ),
+        )
+        .limit(1);
+      return {
+        kind: 'app_design',
+        modelVersion: head,
+        includedCount: design.elementCount,
+        excludedHypotheses: [],
+        replaces: open === undefined ? null : { id: open.id, round: open.round },
+        design,
+        blocker: submissionBlocker({
+          kind: 'app_design',
+          phase: ctx.phase,
+          head,
+          deliveredCount: design.elementCount,
+          alreadyValidated: validated !== undefined,
+          design,
+        }),
+      };
+    });
+  }
+
+  /**
+   * Validation de la conception : les éléments du modèle figé, confirmés et inchangés depuis,
+   * passent à `validated` dans une nouvelle version du modèle de l'application (ChangeSet
+   * `validation`, acteur `validator`).
+   */
+  private async validateDesign(
+    tx: MissionTx,
+    missionId: string,
+    user: { id: string; name: string },
+    row: SubmissionRow,
+  ): Promise<{ version: number | null; validated: number; skipped: string[] }> {
+    const head = await this.apps.lockHead(tx, missionId);
+    const frozen: AppModel = await this.apps.loadModel(tx, missionId, row.modelVersion);
+    const current: AppModel = await this.apps.loadModel(tx, missionId, head);
+    const drift = diffAppModel(frozen, current);
+    const changed = new Set<string>([
+      ...drift.removed.map((e) => e.id),
+      ...drift.modified.filter((m) => m.content).map((m) => m.id),
+    ]);
+    const skipped: string[] = [];
+    const ops: AppModelOp[] = [];
+    for (const element of Object.values(frozen.elements)) {
+      const now = current.elements[element.id];
+      const eligible =
+        now !== undefined && (now.status.value === 'extracted' || now.status.value === 'confirmed');
+      if (changed.has(element.id) || !eligible) {
+        if (now?.status.value !== 'validated') skipped.push(element.id);
+        continue;
+      }
+      ops.push({ op: 'set_status', id: element.id, status: 'validated' });
+    }
+    if (ops.length === 0) return { version: null, validated: 0, skipped };
+    const committed = await this.apps.commitInTx(
+      tx,
+      missionId,
+      {
+        baseVersion: head,
+        ops,
+        cause: 'validation',
+        summary: t('validation.changeSetSummary', {
+          kind: kindLabel('app_design'),
+          round: row.round,
+          count: ops.length,
+        }),
+      },
+      { userId: user.id, actor: 'validator' },
+      { submissionId: row.id },
+    );
+    return { version: committed.version, validated: ops.length, skipped };
   }
 
   private async startExports(
@@ -724,7 +978,7 @@ export class SubmissionsService {
         exports,
         excludedCount: row.excludedHypothesisIds.length,
       };
-      if (!viewer.isValidator) {
+      if (!viewer.isValidator && row.kind !== 'app_design') {
         const frozen = await modelOf(row.modelVersion);
         dto.excludedHypotheses = row.excludedHypothesisIds
           .map((hid) => frozen.elements[hid])

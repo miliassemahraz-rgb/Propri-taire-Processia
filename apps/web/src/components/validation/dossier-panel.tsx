@@ -61,7 +61,7 @@ type DetailState<T> =
   { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; value: T };
 
 /** Charge une ressource de la version figée ; recharge si la soumission change. */
-function useFrozen<T>(
+export function useFrozen<T>(
   submissionId: string,
   load: () => Promise<T>,
   deps: readonly unknown[],
@@ -96,7 +96,7 @@ function startDownload(url: string, filename: string): void {
   link.remove();
 }
 
-function Loading<T>({
+export function Loading<T>({
   state,
   children,
 }: {
@@ -114,7 +114,7 @@ function Loading<T>({
   return <>{children(state.value)}</>;
 }
 
-function ElementsTab({
+export function ElementsTab({
   missionId,
   submission,
   comments,
@@ -152,7 +152,11 @@ function ElementsTab({
                     <tr key={element.id} data-testid="element-row">
                       <th scope="row">{element.code}</th>
                       <td>{element.label}</td>
-                      <td>{t(`analysis.kind.${element.kind as ElementKind}`)}</td>
+                      <td>
+                        {element.kind.startsWith('app_')
+                          ? t(`application.kinds.${element.kind as 'app_screen'}`)
+                          : t(`analysis.kind.${element.kind as ElementKind}`)}
+                      </td>
                       <td>
                         <ElementStatusBadge status={element.status as ElementStatus} />
                       </td>
@@ -387,7 +391,7 @@ function ValidateAction({
   );
 }
 
-function TeamActions({
+export function TeamActions({
   missionId,
   submission,
   onChanged,

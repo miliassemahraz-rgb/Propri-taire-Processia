@@ -64,6 +64,15 @@ async function seedMission(missionId: string, label: string): Promise<void> {
   await admin
     .insert(s.appDialogueMessages)
     .values({ missionId, role: 'user', content: label, proposalId: appProposal?.id ?? null });
+  await admin.insert(s.appMockups).values({
+    missionId,
+    modelVersion: 1,
+    screenId: `screen-${label}`,
+    screenCode: 'SCR-01',
+    digest: 'd',
+    content: {},
+    html: '<p>maquette</p>',
+  });
   const [source] = await admin
     .insert(s.sources)
     .values({ missionId, kind: 'free_text', title: label })

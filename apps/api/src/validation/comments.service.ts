@@ -16,6 +16,7 @@ import {
   type MissionTx,
 } from '@processia/db';
 import { and, asc, eq, inArray, isNotNull, ne, sql, type SQL } from 'drizzle-orm';
+import { AppModelService } from '../application/app-model.service.js';
 import { AuthError } from '../auth/errors.js';
 import { CLOCK, type Clock } from '../auth/services.js';
 import { ModelService } from '../model/model.service.js';
@@ -44,6 +45,7 @@ export class CommentsService {
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(ModelService) private readonly models: ModelService,
     @Inject(NotificationsService) private readonly notifications: NotificationsService,
+    @Inject(AppModelService) private readonly apps: AppModelService,
   ) {}
 
   async list(ctx: MissionContext, viewer: Viewer, query: ListCommentsQuery): Promise<CommentDto[]> {
@@ -207,6 +209,14 @@ export class CommentsService {
         if (request.targetId !== submission.id) throw invalid('Soumission inconnue.');
         return;
       case 'element': {
+        if (submission.kind === 'app_design') {
+          // Conception de l'application : un élément du modèle figé (un écran pour sa maquette).
+          const app = await this.apps.loadModel(tx, missionId, submission.modelVersion);
+          if (app.elements[request.targetId] === undefined) {
+            throw invalid('Élément absent de la version soumise.');
+          }
+          return;
+        }
         const model = await this.models.loadModel(tx, missionId, submission.modelVersion);
         if (!deliveredElements(model).some((e) => e.id === request.targetId)) {
           throw invalid('Élément absent de la version soumise.');
@@ -214,6 +224,8 @@ export class CommentsService {
         return;
       }
       case 'deliverable':
+        if (submission.kind === 'app_design')
+          throw invalid('Cette soumission n’a pas de livrable.');
         if (!/^[a-z_]{1,60}$/.test(request.targetId)) throw invalid('Livrable inconnu.');
         return;
       case 'optimisation': {

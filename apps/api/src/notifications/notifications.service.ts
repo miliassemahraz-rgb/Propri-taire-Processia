@@ -259,6 +259,17 @@ export class NotificationsService implements OnModuleDestroy {
             link: `${this.env.WEB_ORIGIN}/missions/${row.missionId ?? ''}`,
           }),
         };
+      case NOTIFICATION_KINDS.refused:
+        return {
+          subject: t('email.refused.subject', { kind: str('kindLabel'), mission }),
+          body: t('email.refused.body', {
+            kind: str('kindLabel'),
+            mission,
+            validator: str('validatorName'),
+            excerpt: str('excerpt'),
+            link: `${this.env.WEB_ORIGIN}/missions/${row.missionId ?? ''}/validation`,
+          }),
+        };
       case NOTIFICATION_KINDS.postValidation: {
         const summaries = Array.isArray(payload['summaries']) ? payload['summaries'] : [];
         return {

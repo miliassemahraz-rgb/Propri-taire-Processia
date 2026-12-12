@@ -24,6 +24,10 @@
     "comment": {
       "subject": "Processia : nouveau commentaire ({mission})",
       "body": "Bonjour,\n\n{author} a commenté dans la mission « {mission} » :\n\n« {excerpt} »\n\nRépondre :\n{link}\n"
+    },
+    "refused": {
+      "subject": "Processia : {kind} refusé ({mission})",
+      "body": "Bonjour,\n\n{validator} a refusé le dossier « {kind} » de la mission « {mission} » :\n\n« {excerpt} »\n\nCorrigez-le puis soumettez-le de nouveau :\n{link}\n"
     }
   },
   "aiProviders": {
@@ -201,7 +205,8 @@
       "toBe": "TO-BE (préparation)",
       "conception": "Conception",
       "generation": "Génération",
-      "exports": "Exports"
+      "exports": "Exports",
+      "mockups": "Maquettes"
     },
     "mode": {
       "label": "Mode d’affichage",
@@ -220,7 +225,8 @@
         "submission": {
           "submitted": "Dossier à valider : {kind}, soumission n°{round} (version {version}).",
           "validated": "{kind} validé par {name}.",
-          "withdrawn": "Soumission retirée : {kind}, n°{round}."
+          "withdrawn": "Soumission retirée : {kind}, n°{round}.",
+          "refused": "{kind} refusé par {name} : « {excerpt} »."
         },
         "comment": {
           "created": "{name} a commenté : « {excerpt} »."
@@ -260,7 +266,8 @@
     "missionToBe": "TO-BE (préparation) de la mission",
     "missionConception": "Conception de l’application de la mission",
     "missionGeneration": "Génération de l’application de la mission",
-    "missionExports": "Exports de la mission"
+    "missionExports": "Exports de la mission",
+    "missionMockups": "Maquettes de l’application de la mission"
   },
   "notFound": {
     "heading": "Page introuvable",
@@ -1343,7 +1350,8 @@
     "kind": {
       "analysis_dossier": "Dossier d’analyse",
       "as_is": "AS-IS",
-      "to_be": "TO-BE"
+      "to_be": "TO-BE",
+      "app_design": "Conception de l’application"
     },
     "changeSetSummary": "Validation : {kind}, soumission n°{round} ({count} éléments)",
     "heading": "Validation",
@@ -1380,7 +1388,8 @@
       "validated": "Validée",
       "superseded": "Remplacée",
       "withdrawn": "Retirée",
-      "closed": "Close"
+      "closed": "Close",
+      "refused": "Refusée"
     },
     "frozenNotice": "Vous lisez la version {version}, figée au moment de la soumission. Le travail en cours des consultants n’y apparaît pas.",
     "validatedBanner": "Dossier validé le {date} par {name}. La cartographie des processus est ouverte.",
@@ -1394,7 +1403,8 @@
       "exports": "Fichiers",
       "discussion": "Discussion",
       "mapping": "Cartographie",
-      "optimisations": "Optimisations"
+      "optimisations": "Optimisations",
+      "mockups": "Maquettes"
     },
     "panel": {
       "soon": "La validation de ce livrable arrivera avec les étapes suivantes du produit.",
@@ -1536,6 +1546,18 @@
         "DEPENDENCY_CYCLE": "Les dépendances forment un cycle : corrigez-les avant de soumettre.",
         "OPTIMISATION_CONFLICT": "Deux optimisations modifient les mêmes éléments sans dépendance déclarée : déclarez-la avant de soumettre.",
         "DEPENDENCY_NOT_CONFIRMED": "Une optimisation confirmée dépend d’une optimisation non confirmée : confirmez-la ou retirez la dépendance."
+      },
+      "buttonDesign": "Soumettre la conception au validateur",
+      "titleDesign": "Soumettre la conception de l’application",
+      "introDesign": "Vous allez figer la version {version} du modèle de l’application et ses maquettes, et les soumettre au validateur du client. Il les lira en lecture seule.",
+      "includedDesign": "{elements} éléments, {mockups} maquettes sur {screens} écrans.",
+      "blockerDesign": {
+        "EMPTY_MODEL": "Le modèle de l’application est vide : proposez-le dans la conception.",
+        "WRONG_PHASE": "La conception se soumet une fois le TO-BE validé.",
+        "ALREADY_VALIDATED": "La conception est déjà validée : la génération est ouverte.",
+        "HYPOTHESES_PENDING": "Des éléments sont encore à l’état d’hypothèse : confirmez-les ou rejetez-les avant de soumettre.",
+        "APP_INCOHERENT": "Le modèle a des erreurs de cohérence : corrigez-les avant de soumettre.",
+        "MOCKUPS_MISSING": "Des écrans n’ont pas de maquette à jour : générez les maquettes avant de soumettre."
       }
     },
     "gate": {
@@ -1654,6 +1676,33 @@
       "comments": {
         "forOptimisation": "Commentaires sur {code}"
       }
+    },
+    "validatorHeadingDesign": "Validez la conception de l’application",
+    "introValidatorDesign": "Parcourez les maquettes des écrans, commentez-les, puis validez la conception ou refusez-la avec un commentaire. Vous voyez la version figée : jamais le travail en cours des consultants.",
+    "introTeamDesign": "Soumissions de la conception de l’application au validateur du client. La génération s’ouvre quand il l’a validée.",
+    "design": {
+      "mockupsIntro": "Chaque maquette montre un écran du modèle avec des données fictives. Les boutons, onglets et listes réagissent, mais rien n’est enregistré.",
+      "screens": "Écrans",
+      "screenList": "Écrans soumis",
+      "select": "Écran à consulter",
+      "frameTitle": "Maquette de l’écran {code} {label}",
+      "loading": "Chargement de la maquette…",
+      "empty": "Aucune maquette dans cette soumission.",
+      "roles": "Rôles : {roles}",
+      "refusedBanner": "La conception a été refusée le {date} par {name}. Motif : {comment}",
+      "refuse": {
+        "button": "Refuser la conception",
+        "title": "Refuser la conception ?",
+        "body": "Le consultant verra votre commentaire et pourra soumettre une nouvelle version. Dites ce qui doit changer.",
+        "comment": "Ce qu’il faut revoir (obligatoire)",
+        "confirm": "Confirmer le refus",
+        "done": "Conception refusée : le consultant en est informé.",
+        "required": "Le commentaire est obligatoire."
+      },
+      "validateTitle": "Valider la conception ?",
+      "validateBody": "En validant, vous confirmez la version {version} du modèle de l’application et ses maquettes. Les éléments passent au statut « validé » et la génération de l’application s’ouvre. Cette décision est enregistrée.",
+      "validateDone": "Conception validée : {count} éléments validés.",
+      "teamGo": "Ouvrir les maquettes"
     }
   },
   "cartography": {
@@ -2517,5 +2566,99 @@
       },
       "interop": "Les fichiers s’ouvrent dans Camunda Modeler et sur demo.bpmn.io. L’extension propre à Processia (identifiants des éléments, origine) est ignorée par ces outils. Procédure manuelle de vérification : RUNBOOK, section « Export BPMN »."
     }
+  },
+  "mockup": {
+    "badge": "Maquette",
+    "notice": "Maquette non fonctionnelle : les données sont fictives et rien n’est enregistré.",
+    "viewAs": "Voir l’écran en tant que",
+    "viewAsOne": "Écran vu par le rôle : {role}.",
+    "search": "Rechercher",
+    "searchHint": "Rechercher parmi : {entity}",
+    "open": "Ouvrir",
+    "detailOf": "Détail : {entity}",
+    "listCaption": "Liste : {entity}",
+    "actions": "Actions",
+    "actionSimulated": "Maquette : l’action est simulée, rien n’est enregistré.",
+    "state": "État",
+    "transitionSimulated": "Maquette : le dossier passerait à l’état « {state} ».",
+    "noTransition": "Aucune action n’est possible pour ce rôle dans cet état.",
+    "choose": "Choisir…",
+    "required": "obligatoire",
+    "documentHint": "Pièce à déposer",
+    "save": "Enregistrer",
+    "saveSimulated": "Maquette : l’enregistrement est simulé, rien n’est enregistré.",
+    "readOnlyRole": "Ce rôle consulte cet écran sans pouvoir le modifier.",
+    "filter": "Filtrer les tâches",
+    "all": "Toutes",
+    "lateOnly": "En retard",
+    "tasksCaption": "Mes tâches",
+    "case": "Dossier",
+    "task": "Tâche",
+    "due": "Échéance",
+    "late": "En retard",
+    "onTime": "Dans les délais",
+    "unit": {
+      "days": "jours",
+      "percent": "%",
+      "count": "dossiers"
+    },
+    "gauge": {
+      "ok": "Dans la cible",
+      "warning": "À surveiller",
+      "critical": "Critique"
+    }
+  },
+  "mockups": {
+    "heading": "Maquettes de l’application",
+    "intro": "L’outil dessine chaque écran du modèle avec des données fictives. Les maquettes sont consultables par le client, qui les valide avant la génération du code.",
+    "locked": "Les maquettes s’ouvrent quand le client a validé le TO-BE.",
+    "validatorNotice": "Les maquettes sont préparées par l’équipe Processia. Vous les consulterez dans le portail de validation.",
+    "loading": "Chargement des maquettes…",
+    "noModel": "Le modèle de l’application n’existe pas encore : proposez-le dans la conception.",
+    "noModelLink": "Ouvrir la conception",
+    "run": "Générer les maquettes",
+    "runHelp": "Un appel d’IA écrit le texte fictif des écrans nouveaux ou modifiés ; les autres maquettes sont conservées.",
+    "started": "Génération des maquettes lancée.",
+    "progress": "Génération des maquettes en cours",
+    "progressText": "{percent} %",
+    "done": "Maquettes générées.",
+    "failed": "La génération des maquettes a échoué.",
+    "summary": "{ready} maquettes à jour sur {total} écrans (version {version}).",
+    "listLabel": "Écrans du modèle",
+    "columns": {
+      "code": "Code",
+      "label": "Écran",
+      "type": "Type",
+      "roles": "Rôles",
+      "origin": "Découle de",
+      "state": "État",
+      "action": "Action"
+    },
+    "state": {
+      "ready": "À jour",
+      "outdated": "À régénérer",
+      "missing": "Manquante"
+    },
+    "type": {
+      "list": "Liste",
+      "detail": "Fiche",
+      "form": "Formulaire",
+      "tasks": "Tâches",
+      "dashboard": "Tableau de bord"
+    },
+    "view": "Voir",
+    "viewLabel": "Voir la maquette de {code} {label}",
+    "previewHeading": "Maquette de {code} {label}",
+    "previewHint": "Cliquez dans la maquette pour l’essayer : rien n’est enregistré.",
+    "frameTitle": "Maquette de l’écran {code} {label}",
+    "selectScreen": "Choisissez un écran pour voir sa maquette.",
+    "noPreview": "Pas encore de maquette pour cet écran.",
+    "previewLoading": "Chargement de la maquette…",
+    "designHeading": "Validation de la conception",
+    "designNone": "La conception n’a pas encore été soumise au validateur.",
+    "designStatus": "Soumission n°{round} : {status}.",
+    "designValidated": "Conception validée : la génération est ouverte.",
+    "goValidation": "Suivre la validation",
+    "goGeneration": "Aller à la génération"
   }
 }

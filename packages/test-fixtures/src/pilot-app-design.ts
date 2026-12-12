@@ -11,6 +11,7 @@
  */
 import type { AppElement, BusinessModel } from '@processia/model';
 import { buildPilotAppModel } from './pilot-app.js';
+import { pilotMockupScenario } from './pilot-mockup.js';
 import type { ScenarioRequest } from './pilot.js';
 
 const DONNEES_RE = /<donnees>\n([\s\S]*?)\n<\/donnees>/;
@@ -262,4 +263,5 @@ export function pilotAppEditScenario(req: ScenarioRequest): unknown {
 export const PILOT_APP_SCENARIOS: Record<string, (req: ScenarioRequest) => unknown> = {
   'app.propose': pilotAppProposeScenario,
   'app.edit': pilotAppEditScenario,
+  mockup: pilotMockupScenario,
 };
