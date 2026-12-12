@@ -12,6 +12,7 @@ import {
   ACTIVE_STATUSES,
   GenerationError,
   SimulatedCheckRunner,
+  correctGeneration,
   estimateFirstGeneration,
   estimatePlanCost,
   pilotCodeScenarios,
@@ -20,20 +21,29 @@ import {
   runGeneration,
   type AiPort,
   type CheckRunner,
+  type DiffFile,
   type GitWorkspace,
 } from '@processia/appgen';
+import { categoryOfStep, loadReference, type CheckReference } from '@processia/checks';
 import type { Env } from '@processia/config/env';
 import {
   DEFAULT_GENERATION_BUDGET_EUR,
   type GenerationCheckDto,
+  type GenerationDecisionDto,
   type GenerationDetailDto,
+  type GenerationDiffDto,
   type GenerationDto,
+  type GenerationReviewDto,
+  type RecetteBlockerDto,
+  type RecetteGateDto,
   type GenerationOverviewDto,
   type GenerationStatusDto,
   type GenerationTaskDto,
 } from '@processia/contracts';
 import {
+  appGenerationApprovals,
   appGenerationChecks,
+  appGenerationReviews,
   appGenerations,
   appGenerationTasks,
   missions,
@@ -57,12 +67,14 @@ import { StorageService } from '../storage/storage.service.js';
 import { DbGenerationStore, taskFromRow } from './db-store.js';
 import { QueueCheckRunner } from './runner-client.js';
 import { generationStaleSeconds } from './timing.js';
-import { openMissionWorkspace, saveMissionWorkspace } from './workspace-store.js';
+import { diffKey, openMissionWorkspace, saveMissionWorkspace } from './workspace-store.js';
 
 const jobDataSchema = z.object({
   missionId: z.string().uuid(),
   generationId: z.string().uuid(),
-  phase: z.enum(['plan', 'run']),
+  phase: z.enum(['plan', 'run', 'correct']),
+  /** Demande de correction du consultant (phase `correct`) : son message est lu en base, jamais dans le job. */
+  approvalId: z.string().uuid().optional(),
 });
 export type GenerationJobData = z.infer<typeof jobDataSchema>;
 
@@ -70,7 +82,7 @@ type GenerationRow = typeof appGenerations.$inferSelect;
 type TaskRow = typeof appGenerationTasks.$inferSelect;
 
 /** États où un worker travaille (hors `plan_ready`, qui attend le consultant). */
-const RUNNING_STATUSES = ['planning', 'writing', 'checking', 'fixing'] as const;
+const RUNNING_STATUSES = ['planning', 'writing', 'checking', 'fixing', 'reviewing'] as const;
 /** Délai après lequel l'absence d'identifiant de tâche ou une tâche terminée trahit un abandon. */
 const JOB_GRACE_MS = 60_000;
 
@@ -130,6 +142,7 @@ export function generationSkeletonDir(env: Env): string {
 export class GenerationService implements OnModuleInit {
   private readonly logger = new Logger(GenerationService.name);
   private readonly prices: PriceTable;
+  private reference: Promise<CheckReference> | null = null;
 
   constructor(
     @Inject(DB) private readonly db: Database,
@@ -219,10 +232,15 @@ export class GenerationService implements OnModuleInit {
         .select({ spent: appGenerations.spentEur })
         .from(appGenerations)
         .where(eq(appGenerations.modelVersion, row.modelVersion));
+      const { reviews, approvals } = await this.reviewState(tx, generationId);
+      const latest = reviews.at(-1);
       return {
         ...toDto(row),
         tasks: tasks.map(taskToDto),
         checks: checks.map(checkToDto),
+        review: latest === undefined ? null : reviewToDto(latest),
+        decisions: approvals.map(decisionToDto),
+        recette: recetteGate(row, reviews, approvals),
         versionCostEur: sameVersion.reduce((sum, r) => sum + num(r.spent), 0),
       };
     });
@@ -399,6 +417,184 @@ export class GenerationService implements OnModuleInit {
     return toDto(created);
   }
 
+  // ------------------------------------------------------------------ relecture et approbation
+
+  /** Différence du code relu, fichier par fichier (conservée par le worker à la relecture). */
+  async diff(ctx: MissionContext, generationId: string): Promise<GenerationDiffDto> {
+    const { revision } = await ctx.run(async (tx) => {
+      await this.load(tx, generationId);
+      const { reviews } = await this.reviewState(tx, generationId);
+      const latest = reviews.at(-1);
+      if (latest === undefined) throw new AuthError('NOT_FOUND');
+      return { revision: latest.revision };
+    });
+    const raw = await this.storage.getArtifactOrNull(
+      diffKey(ctx.missionId, generationId, revision),
+    );
+    if (raw === null) throw new AuthError('NOT_FOUND');
+    const files = JSON.parse(raw.toString('utf8')) as DiffFile[];
+    return {
+      revision: revision.slice(0, 12),
+      files: files.map((file) => ({
+        path: file.path,
+        oldPath: file.oldPath ?? null,
+        status: file.status,
+        additions: file.additions,
+        deletions: file.deletions,
+        binary: file.binary,
+        patch: file.patch,
+        truncated: file.truncated,
+      })),
+      additions: files.reduce((sum, file) => sum + file.additions, 0),
+      deletions: files.reduce((sum, file) => sum + file.deletions, 0),
+    };
+  }
+
+  /** Recette : possible seulement pour un code terminé, relu et approuvé par le consultant. */
+  async recette(ctx: MissionContext, generationId: string): Promise<RecetteGateDto> {
+    return ctx.run(async (tx) => {
+      const row = await this.load(tx, generationId);
+      const { reviews, approvals } = await this.reviewState(tx, generationId);
+      return recetteGate(row, reviews, approvals);
+    });
+  }
+
+  /**
+   * Garde de la recette (WP-37) : à appeler avant toute création d'environnement de recette. Sans
+   * l'approbation du consultant sur la dernière révision relue, rien ne part en recette.
+   */
+  async assertApprovedForRecette(ctx: MissionContext, generationId: string): Promise<void> {
+    const gate = await this.recette(ctx, generationId);
+    if (!gate.allowed) {
+      throw new AuthError('CONFLICT', { reason: 'CODE_NOT_APPROVED', blocker: gate.reason });
+    }
+  }
+
+  /** Le consultant approuve le code relu (dernière révision). Les constats hauts se lisent d'abord. */
+  async approveCode(
+    ctx: MissionContext,
+    userId: string,
+    generationId: string,
+    acknowledgeFindings: boolean,
+  ): Promise<RecetteGateDto> {
+    return ctx.run(async (tx) => {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${`${ctx.missionId}:generation`}, 0))`,
+      );
+      const row = await this.load(tx, generationId);
+      if (row.status !== 'completed') {
+        throw new AuthError('CONFLICT', { reason: 'GENERATION_NOT_REVIEWABLE' });
+      }
+      const { reviews, approvals } = await this.reviewState(tx, generationId);
+      const latest = reviews.at(-1);
+      if (latest === undefined) {
+        throw new AuthError('CONFLICT', { reason: 'GENERATION_NOT_REVIEWABLE' });
+      }
+      const blocking = blockingCount(latest.findings);
+      if (blocking > 0 && !acknowledgeFindings) {
+        throw new AuthError('CONFLICT', { reason: 'FINDINGS_NOT_ACKNOWLEDGED' });
+      }
+      const already = approvals.some(
+        (a) => a.decision === 'approved' && a.revision === latest.revision,
+      );
+      if (!already) {
+        const [inserted] = await tx
+          .insert(appGenerationApprovals)
+          .values({
+            missionId: ctx.missionId,
+            generationId,
+            revision: latest.revision,
+            decision: 'approved',
+            acknowledgedFindings: blocking > 0,
+            decidedBy: userId,
+          })
+          .returning();
+        if (inserted !== undefined) approvals.push(inserted);
+      }
+      return recetteGate(row, reviews, approvals);
+    });
+  }
+
+  /**
+   * Le consultant demande une correction : une tâche de correction (`code.fix`) avec sa demande,
+   * les contrôles, une nouvelle relecture. L'approbation éventuelle de la révision précédente ne
+   * vaut plus ; le plafond repart de la dépense actuelle.
+   */
+  async requestCorrection(
+    ctx: MissionContext,
+    userId: string,
+    generationId: string,
+    message: string,
+    capEur: number | undefined,
+  ): Promise<GenerationDto> {
+    await this.reapStale(ctx);
+    const { row, approvalId } = await ctx.run(async (tx) => {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${`${ctx.missionId}:generation`}, 0))`,
+      );
+      await this.assertNoActive(tx);
+      const current = await this.load(tx, generationId);
+      const [newest] = await tx
+        .select({ id: appGenerations.id })
+        .from(appGenerations)
+        .orderBy(desc(appGenerations.createdAt), desc(appGenerations.id))
+        .limit(1);
+      if (current.status !== 'completed' || newest?.id !== current.id) {
+        throw new AuthError('CONFLICT', { reason: 'GENERATION_NOT_CORRECTABLE' });
+      }
+      const { reviews } = await this.reviewState(tx, generationId);
+      const latest = reviews.at(-1);
+      if (latest === undefined) {
+        throw new AuthError('CONFLICT', { reason: 'GENERATION_NOT_CORRECTABLE' });
+      }
+      const [decision] = await tx
+        .insert(appGenerationApprovals)
+        .values({
+          missionId: ctx.missionId,
+          generationId,
+          revision: latest.revision,
+          decision: 'correction_requested',
+          message,
+          decidedBy: userId,
+        })
+        .returning({ id: appGenerationApprovals.id });
+      const cap = num(current.spentEur) + (capEur ?? this.env.APPGEN_BUDGET_EUR);
+      const [updated] = await tx
+        .update(appGenerations)
+        .set({
+          status: 'fixing',
+          capEur: String(cap),
+          errorCode: null,
+          errorDetail: null,
+          fixRounds: {},
+          jobId: null,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(appGenerations.id, generationId), eq(appGenerations.status, 'completed')))
+        .returning();
+      if (updated === undefined || decision === undefined) {
+        throw new AuthError('CONFLICT', { reason: 'GENERATION_NOT_CORRECTABLE' });
+      }
+      return { row: updated, approvalId: decision.id };
+    });
+    await this.enqueue(ctx.missionId, generationId, 'correct', approvalId);
+    return toDto(row);
+  }
+
+  private async reviewState(tx: MissionTx, generationId: string) {
+    const reviews = await tx
+      .select()
+      .from(appGenerationReviews)
+      .where(eq(appGenerationReviews.generationId, generationId))
+      .orderBy(appGenerationReviews.createdAt, appGenerationReviews.id);
+    const approvals = await tx
+      .select()
+      .from(appGenerationApprovals)
+      .where(eq(appGenerationApprovals.generationId, generationId))
+      .orderBy(appGenerationApprovals.createdAt, appGenerationApprovals.id);
+    return { reviews, approvals };
+  }
+
   // ------------------------------------------------------------------ worker
 
   /** Consommateur de `appgen.generate` : plan ou écriture, selon la phase du job. */
@@ -406,7 +602,7 @@ export class GenerationService implements OnModuleInit {
     const job = jobDataSchema.parse(data);
     const { missionId, generationId } = job;
     const store = await DbGenerationStore.load(this.db, missionId, generationId);
-    const expected = job.phase === 'plan' ? 'planning' : 'writing';
+    const expected = { plan: 'planning', run: 'writing', correct: 'fixing' }[job.phase];
     if (store.state.status !== expected) {
       this.logger.warn(`Génération ${generationId} ignorée : état ${store.state.status}.`);
       return;
@@ -442,6 +638,8 @@ export class GenerationService implements OnModuleInit {
         // Une génération neuve ne continue pas la branche d'une génération annulée avant elle.
         fresh: resumesId === null && store.tasks.every((task) => task.commit === null),
       });
+      const baseBranch =
+        store.state.previousModelVersion > 0 ? `gen/v${store.state.previousModelVersion}` : null;
       const deps = {
         store,
         ai: this.aiPort(missionId, createdBy),
@@ -451,6 +649,20 @@ export class GenerationService implements OnModuleInit {
         previousModel: previous,
         persist: (ws: GitWorkspace) => saveMissionWorkspace(this.storage, missionId, ws),
         deadlineMs: Date.now() + this.env.APPGEN_MAX_RUN_SECONDS * 1000,
+        // Contrôles de Processia : leur référence est celle du squelette, jamais celle du projet.
+        staticChecks: {
+          reference: await this.checkReference(),
+          conformityScope: this.env.APPGEN_CONFORMITY_SCOPE,
+        },
+        review: {
+          baseBranch,
+          persistDiff: (revision: string, files: DiffFile[]) =>
+            this.storage.putArtifact(
+              diffKey(missionId, generationId, revision),
+              Buffer.from(JSON.stringify(files)),
+              'application/json',
+            ),
+        },
       };
       if (job.phase === 'plan') {
         const models = await this.modelNames(clientId);
@@ -460,6 +672,8 @@ export class GenerationService implements OnModuleInit {
           (tasks: PlanTask[]) =>
             estimatePlanCost(tasks, elementCount, this.prices, models).expectedEur,
         );
+      } else if (job.phase === 'correct') {
+        await correctGeneration(deps, await this.correctionMessage(missionId, job.approvalId));
       } else {
         await runGeneration(deps);
       }
@@ -480,6 +694,27 @@ export class GenerationService implements OnModuleInit {
   }
 
   // ------------------------------------------------------------------ interne
+
+  private checkReference(): Promise<CheckReference> {
+    const loading = this.reference ?? loadReference(generationSkeletonDir(this.env));
+    this.reference = loading;
+    return loading;
+  }
+
+  /** Demande du consultant (contenu de mission) : lue en base, jamais portée par le job ni journalisée. */
+  private async correctionMessage(
+    missionId: string,
+    approvalId: string | undefined,
+  ): Promise<string> {
+    if (approvalId === undefined)
+      throw new GenerationError('INTERNAL', 'demande de correction absente');
+    const [row] = await withMission(this.db, missionId, (tx) =>
+      tx.select().from(appGenerationApprovals).where(eq(appGenerationApprovals.id, approvalId)),
+    );
+    if (row?.message === undefined || row.message === null)
+      throw new GenerationError('INTERNAL', 'demande de correction absente');
+    return row.message;
+  }
 
   private async clientOf(missionId: string): Promise<string> {
     const [row] = await withoutMission(this.db, (tx) =>
@@ -506,13 +741,14 @@ export class GenerationService implements OnModuleInit {
   private checkRunner(missionId: string, workspace: GitWorkspace): CheckRunner {
     if (this.env.APPGEN_CHECKS === 'simulated') {
       const simulated = new SimulatedCheckRunner((path) => workspace.read(path));
-      return { run: () => simulated.check() };
+      return { simulated: true, run: () => simulated.check() };
     }
     return new QueueCheckRunner(
       missionId,
       this.jobs,
       this.storage,
       this.env.APPGEN_CHECK_WAIT_SECONDS,
+      { e2e: this.env.APPGEN_CHECKS_E2E },
     );
   }
 
@@ -526,11 +762,17 @@ export class GenerationService implements OnModuleInit {
     missionId: string,
     generationId: string,
     phase: GenerationJobData['phase'],
+    approvalId?: string,
   ): Promise<void> {
     try {
       const jobId = await this.jobs.send(
         JOB_QUEUES.appgenGenerate,
-        { missionId, generationId, phase } satisfies GenerationJobData,
+        {
+          missionId,
+          generationId,
+          phase,
+          ...(approvalId === undefined ? {} : { approvalId }),
+        } satisfies GenerationJobData,
         { retryLimit: 0 },
       );
       if (jobId === null) throw new Error('JOB_ENQUEUE_FAILED');
@@ -639,23 +881,123 @@ export class GenerationService implements OnModuleInit {
   }
 }
 
+const STATIC_CHECKS: readonly string[] = [
+  'control_files',
+  'dependencies',
+  'secrets',
+  'access_control',
+  'conformity',
+];
+
 function checkToDto(row: typeof appGenerationChecks.$inferSelect): GenerationCheckDto {
   const report = row.report as {
-    steps?: { command: string; script?: string; status: string; durationMs: number }[];
+    steps?: {
+      command: string;
+      script?: string;
+      category?: string;
+      status: string;
+      durationMs: number;
+      output?: string;
+    }[];
+    missingDependencies?: Record<string, string>;
   };
+  const steps = report.steps ?? [];
   return {
     round: row.round,
     status: row.status as GenerationCheckDto['status'],
     revision: row.revision.slice(0, 12),
     simulated: row.simulated,
-    steps: (report.steps ?? []).map((step) => ({
+    steps: steps.map((step) => ({
       command: step.command,
       script: step.script ?? null,
+      category: step.category ?? categoryOfStep(step),
       status: step.status as GenerationCheckDto['steps'][number]['status'],
       durationMs: step.durationMs,
     })),
+    // Constats des contrôles de Processia : emplacement, règle et message, jamais une valeur ni du code.
+    findings: steps
+      .filter((step) => STATIC_CHECKS.includes(step.command) && step.status === 'failed')
+      .flatMap((step) =>
+        (step.output ?? '')
+          .split('\n')
+          .filter((line) => line !== '')
+          .map((line) => ({ check: step.command, line })),
+      ),
+    missingDependencies: Object.entries(report.missingDependencies ?? {}).map(
+      ([name, version]) => ({ name, version }),
+    ),
     createdAt: row.createdAt.toISOString(),
   };
+}
+
+type ReviewRow = typeof appGenerationReviews.$inferSelect;
+type ApprovalRow = typeof appGenerationApprovals.$inferSelect;
+
+const blockingCount = (findings: unknown): number =>
+  (findings as { severity: string }[]).filter(
+    (f) => f.severity === 'critical' || f.severity === 'high',
+  ).length;
+
+function reviewToDto(row: ReviewRow): GenerationReviewDto {
+  const findings = row.findings as {
+    severity: GenerationReviewDto['findings'][number]['severity'];
+    category: string;
+    path?: string;
+    title: string;
+    detail: string;
+    recommendation: string;
+  }[];
+  return {
+    revision: row.revision.slice(0, 12),
+    verdict: row.verdict as GenerationReviewDto['verdict'],
+    summary: row.summary,
+    findings: findings.map((f) => ({
+      severity: f.severity,
+      category: f.category,
+      path: f.path ?? null,
+      title: f.title,
+      detail: f.detail,
+      recommendation: f.recommendation,
+    })),
+    blockingFindings: blockingCount(findings),
+    costEur: num(row.costEur),
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function decisionToDto(row: ApprovalRow): GenerationDecisionDto {
+  return {
+    decision: row.decision as GenerationDecisionDto['decision'],
+    revision: row.revision.slice(0, 12),
+    message: row.message,
+    acknowledgedFindings: row.acknowledgedFindings,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+/**
+ * Porte de la recette : le code doit être terminé (contrôles passés), relu par l'IA et approuvé
+ * par le consultant sur LA révision relue. Une correction change la révision : l'approbation
+ * précédente ne vaut plus.
+ */
+export function recetteGate(
+  row: GenerationRow,
+  reviews: ReviewRow[],
+  approvals: ApprovalRow[],
+): RecetteGateDto {
+  const blocked = (reason: RecetteBlockerDto): RecetteGateDto => ({
+    allowed: false,
+    reason,
+    revision: null,
+  });
+  if (row.status !== 'completed') return blocked('NOT_COMPLETED');
+  const latest = reviews.at(-1);
+  if (latest === undefined) return blocked('NOT_REVIEWED');
+  const approved = approvals.some(
+    (a) => a.decision === 'approved' && a.revision === latest.revision,
+  );
+  if (!approved) return blocked('NOT_APPROVED');
+  return { allowed: true, reason: null, revision: latest.revision.slice(0, 12) };
 }
 
 const errorName = (error: unknown): string => (error instanceof Error ? error.name : 'Error');

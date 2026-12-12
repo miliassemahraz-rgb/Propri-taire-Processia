@@ -1278,3 +1278,28 @@ p {
     grid-template-columns: 1fr;
   }
 }
+
+/* Relecture du code généré (WP-34) : la différence défile dans sa région, jamais la page. */
+.diff-file {
+  border: 1px solid var(--pr-border, #c9ced6);
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem;
+  max-width: 100%;
+}
+.diff-file > summary {
+  cursor: pointer;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.diff-patch {
+  margin: 0.5rem 0 0;
+  max-height: 24rem;
+  overflow: auto;
+  max-width: 100%;
+  font-family: ui-monospace, monospace;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  white-space: pre;
+}

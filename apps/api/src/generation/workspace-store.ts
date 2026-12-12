@@ -34,3 +34,7 @@ export async function saveMissionWorkspace(
     'application/octet-stream',
   );
 }
+
+/** Clé S3 de la différence d'une révision relue (page « Génération », relecture du consultant). */
+export const diffKey = (missionId: string, generationId: string, revision: string): string =>
+  `${workspaceKeyPrefix(missionId)}diffs/${generationId}/${revision}.json`;

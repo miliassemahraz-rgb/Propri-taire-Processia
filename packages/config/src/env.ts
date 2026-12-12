@@ -135,6 +135,12 @@ export const envSchema = z.object({
    */
   APPGEN_STALE_SECONDS: z.coerce.number().int().min(60).max(172_800).optional(),
 
+  // Contrôles et relecture (WP-34, ADR 0050).
+  /** Scénarios Playwright et axe-core du projet généré (`pnpm e2e`) dans le bac à sable : exige navigateur, base et temps [PO-413]. */
+  APPGEN_CHECKS_E2E: envBoolean.default(false),
+  /** Conformité au modèle : éléments couverts par le plan (`planned`) ou tout le modèle (`full`) [PO-411]. */
+  APPGEN_CONFORMITY_SCOPE: z.enum(['planned', 'full']).default('planned'),
+
   // Export PDF (WP-15) : Chromium du worker. Absent : celui que Playwright a installé.
   PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: z.string().min(1).optional(),
 });

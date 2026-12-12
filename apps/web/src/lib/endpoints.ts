@@ -44,6 +44,8 @@ import {
   type ToBeReviewDto,
   type DiagnosticOverviewDto,
   type GenerationDetailDto,
+  type GenerationDiffDto,
+  type RecetteGateDto,
   type GenerationDto,
   type GenerationOverviewDto,
   type OptimisationsOverviewDto,
@@ -392,6 +394,27 @@ export const endpoints = {
     apiRequest(`/missions/${id}/application/generations/${generationId}/approve`, {
       method: 'POST',
       body: {},
+      schema: typed<GenerationDto>(),
+    }),
+  generationDiff: (id: string, generationId: string) =>
+    apiRequest(`/missions/${id}/application/generations/${generationId}/diff`, {
+      schema: typed<GenerationDiffDto>(),
+    }),
+  approveGenerationCode: (id: string, generationId: string, acknowledgeFindings: boolean) =>
+    apiRequest(`/missions/${id}/application/generations/${generationId}/approve-code`, {
+      method: 'POST',
+      body: { acknowledgeFindings },
+      schema: typed<RecetteGateDto>(),
+    }),
+  requestGenerationCorrection: (
+    id: string,
+    generationId: string,
+    message: string,
+    capEur?: number,
+  ) =>
+    apiRequest(`/missions/${id}/application/generations/${generationId}/request-correction`, {
+      method: 'POST',
+      body: capEur === undefined ? { message } : { message, capEur },
       schema: typed<GenerationDto>(),
     }),
   resumeGeneration: (id: string, generationId: string, capEur?: number) =>

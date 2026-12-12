@@ -1,10 +1,17 @@
 import type { PlanTask } from '@processia/ai';
-import type { CheckReport, GenerationState, GenerationStore, GenerationTask } from './types.js';
+import type {
+  CheckReport,
+  GenerationState,
+  GenerationStore,
+  GenerationTask,
+  ReviewRecord,
+} from './types.js';
 
 /** Persistance en mémoire : tests de l'agent et estimation sans base. */
 export class MemoryGenerationStore implements GenerationStore {
   state: GenerationState;
   tasks: GenerationTask[] = [];
+  reviews: ReviewRecord[] = [];
   checks: { round: number; report: CheckReport; revision: string }[] = [];
   private counter = 0;
 
@@ -77,5 +84,9 @@ export class MemoryGenerationStore implements GenerationStore {
 
   async recordCheck(round: number, report: CheckReport, revision: string): Promise<void> {
     this.checks.push({ round, report, revision });
+  }
+
+  async recordReview(review: ReviewRecord): Promise<void> {
+    this.reviews = [...this.reviews, review];
   }
 }

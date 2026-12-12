@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@processia/ai": "workspace:*",
+    "@processia/checks": "workspace:*",
     "@processia/contracts": "workspace:*",
     "@processia/model": "workspace:*",
     "@processia/test-fixtures": "workspace:*"

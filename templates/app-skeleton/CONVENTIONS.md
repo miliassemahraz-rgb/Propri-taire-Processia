@@ -24,6 +24,10 @@ checks     contrôles (intouchable)
 - `apps/api` : garde des imports **de valeur** pour les classes injectées et écris `@Inject(Classe)` (Vitest ne génère pas les métadonnées de décorateurs).
 - Anglais pour le code (identifiants, énumérations, noms de fichiers), français pour l'interface, les commentaires et les messages.
 
+## Traçabilité du modèle
+
+Chaque objet, écran, rôle et circuit du modèle de l'application est réalisé par un ou plusieurs fichiers de `apps/` (hors tests) qui portent le marqueur `@model <type>:<clé>` dans un commentaire, par exemple `// @model app_entity:dossier`, `// @model app_screen:dossiers`, `// @model app_role:chef`, `// @model app_workflow:cycle`. Les états d'un circuit figurent, entre guillemets et par leur clé, dans un fichier qui porte le marqueur du circuit. Processia vérifie cet inventaire après chaque lot de tâches : un élément du plan sans marqueur fait échouer le contrôle de conformité.
+
 ## Base de données
 
 - PostgreSQL via `DbService` (`pg`), **requêtes toujours paramétrées** (`$1`…) : jamais de valeur concaténée dans le SQL.

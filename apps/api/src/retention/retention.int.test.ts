@@ -137,6 +137,14 @@ async function populate(missionId: string, suffix: string): Promise<void> {
     [missionId, id(5)],
   );
   await q(
+    `insert into app_generation_reviews (mission_id, generation_id, revision, verdict, summary, ai_call_id) values ($1, $2, 'abc', 'ok', 'Relecture', $3)`,
+    [missionId, id(5), id(2)],
+  );
+  await q(
+    `insert into app_generation_approvals (mission_id, generation_id, revision, decision) values ($1, $2, 'abc', 'approved')`,
+    [missionId, id(5)],
+  );
+  await q(
     `insert into model_version_elements (mission_id, version, element_id, change) values ($1, 9001, 'E1', 'added')`,
     [missionId],
   );

@@ -1,0 +1,25 @@
+{
+  "name": "@processia/checks",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Contrôles automatiques des applications générées côté Processia : empreinte, secrets, dépendances, contrôle d'accès, conformité au modèle, classement des rapports du runner (WP-34)",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@processia/model": "workspace:*",
+    "@processia/test-fixtures": "workspace:*"
+  },
+  "devDependencies": {
+    "@processia/config": "workspace:*"
+  }
+}

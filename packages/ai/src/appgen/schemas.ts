@@ -56,3 +56,42 @@ export type CodeWrite = z.infer<typeof codeWriteSchema>;
 
 export const codeFixSchema = codeWriteSchema;
 export type CodeFix = CodeWrite;
+
+// ---------------------------------------------------------------------------- code.review (WP-34)
+
+export const REVIEW_SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const;
+export type ReviewSeverity = (typeof REVIEW_SEVERITIES)[number];
+
+/** Axes de la relecture (spécification 3.1, point 5). */
+export const REVIEW_CATEGORIES = [
+  'injection',
+  'access_control',
+  'secrets',
+  'tenant_isolation',
+  'model_conformity',
+  'quality',
+] as const;
+export type ReviewCategory = (typeof REVIEW_CATEGORIES)[number];
+
+export const reviewFindingSchema = z.object({
+  severity: z.enum(REVIEW_SEVERITIES),
+  category: z.enum(REVIEW_CATEGORIES),
+  /** Fichier concerné (relatif au projet), quand le constat en désigne un. */
+  path: projectPathSchema.optional(),
+  title: z.string().min(1).max(160),
+  detail: z.string().min(1).max(1_500),
+  recommendation: z.string().min(1).max(800),
+});
+export type ReviewFinding = z.infer<typeof reviewFindingSchema>;
+
+/**
+ * Sortie de la relecture IA séparée. Elle ne modifie rien : aucune opération sur les fichiers
+ * n'existe dans ce schéma, seulement des constats classés par gravité que le consultant lit.
+ */
+export const codeReviewSchema = z.object({
+  summary: z.string().min(1).max(2_000),
+  /** `blocking` : au moins un constat critique ou haut ; `concerns` : moyens ou bas ; `ok` : rien. */
+  verdict: z.enum(['ok', 'concerns', 'blocking']),
+  findings: z.array(reviewFindingSchema).max(60),
+});
+export type CodeReview = z.infer<typeof codeReviewSchema>;

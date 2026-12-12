@@ -2,9 +2,16 @@ import {
   AiBudgetExceeded,
   codeFixPipeline,
   codePlanPipeline,
+  codeReviewPipeline,
   codeWritePipeline,
   type PlanTask,
 } from '@processia/ai';
+import {
+  categoryOfStep,
+  renderFindings,
+  runStaticChecks,
+  type CheckReference,
+} from '@processia/checks';
 import {
   appCoherenceErrors,
   checkAppCoherence,
@@ -12,7 +19,7 @@ import {
   type AppModel,
   type AppModelDiff,
 } from '@processia/model';
-import { firstFailure } from './checks.js';
+import { firstFailure, runnerSteps } from './checks.js';
 import {
   CONTEXT_LIMITS,
   boundedElements,
@@ -20,12 +27,15 @@ import {
   filesFromOutput,
   neighborFiles,
 } from './context.js';
+import { boundTotal, parseUnifiedDiff, reviewFiles } from './diff.js';
 import {
   DEFAULT_CHECK_BATCH,
   MAX_FIX_ROUNDS,
   type AiPort,
   type CheckReport,
   type CheckRunner,
+  type CheckStepSummary,
+  type DiffFile,
   type GenerationErrorCode,
   type GenerationStore,
   type GenerationTask,
@@ -43,6 +53,27 @@ export class GenerationError extends Error {
   }
 }
 
+/** Contrôles de Processia sur les fichiers du projet (empreinte, secrets, dépendances, accès, conformité). */
+export interface StaticChecksConfig {
+  /** Configuration de référence lue dans le squelette de Processia (jamais dans le projet). */
+  reference: CheckReference;
+  /**
+   * `planned` : la conformité exige les éléments que les tâches faites couvrent (génération
+   * incrémentale) ; `full` : tout le modèle, à la fin seulement [PO-411].
+   */
+  conformityScope: 'planned' | 'full';
+  /** Paquets ajoutés par décision tracée du consultant. */
+  allowDependencies?: readonly string[];
+}
+
+/** Relecture IA séparée et différence conservée pour le consultant. */
+export interface ReviewConfig {
+  /** Branche de la version précédente ; `null` : le squelette est la base. */
+  baseBranch: string | null;
+  /** Enregistre la différence de la révision relue (stockage), lue ensuite par la page. */
+  persistDiff: (revision: string, files: DiffFile[]) => Promise<void>;
+}
+
 export interface EngineDeps {
   store: GenerationStore;
   ai: AiPort;
@@ -54,6 +85,10 @@ export interface EngineDeps {
   previousModel: AppModel;
   /** Enregistre le dépôt (bundle) dans le stockage après chaque commit : point de reprise. */
   persist: (workspace: GitWorkspace) => Promise<void>;
+  /** Contrôles de Processia ; absent : seulement ceux du runner (tests de l'agent). */
+  staticChecks?: StaticChecksConfig;
+  /** Relecture IA ; absente : la génération se termine après les contrôles (tests de l'agent). */
+  review?: ReviewConfig;
   checkBatch?: number;
   maxFixRounds?: number;
   /**
@@ -135,6 +170,7 @@ const errorName = (error: unknown): string => (error instanceof Error ? error.na
 export async function runGeneration(deps: EngineDeps): Promise<void> {
   const { store } = deps;
   const batch = deps.checkBatch ?? DEFAULT_CHECK_BATCH;
+  const run: RunContext = { lastReport: null };
   try {
     await store.patch({ status: 'writing', errorCode: null, errorDetail: null });
     let sinceChecks = 0;
@@ -145,19 +181,63 @@ export async function runGeneration(deps: EngineDeps): Promise<void> {
       sinceChecks += 1;
       await store.patch({ checksDue: true });
       if (sinceChecks >= batch && hasPendingWrites(deps)) {
-        if (!(await checkAndFix(deps))) return;
+        if (!(await checkAndFix(deps, run))) return;
         sinceChecks = 0;
       }
     }
     if (stateOf(deps).checksDue || sinceChecks > 0) {
-      if (!(await checkAndFix(deps))) return;
+      if (!(await checkAndFix(deps, run))) return;
     }
+    if (!(await reviewIfNeeded(deps, run))) return;
     await store.patch({ status: 'completed', checksDue: false });
   } catch (error) {
-    if (error instanceof AiBudgetExceeded) return pause(deps);
-    const failure =
-      error instanceof GenerationError ? error : new GenerationError('INTERNAL', errorName(error));
-    await store.patch({ status: 'failed', errorCode: failure.code, errorDetail: failure.message });
+    await settle(deps, error);
+  }
+}
+
+/** Fin anormale : plafond atteint (pause) ou échec enregistré avec un code stable. */
+async function settle(deps: EngineDeps, error: unknown): Promise<void> {
+  if (error instanceof AiBudgetExceeded) return pause(deps);
+  const failure =
+    error instanceof GenerationError ? error : new GenerationError('INTERNAL', errorName(error));
+  await deps.store.patch({
+    status: 'failed',
+    errorCode: failure.code,
+    errorDetail: failure.message,
+  });
+}
+
+/** État d'une exécution : dernier rapport de contrôles (donné à la relecture IA). */
+interface RunContext {
+  lastReport: CheckReport | null;
+}
+
+/**
+ * Demande de correction du consultant après sa relecture : une tâche de correction (`code.fix`)
+ * avec sa demande, les contrôles, puis une nouvelle relecture IA de la nouvelle révision. Le
+ * consultant n'approuve que le code relu : l'approbation précédente ne vaut plus.
+ */
+export async function correctGeneration(deps: EngineDeps, request: string): Promise<void> {
+  const { store } = deps;
+  const run: RunContext = { lastReport: null };
+  try {
+    await store.patch({ status: 'fixing', errorCode: null, errorDetail: null, fixRounds: {} });
+    if (exhausted(deps)) return pause(deps);
+    assertInTime(deps);
+    const fixed = await fixOnce(
+      deps,
+      { command: 'consultant', status: 'requested', output: request },
+      1,
+      1,
+      'Correction demandée par le consultant',
+    );
+    if (!fixed) return;
+    await store.patch({ checksDue: true });
+    if (!(await checkAndFix(deps, run))) return;
+    if (!(await reviewIfNeeded(deps, run))) return;
+    await store.patch({ status: 'completed', checksDue: false });
+  } catch (error) {
+    await settle(deps, error);
   }
 }
 
@@ -220,10 +300,60 @@ async function writeTask(deps: EngineDeps, task: GenerationTask): Promise<void> 
 }
 
 /**
+ * Contrôles de Processia sur les fichiers (aucun code du projet n'est exécuté). Renvoie `null`
+ * quand ils ne sont pas configurés.
+ */
+async function processiaChecks(
+  deps: EngineDeps,
+): Promise<{ steps: CheckStepSummary[]; missing: Record<string, string> } | null> {
+  const config = deps.staticChecks;
+  if (config === undefined) return null;
+  const started = Date.now();
+  const files = await deps.workspace.snapshot();
+  const done = deps.store.tasks.filter((t) => t.kind === 'write' && t.status === 'done');
+  const known = new Set(Object.values(deps.model.elements).map((el) => el.code));
+  const planned = new Set(done.flatMap((t) => t.plan?.covers ?? []).filter((c) => known.has(c)));
+  // `full` : tout le modèle, évalué seulement quand toutes les tâches du plan sont faites.
+  const evaluate = config.conformityScope === 'planned' || !hasPendingWrites(deps);
+  const result = runStaticChecks(files, {
+    reference: config.reference,
+    ...(evaluate ? { model: deps.model } : {}),
+    ...(config.conformityScope === 'planned' ? { conformityCodes: planned } : {}),
+    ...(config.allowDependencies === undefined
+      ? {}
+      : { allowDependencies: config.allowDependencies }),
+  });
+  const elapsed = Math.max(1, Date.now() - started);
+  return {
+    missing: result.missingDependencies,
+    steps: result.outcomes.map((outcome) => ({
+      command: outcome.id,
+      category: categoryOfStep({ command: outcome.id }),
+      status: outcome.status === 'passed' ? 'passed' : 'failed',
+      durationMs: elapsed,
+      output: renderFindings(outcome.findings),
+    })),
+  };
+}
+
+const skippedRunnerSteps = (): CheckStepSummary[] =>
+  runnerSteps().map(({ command, script }) => ({
+    command,
+    ...(script === undefined ? {} : { script }),
+    category: categoryOfStep({ command, script }),
+    status: 'skipped' as const,
+    durationMs: 0,
+    output: '',
+  }));
+
+/**
  * Passe les contrôles ; en cas d'échec, corrige (au plus 3 tours par contrôle) puis relance.
+ * Les contrôles de Processia passent d'abord (rapides, sans conteneur) : un fichier de contrôle
+ * modifié refuse la génération sans correction possible ; un autre échec (secret, dépendance hors
+ * liste, route sans politique, élément absent) est corrigé avant de lancer le bac à sable.
  * Renvoie `false` si la génération s'est arrêtée (pause du budget ou échec enregistré).
  */
-async function checkAndFix(deps: EngineDeps): Promise<boolean> {
+async function checkAndFix(deps: EngineDeps, run: RunContext): Promise<boolean> {
   const { store, workspace, checks } = deps;
   const maxRounds = deps.maxFixRounds ?? MAX_FIX_ROUNDS;
   if (checks === null) {
@@ -234,8 +364,56 @@ async function checkAndFix(deps: EngineDeps): Promise<boolean> {
     assertInTime(deps);
     await store.patch({ status: 'checking' });
     const revision = await workspace.head();
-    const report = await checks.run({ revision, archive: await workspace.archive(revision) });
+    const statics = await processiaChecks(deps);
+    const staticFailed = statics?.steps.some((step) => step.status === 'failed') ?? false;
+    const simulated = checks.simulated ?? false;
+    const extra =
+      statics === null || Object.keys(statics.missing).length === 0
+        ? {}
+        : { missingDependencies: statics.missing };
+    let report: CheckReport;
+    if (statics?.steps.find((step) => step.command === 'control_files')?.status === 'failed') {
+      // Les fichiers de contrôle sont hors de portée de l'IA : rien à corriger, la génération est refusée.
+      report = {
+        status: 'refused',
+        steps: [...skippedRunnerSteps(), ...statics.steps],
+        refusals: [{ code: 'CONTROL_FILES_MODIFIED', subject: 'checks', detail: '' }],
+        reportKey: null,
+        simulated,
+      };
+      await store.recordCheck(attempt + 1, report, revision);
+      await store.patch({
+        status: 'failed',
+        errorCode: 'CONTROL_FILES_MODIFIED',
+        errorDetail: 'CONTROL_FILES_MODIFIED',
+      });
+      return false;
+    }
+    if (statics !== null && staticFailed) {
+      report = {
+        status: 'failed',
+        steps: [...skippedRunnerSteps(), ...statics.steps],
+        refusals: [],
+        reportKey: null,
+        simulated,
+        ...extra,
+      };
+    } else {
+      const raw = await checks.run({ revision, archive: await workspace.archive(revision) });
+      const runner: CheckReport = {
+        ...raw,
+        steps: raw.steps.map((step) => ({
+          ...step,
+          category: step.category ?? categoryOfStep(step),
+        })),
+      };
+      report =
+        statics === null
+          ? runner
+          : { ...runner, steps: [...runner.steps, ...statics.steps], ...extra };
+    }
     await store.recordCheck(attempt + 1, report, revision);
+    run.lastReport = report;
     if (report.status === 'passed') {
       await store.patch({ checksDue: false });
       return true;
@@ -268,7 +446,7 @@ async function checkAndFix(deps: EngineDeps): Promise<boolean> {
       status: 'fixing',
       fixRounds: { ...stateOf(deps).fixRounds, [key]: used + 1 },
     });
-    const fixed = await fixOnce(deps, failing, report, used + 1, maxRounds);
+    const fixed = await fixOnce(deps, failing, used + 1, maxRounds);
     if (!fixed) return false;
   }
   await store.patch({ status: 'failed', errorCode: 'CHECKS_FAILED', errorDetail: 'boucle bornée' });
@@ -278,13 +456,13 @@ async function checkAndFix(deps: EngineDeps): Promise<boolean> {
 async function fixOnce(
   deps: EngineDeps,
   failing: { command: string; script?: string; status: string; output: string },
-  _report: CheckReport,
   round: number,
   maxRounds: number,
+  title?: string,
 ): Promise<boolean> {
   const { store, ai, workspace } = deps;
   const task = await store.addFixTask(
-    `Correction du contrôle « ${failing.script ?? failing.command} » (tour ${round})`,
+    title ?? `Correction du contrôle « ${failing.script ?? failing.command} » (tour ${round})`,
   );
   await store.saveTask({ ...task, status: 'running' });
   const conventions = (await workspace.read('CONVENTIONS.md')) ?? '';
@@ -334,5 +512,53 @@ async function fixOnce(
       error: code,
     });
   }
+  return true;
+}
+
+/**
+ * Relecture IA séparée (`code.review`) de la révision finale : un appel indépendant, sans le plan ni
+ * l'historique de l'écriture, sur la différence complète et le modèle. La différence est conservée
+ * pour la page du consultant. Renvoie `false` si la génération s'est mise en pause (plafond).
+ */
+async function reviewIfNeeded(deps: EngineDeps, run: RunContext): Promise<boolean> {
+  const { review, store, workspace, ai } = deps;
+  if (review === undefined) return true;
+  const head = await workspace.head();
+  if (store.reviews.some((r) => r.revision === head)) return true;
+  if (exhausted(deps)) {
+    await pause(deps);
+    return false;
+  }
+  assertInTime(deps);
+  await store.patch({ status: 'reviewing' });
+  const base = await workspace.baseRevision(review.baseBranch);
+  const files = parseUnifiedDiff(await workspace.diff(base, head));
+  await review.persistDiff(head, boundTotal(files));
+  const covers = store.tasks
+    .filter((t) => t.kind === 'write' && t.status === 'done')
+    .flatMap((t) => t.plan?.covers ?? []);
+  let result;
+  try {
+    result = await ai.run(codeReviewPipeline, {
+      elements: boundedElements(elementsForCodes(deps.model, covers), CONTEXT_LIMITS.elementsChars),
+      files: reviewFiles(files),
+      checks: (run.lastReport?.steps ?? []).map((step) => ({
+        category: step.category ?? categoryOfStep(step),
+        status: step.status,
+      })),
+    });
+  } catch (error) {
+    if (error instanceof AiBudgetExceeded) throw error;
+    throw new GenerationError('REVIEW_FAILED', errorName(error));
+  }
+  await charge(deps, result.costEur);
+  await store.recordReview({
+    revision: head,
+    verdict: result.output.verdict,
+    summary: result.output.summary,
+    findings: result.output.findings,
+    costEur: result.costEur,
+    aiCallId: result.callId,
+  });
   return true;
 }

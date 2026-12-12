@@ -61,9 +61,41 @@ export function pilotCodeScenarios(): Record<string, FakeScenario> {
         missingDependencies: [],
       };
     },
-    'code.fix': (req) => {
+    'code.review': (req) => {
+      // La relecture séparée ne voit que la différence : le constat désigne un fichier réellement relu.
       const text = content(req as RequestLike);
-      const fix = recording.fixes.find((candidate) => text.includes(candidate.match));
+      const controller = /<diff chemin="([^"]*dossier-clients\.controller\.ts)"/.exec(text)?.[1];
+      return {
+        summary:
+          'Le code du pilote suit les conventions : routes sous @Can, requêtes paramétrées, journal sans contenu. Deux remarques, aucune bloquante.',
+        verdict: 'concerns' as const,
+        findings: [
+          {
+            severity: 'medium' as const,
+            category: 'quality' as const,
+            ...(controller === undefined ? {} : { path: controller }),
+            title: 'La liste des dossiers clients n’est pas paginée',
+            detail:
+              'La route de liste renvoie tous les dossiers de la portée de l’utilisateur : au-delà de quelques milliers de lignes, la réponse et la page deviennent lourdes.',
+            recommendation:
+              'Ajouter une limite et un curseur au service et à la route, puis la pagination à l’écran.',
+          },
+          {
+            severity: 'info' as const,
+            category: 'model_conformity' as const,
+            title: 'Droits par champ non réalisés',
+            detail:
+              'Le modèle prévoit des droits par champ pour le rôle client ; cette génération n’en réalise pas encore (périmètre du plan).',
+            recommendation: 'Les prévoir dans une génération ultérieure.',
+          },
+        ],
+      };
+    },
+    'code.fix': (req) => {
+      // Le contrôle en échec décide de la correction : les fichiers joints ne comptent pas.
+      const text = content(req as RequestLike);
+      const failing = tag(text, 'controle') ?? text;
+      const fix = recording.fixes.find((candidate) => failing.includes(candidate.match));
       if (fix === undefined)
         return { summary: 'Aucune correction connue.', changes: [], missingDependencies: [] };
       return {

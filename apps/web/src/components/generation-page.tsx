@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   GenerationDetailDto,
+  GenerationDiffDto,
   GenerationDto,
   GenerationOverviewDto,
   GenerationStatusDto,
@@ -11,6 +12,7 @@ import type {
 import { t } from '@processia/i18n';
 import {
   Button,
+  Checkbox,
   DataTable,
   Notice,
   ProgressMeter,
@@ -33,8 +35,15 @@ const ACTIVE: readonly GenerationStatusDto[] = [
   'writing',
   'checking',
   'fixing',
+  'reviewing',
 ];
-const WORKING: readonly GenerationStatusDto[] = ['planning', 'writing', 'checking', 'fixing'];
+const WORKING: readonly GenerationStatusDto[] = [
+  'planning',
+  'writing',
+  'checking',
+  'fixing',
+  'reviewing',
+];
 
 type Loaded =
   | { status: 'loading' }
@@ -48,6 +57,7 @@ const TONES: Record<GenerationStatusDto, BadgeTone> = {
   writing: 'info',
   checking: 'info',
   fixing: 'info',
+  reviewing: 'info',
   paused_budget: 'warning',
   failed: 'danger',
   completed: 'success',
@@ -83,6 +93,11 @@ export function GenerationPage() {
   const [capText, setCapText] = useState('');
   const [capError, setCapError] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [diff, setDiff] = useState<GenerationDiffDto | null>(null);
+  const [diffLoading, setDiffLoading] = useState(false);
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [correction, setCorrection] = useState('');
+  const [correctionError, setCorrectionError] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const reload = useCallback(async (): Promise<void> => {
@@ -137,6 +152,58 @@ export function GenerationPage() {
     try {
       await action(withCap ? (cap ?? undefined) : undefined);
       showToast({ tone: 'info', title: message });
+      await reload();
+    } catch (error) {
+      showToast({ tone: 'error', title: errorMessage(error) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function loadDiff(generationId: string): Promise<void> {
+    setDiffLoading(true);
+    try {
+      setDiff(await endpoints.generationDiff(missionId, generationId));
+    } catch (error) {
+      showToast({ tone: 'error', title: errorMessage(error) });
+    } finally {
+      setDiffLoading(false);
+    }
+  }
+
+  async function approveCode(generationId: string): Promise<void> {
+    setBusy(true);
+    try {
+      await endpoints.approveGenerationCode(missionId, generationId, acknowledged);
+      showToast({ tone: 'info', title: t('generation.decision.codeApproved') });
+      await reload();
+    } catch (error) {
+      showToast({ tone: 'error', title: errorMessage(error) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function requestCorrection(generationId: string): Promise<void> {
+    const message = correction.trim();
+    if (message === '') {
+      setCorrectionError(true);
+      return;
+    }
+    setCorrectionError(false);
+    const cap = parseCap(capText);
+    setBusy(true);
+    try {
+      await endpoints.requestGenerationCorrection(
+        missionId,
+        generationId,
+        message,
+        cap ?? undefined,
+      );
+      showToast({ tone: 'info', title: t('generation.decision.correctionRequested') });
+      setCorrection('');
+      setAcknowledged(false);
+      setDiff(null);
       await reload();
     } catch (error) {
       showToast({ tone: 'error', title: errorMessage(error) });
@@ -450,15 +517,233 @@ export function GenerationPage() {
                         <li key={`${check.round}-${step.command}`}>
                           {t('generation.step', {
                             command: step.script ?? step.command,
+                            category: categoryLabel(step.category ?? 'build'),
                             status: t(`generation.stepStatus.${step.status}`),
                           })}
                         </li>
                       ))}
                     </ul>
+                    {check.findings.length > 0 ? (
+                      <div data-testid="generation-check-findings">
+                        <p className="small">{t('generation.findingsHeading')}</p>
+                        <ul className="plain small muted">
+                          {check.findings.map((finding, index) => (
+                            <li key={`${check.round}-f${index}`}>
+                              {categoryLabel(finding.check)} : {finding.line}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                    {check.missingDependencies.length > 0 ? (
+                      <p className="small muted">
+                        {t('generation.missingDependencies', {
+                          list: check.missingDependencies
+                            .map((dep) => `${dep.name}@${dep.version}`)
+                            .join(', '),
+                        })}
+                      </p>
+                    ) : null}
                   </li>
                 ))}
               </ul>
             </div>
+          ) : null}
+
+          {current.review !== null ? (
+            <section
+              className="stack-sm"
+              aria-labelledby="generation-review"
+              data-testid="generation-review"
+            >
+              <h3 id="generation-review">{t('generation.review.heading')}</h3>
+              <p className="muted small">{t('generation.review.intro')}</p>
+              <p>
+                <StatusBadge
+                  tone={
+                    current.review.verdict === 'ok'
+                      ? 'success'
+                      : current.review.verdict === 'blocking'
+                        ? 'danger'
+                        : 'warning'
+                  }
+                >
+                  {t(`generation.review.verdict.${current.review.verdict}`)}
+                </StatusBadge>
+              </p>
+              <p>{current.review.summary}</p>
+              {current.review.findings.length === 0 ? (
+                <p className="muted">{t('generation.review.none')}</p>
+              ) : (
+                <ul className="plain stack-sm">
+                  {current.review.findings.map((finding, index) => (
+                    <li key={`${finding.title}-${index}`} data-testid="generation-review-finding">
+                      <strong>
+                        {t('generation.review.finding', {
+                          severity: t(`generation.review.severity.${finding.severity}`),
+                          title: finding.title,
+                        })}
+                      </strong>{' '}
+                      <span className="muted small">
+                        (
+                        {t(
+                          `generation.review.category.${finding.category}` as 'generation.review.category.quality',
+                        )}
+                        )
+                      </span>
+                      {finding.path !== null ? (
+                        <p className="small muted">
+                          {t('generation.review.findingPath', { path: finding.path })}
+                        </p>
+                      ) : null}
+                      <p className="small">{finding.detail}</p>
+                      <p className="small muted">
+                        {t('generation.review.recommendation', { text: finding.recommendation })}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          ) : null}
+
+          {current.status === 'completed' ? (
+            <section
+              className="stack-sm"
+              aria-labelledby="generation-diff"
+              data-testid="generation-diff"
+            >
+              <h3 id="generation-diff">{t('generation.diff.heading')}</h3>
+              {diff === null ? (
+                <div className="row">
+                  <Button
+                    variant="secondary"
+                    isDisabled={diffLoading}
+                    onPress={() => void loadDiff(current.id)}
+                    data-testid="generation-diff-load"
+                  >
+                    {diffLoading ? t('generation.diff.loading') : t('generation.diff.load')}
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  <p className="small muted">
+                    {t('generation.diff.summary', {
+                      files: diff.files.length,
+                      additions: diff.additions,
+                      deletions: diff.deletions,
+                    })}
+                  </p>
+                  {diff.files.map((file) => (
+                    <details
+                      key={file.path}
+                      className="diff-file"
+                      data-testid="generation-diff-file"
+                    >
+                      <summary>
+                        {t('generation.diff.file', {
+                          path: file.path,
+                          status: t(`generation.diff.status.${file.status}`),
+                          additions: file.additions,
+                          deletions: file.deletions,
+                        })}
+                      </summary>
+                      {file.binary ? (
+                        <p className="small muted">{t('generation.diff.binary')}</p>
+                      ) : (
+                        <pre
+                          className="diff-patch"
+                          // Région défilante : le clavier doit pouvoir la faire défiler (axe).
+                          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+                          tabIndex={0}
+                          aria-label={t('generation.diff.region', { path: file.path })}
+                        >
+                          {file.patch}
+                        </pre>
+                      )}
+                      {file.truncated ? (
+                        <p className="small muted">{t('generation.diff.truncated')}</p>
+                      ) : null}
+                    </details>
+                  ))}
+                </>
+              )}
+            </section>
+          ) : null}
+
+          {current.status === 'completed' ? (
+            <section
+              className="stack-sm"
+              aria-labelledby="generation-decision"
+              data-testid="generation-decision"
+            >
+              <h3 id="generation-decision">{t('generation.decision.heading')}</h3>
+              <p className="muted small">{t('generation.decision.intro')}</p>
+              {current.decisions.map((decision) => (
+                <p key={`${decision.createdAt}-${decision.decision}`} className="small">
+                  {decision.decision === 'approved'
+                    ? t('generation.decision.approvedOn', {
+                        date: formatDateTime(decision.createdAt),
+                        revision: decision.revision,
+                      })
+                    : t('generation.decision.correctionOn', {
+                        date: formatDateTime(decision.createdAt),
+                        message: decision.message ?? '',
+                      })}
+                </p>
+              ))}
+              <p data-testid="generation-recette">
+                {current.recette.allowed
+                  ? t('generation.recette.allowed', { revision: current.recette.revision ?? '' })
+                  : t(`generation.recette.${current.recette.reason ?? 'NOT_APPROVED'}`)}
+              </p>
+              {canEdit && current.review !== null && !current.recette.allowed ? (
+                <div className="stack-sm">
+                  {current.review.blockingFindings > 0 ? (
+                    <Checkbox
+                      isSelected={acknowledged}
+                      onChange={setAcknowledged}
+                      data-testid="generation-acknowledge"
+                    >
+                      {t('generation.decision.acknowledge', {
+                        count: current.review.blockingFindings,
+                      })}
+                    </Checkbox>
+                  ) : null}
+                  <div className="row">
+                    <Button
+                      isDisabled={busy || (current.review.blockingFindings > 0 && !acknowledged)}
+                      onPress={() => void approveCode(current.id)}
+                      data-testid="generation-approve-code"
+                    >
+                      {t('generation.decision.approveCode')}
+                    </Button>
+                  </div>
+                  <TextField
+                    label={t('generation.decision.correctionLabel')}
+                    description={t('generation.decision.correctionHelp')}
+                    value={correction}
+                    onChange={setCorrection}
+                    multiline
+                    isInvalid={correctionError}
+                    errorMessage={
+                      correctionError ? t('generation.decision.correctionInvalid') : undefined
+                    }
+                    data-testid="generation-correction"
+                  />
+                  <div className="row">
+                    <Button
+                      variant="secondary"
+                      isDisabled={busy}
+                      onPress={() => void requestCorrection(current.id)}
+                      data-testid="generation-request-correction"
+                    >
+                      {t('generation.decision.requestCorrection')}
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+            </section>
           ) : null}
         </section>
       ) : null}
@@ -515,4 +800,9 @@ function failureReason(code: string | null): string | null {
     default:
       return null;
   }
+}
+
+/** Libellé d'une catégorie de contrôle (liste fermée côté serveur). */
+function categoryLabel(category: string): string {
+  return t(`generation.category.${category}` as 'generation.category.build');
 }

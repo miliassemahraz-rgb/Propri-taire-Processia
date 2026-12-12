@@ -236,7 +236,35 @@ export class GitWorkspace {
 
   /** Différence unifiée entre deux révisions (relecture du consultant, WP-34). */
   async diff(from: string, to = 'HEAD'): Promise<string> {
-    return this.git(['diff', '--no-color', from, to]);
+    return this.git(['diff', '--no-color', '-M', from, to]);
+  }
+
+  /**
+   * Révision de départ d'une génération : la fin de la version précédente (`baseBranch`), sinon le
+   * squelette (premier commit). La différence d'une génération est celle de ce commit à `HEAD`.
+   */
+  async baseRevision(baseBranch: string | null): Promise<string> {
+    if (baseBranch !== null) return (await this.git(['rev-parse', baseBranch])).trim();
+    const roots = (await this.git(['rev-list', '--max-parents=0', 'HEAD'])).trim().split('\n');
+    const root = roots.at(-1);
+    if (root === undefined || root === '') throw new WorkspaceError('GIT_FAILED', 'rev-list');
+    return root;
+  }
+
+  /** Fichiers du projet en texte (chemin -> contenu), pour les contrôles de Processia. */
+  async snapshot(maxBytes = 1_000_000): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    for (const path of await this.files()) {
+      if (pathRefusal(path) === 'UNSAFE_PATH') continue;
+      try {
+        const full = join(this.dir, path);
+        if ((await stat(full)).size > maxBytes) continue;
+        out.set(path, await readFile(full, 'utf8'));
+      } catch {
+        // fichier supprimé entre-temps : ignoré
+      }
+    }
+    return out;
   }
 
   async dispose(): Promise<void> {

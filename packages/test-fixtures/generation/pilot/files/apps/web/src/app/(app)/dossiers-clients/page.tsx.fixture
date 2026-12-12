@@ -1,5 +1,6 @@
 'use client';
 
+// @model app_screen:dossiers
 import { Badge, DataTable, Loading, Message, PageHeading } from '../../../components/ui';
 import { t } from '../../../i18n';
 import { errorText } from '../../../lib/api';

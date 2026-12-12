@@ -664,7 +664,9 @@ export const appGenerations = pgTable(
     // Une seule génération active par mission (le plan attend la décision du consultant).
     uniqueIndex('app_generations_active_uq')
       .on(t.missionId)
-      .where(sql`${t.status} in ('planning', 'plan_ready', 'writing', 'checking', 'fixing')`),
+      .where(
+        sql`${t.status} in ('planning', 'plan_ready', 'writing', 'checking', 'fixing', 'reviewing')`,
+      ),
   ],
 );
 
@@ -714,6 +716,54 @@ export const appGenerationChecks = pgTable(
 );
 
 /**
+ * Relecture IA séparée d'une génération (WP-34, `code.review`) : une ligne par révision relue.
+ * Les constats sont du contenu de projet : jamais journalisés.
+ */
+export const appGenerationReviews = pgTable(
+  'app_generation_reviews',
+  {
+    id: pk(),
+    missionId: missionId(),
+    generationId: uuid('generation_id')
+      .notNull()
+      .references(() => appGenerations.id, { onDelete: 'cascade' }),
+    /** Commit relu. */
+    revision: text('revision').notNull(),
+    verdict: text('verdict').notNull(),
+    summary: text('summary').notNull(),
+    findings: jsonb('findings').$type<Json>().notNull().default([]),
+    costEur: numeric('cost_eur', { precision: 12, scale: 6 }).notNull().default('0'),
+    aiCallId: uuid('ai_call_id').references(() => aiCalls.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('app_generation_reviews_idx').on(t.generationId, t.createdAt)],
+);
+
+/**
+ * Décisions du consultant sur le code d'une génération : approbation (sans elle, rien ne part en
+ * recette) ou demande de correction (le message est du contenu : jamais journalisé).
+ */
+export const appGenerationApprovals = pgTable(
+  'app_generation_approvals',
+  {
+    id: pk(),
+    missionId: missionId(),
+    generationId: uuid('generation_id')
+      .notNull()
+      .references(() => appGenerations.id, { onDelete: 'cascade' }),
+    /** Commit relu et approuvé (ou à corriger). */
+    revision: text('revision').notNull(),
+    decision: text('decision').notNull(),
+    message: text('message'),
+    /** Le consultant a pris connaissance des constats de gravité haute ou critique. */
+    acknowledgedFindings: boolean('acknowledged_findings').notNull().default(false),
+    decidedBy: uuid('decided_by').references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index('app_generation_approvals_idx').on(t.generationId, t.createdAt)],
+);
+
+/**
  * Tables cloisonnées par RLS (politique sur `mission_id`). Liste partagée par la migration RLS
  * (vérifiée par test) et par le test paramétré d'isolation.
  */
@@ -724,6 +774,8 @@ export const MISSION_SCOPED_TABLES = [
   'app_generations',
   'app_generation_tasks',
   'app_generation_checks',
+  'app_generation_reviews',
+  'app_generation_approvals',
   'model_version_elements',
   'change_proposals',
   'dialogue_messages',

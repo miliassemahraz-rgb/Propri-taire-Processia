@@ -58,6 +58,10 @@ const GENERATION_REASON_KEYS = {
   GENERATION_NOT_RESUMABLE: 'generation.errors.GENERATION_NOT_RESUMABLE',
   GENERATION_NOT_CANCELLABLE: 'generation.errors.GENERATION_NOT_CANCELLABLE',
   GENERATION_HAS_NO_PLAN: 'generation.errors.GENERATION_HAS_NO_PLAN',
+  GENERATION_NOT_REVIEWABLE: 'generation.errors.GENERATION_NOT_REVIEWABLE',
+  FINDINGS_NOT_ACKNOWLEDGED: 'generation.errors.FINDINGS_NOT_ACKNOWLEDGED',
+  GENERATION_NOT_CORRECTABLE: 'generation.errors.GENERATION_NOT_CORRECTABLE',
+  CODE_NOT_APPROVED: 'generation.errors.CODE_NOT_APPROVED',
 } as const satisfies Record<string, MessageKey>;
 
 /** Message affichable pour une erreur quelconque (jamais le texte brut du serveur). */

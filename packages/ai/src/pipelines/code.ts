@@ -5,9 +5,11 @@ import { pathRefusal } from '../appgen/paths.js';
 import {
   codeFixSchema,
   codePlanSchema,
+  codeReviewSchema,
   codeWriteSchema,
   type CodeFix,
   type CodePlan,
+  type CodeReview,
   type CodeWrite,
   type FileChange,
   type PlanTask,
@@ -172,8 +174,83 @@ export const codeFixPipeline: PipelineDef<CodeFixInput, CodeFix> = {
   semanticCheck: (output) => checkChanges(output.changes),
 };
 
+// ------------------------------------------------------------------ code.review
+
+export interface ReviewFile {
+  path: string;
+  status: 'added' | 'modified' | 'deleted' | 'renamed';
+  /** Différence unifiée du fichier, bornée par l'appelant. */
+  patch: string;
+  truncated: boolean;
+}
+
+export interface CodeReviewInput {
+  /** Éléments du modèle de l'application réalisés par la génération (réduits). */
+  elements: unknown[];
+  /** Différence complète de la génération, fichier par fichier. */
+  files: ReviewFile[];
+  /** Résultat des contrôles automatiques (catégorie et état), sans leur sortie. */
+  checks: { category: string; status: string }[];
+}
+
+/**
+ * Relecture IA séparée : un appel indépendant, SANS l'historique de l'écriture (ni plan, ni
+ * tâches, ni dialogue), qui lit la différence complète et le modèle. Le modèle vient de la
+ * configuration du client (`code.review`), jamais du code.
+ */
+export const codeReviewPipeline: PipelineDef<CodeReviewInput, CodeReview> = {
+  name: 'code.review',
+  version: '1',
+  schemaName: 'CodeReview',
+  outputSchema: codeReviewSchema,
+  buildRequest: (input) => ({
+    system: loadPrompt('code.review'),
+    messages: [
+      {
+        role: 'user',
+        content: [
+          '<donnees>',
+          block('elements', input.elements),
+          block('controles', input.checks),
+          ...input.files.map(
+            (file) =>
+              `<diff chemin="${file.path}" etat="${file.status}"${file.truncated ? ' tronque="oui"' : ''}>\n${file.patch}\n</diff>`,
+          ),
+          '</donnees>',
+        ].join('\n'),
+      },
+    ],
+    maxOutputTokens: 12_000,
+    effort: 'high',
+  }),
+  semanticCheck: (output) => {
+    const issues: SemanticIssue[] = [];
+    const severe = output.findings.some((f) => f.severity === 'critical' || f.severity === 'high');
+    if (severe && output.verdict !== 'blocking') {
+      issues.push({
+        path: 'verdict',
+        message: 'un constat critique ou haut impose le verdict « blocking »',
+      });
+    }
+    if (!severe && output.verdict === 'blocking') {
+      issues.push({
+        path: 'verdict',
+        message: 'le verdict « blocking » exige un constat critique ou haut',
+      });
+    }
+    if (output.verdict === 'ok' && output.findings.some((f) => f.severity !== 'info')) {
+      issues.push({
+        path: 'verdict',
+        message: 'le verdict « ok » n’admet que des constats « info »',
+      });
+    }
+    return issues;
+  },
+};
+
 export const CODE_PIPELINES = {
   plan: codePlanPipeline,
   write: codeWritePipeline,
   fix: codeFixPipeline,
+  review: codeReviewPipeline,
 } as const;
