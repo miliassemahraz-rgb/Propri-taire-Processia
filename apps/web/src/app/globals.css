@@ -1303,6 +1303,59 @@ p {
   line-height: 1.4;
   white-space: pre;
 }
+/* Maquettes (WP-30) : liste des écrans et aperçu côte à côte ; sous 1000 px l'aperçu est un dialogue. */
+.mockups-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 480px);
+  gap: 16px;
+  align-items: start;
+}
+.mockups-preview {
+  position: sticky;
+  top: 16px;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+}
+.mockups-code {
+  white-space: nowrap;
+}
+.mockups-meta {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 12px;
+  margin: 0;
+}
+.mockups-meta dt {
+  font-weight: 600;
+}
+.mockups-meta dd {
+  margin: 0;
+}
+.mockups-list tr[aria-current='true'] > * {
+  background: var(--pr-surface-alt, #eef2f8);
+}
+.mockups-list tr[aria-current='true'] > th:first-child {
+  box-shadow: inset 4px 0 0 currentColor;
+}
+@media (max-width: 1000px) {
+  .mockups-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* Téléphone : Code, Écran, État et « Voir » tiennent sans défilement ; le reste est dans l'aperçu. */
+@media (max-width: 640px) {
+  .mockups-list .mockups-extra {
+    display: none;
+  }
+  .mockups-list .pr-table {
+    min-width: 0;
+  }
+  .mockups-list .pr-table th,
+  .mockups-list .pr-table td {
+    padding: 10px 8px;
+  }
+}
+
 /* Maquettes (WP-30) : cadre isolé, jamais plus large que la page. */
 .mockup-frame {
   display: block;
@@ -1312,4 +1365,25 @@ p {
   border: 1px solid var(--color-border, #c9ced6);
   border-radius: 8px;
   background: #fff;
+}
+
+/* Contrôles de la génération : un échec se lit par le texte du badge, la graisse et le filet. */
+.check-step--failed > th,
+.check-step--failed > td {
+  font-weight: 700;
+}
+.check-step--failed > th:first-child {
+  box-shadow: inset 4px 0 0 var(--pr-danger);
+}
+.check-pass {
+  border: 1px solid var(--pr-border);
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem;
+  max-width: 100%;
+}
+.check-pass > summary {
+  cursor: pointer;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
 }

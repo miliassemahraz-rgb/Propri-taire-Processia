@@ -268,6 +268,13 @@ test.describe('Maquettes et validation de la conception', () => {
     const frame = page.getByTestId('mockup-frame');
     await expect(frame).toBeVisible();
     await expect(frame).toHaveAttribute('sandbox', '');
+    // Grand écran : l'aperçu est un panneau collant à côté du tableau, visible sans défiler.
+    const panel = page.getByTestId('mockups-preview');
+    await expect(panel).toBeInViewport();
+    await expect(frame).toBeInViewport();
+    await expect(panel).not.toHaveAttribute('aria-live', /.+/);
+    await expect(page.getByTestId('mockup-row').first()).toHaveAttribute('aria-current', 'true');
+    await expect(page.locator('[data-testid="mockup-row"][aria-selected]')).toHaveCount(0);
     const inner = page.frameLocator('[data-testid="mockup-frame"]');
     await expect(inner.getByRole('table').first()).toBeVisible();
     // L'interactivité est faite de CSS : « Ouvrir » affiche la fiche de la ligne.
@@ -349,6 +356,11 @@ test.describe('Maquettes et validation de la conception', () => {
     await vPage.getByTestId('design-validate').click();
     await vPage.getByRole('button', { name: 'Confirmer la validation' }).click();
     await expect(vPage.getByTestId('validated-banner')).toBeVisible({ timeout: 30_000 });
+    await expect(vPage.getByTestId('validated-banner')).toContainText('Conception validée le');
+    await expect(vPage.getByTestId('validated-banner')).toContainText(
+      'La génération de l’application est ouverte.',
+    );
+    await expect(vPage.getByTestId('validated-banner')).not.toContainText('cartographie');
     await expectNoSeriousViolations(vPage);
     await again.close();
   });
@@ -361,6 +373,54 @@ test.describe('Maquettes et validation de la conception', () => {
     expect(res.status()).toBe(200);
     await page.goto(`/missions/${missionId}/maquettes`);
     await expect(page.getByTestId('design-validated')).toBeVisible({ timeout: 30_000 });
+    await context.close();
+  });
+
+  test('téléphone : tableau lisible sans défilement, aperçu dans un dialogue', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ viewport: { width: 375, height: 800 } });
+    const page = await context.newPage();
+    await loginAnyState(page, ACCOUNTS.consultantA);
+    await page.goto(`/missions/${missionId}/maquettes`);
+    const view = page.getByRole('button', { name: /Voir la maquette de SCR-01 Liste/ });
+    await expect(view).toBeVisible({ timeout: 30_000 });
+    await view.scrollIntoViewIfNeeded();
+    await expect(view).toBeInViewport({ ratio: 1 });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      ),
+    ).toBe(true);
+    // Le tableau tient dans la page : ni défilement interne, ni code sur deux lignes.
+    expect(
+      await page.evaluate(() => {
+        const wrap = document.querySelector('.mockups-list .pr-table-wrap');
+        return wrap !== null && wrap.scrollWidth <= wrap.clientWidth;
+      }),
+    ).toBe(true);
+    const code = page.getByRole('rowheader', { name: 'SCR-01' });
+    // Le code ne revient jamais à la ligne.
+    expect(await code.evaluate((el) => getComputedStyle(el).whiteSpace)).toBe('nowrap');
+    await expect(page.getByRole('columnheader', { name: 'Rôles' })).toBeHidden();
+    await expect(page.getByRole('columnheader', { name: 'Découle de' })).toBeHidden();
+    await expectNoSeriousViolations(page);
+
+    await view.click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId('mockup-frame')).toBeVisible();
+    await expect(dialog).toContainText('Rôles');
+    await expect(dialog).toContainText('Découle de');
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      ),
+    ).toBe(true);
+    await expectNoSeriousViolations(page);
+    await dialog.getByRole('button', { name: 'Fermer' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(view).toBeFocused();
     await context.close();
   });
 

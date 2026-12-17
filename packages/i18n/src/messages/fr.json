@@ -1689,6 +1689,7 @@
       "loading": "Chargement de la maquette…",
       "empty": "Aucune maquette dans cette soumission.",
       "roles": "Rôles : {roles}",
+      "validatedBanner": "Conception validée le {date} par {name}. La génération de l’application est ouverte.",
       "refusedBanner": "La conception a été refusée le {date} par {name}. Motif : {comment}",
       "refuse": {
         "button": "Refuser la conception",
@@ -2147,6 +2148,7 @@
     "noVersion": "Aucun modèle d’application n’existe encore : la conception de l’application doit précéder la génération.",
     "incoherent": "Le modèle de l’application a {count} erreur(s) de cohérence : corrigez-les dans la conception avant de générer.",
     "estimateHeading": "Estimation du coût d’une première génération",
+    "versionHeading": "Version de la conception",
     "estimate": "Environ {expected} € (de {low} € à {high} €) pour {tasks} tâches, selon la tarification configurée. Au plafond de {cap} €, comptez {relaunches} génération(s) avec relance.",
     "capLabel": "Plafond de coût de cette génération (€)",
     "capHelp": "Par défaut 20 €. La génération s’arrête proprement au plafond et reprend à la relance.",
@@ -2215,6 +2217,12 @@
     "noCommit": "Aucun",
     "checksHeading": "Contrôles",
     "check": "Passage {round} : {status} ({commit})",
+    "checkSimple": "Passage {round} : {status}",
+    "checkTableCaption": "Contrôles du passage {round}",
+    "checkColumns": {
+      "control": "Contrôle",
+      "result": "Résultat"
+    },
     "checkSimulated": "simulé",
     "checkStatus": {
       "passed": "réussi",

@@ -251,7 +251,7 @@ export function AppDesignPanel(props: PanelProps) {
         {submission.status === 'validated' && decided ? (
           <div data-testid="validated-banner">
             <Notice tone="success">
-              {t('validation.validatedBanner', {
+              {t('validation.design.validatedBanner', {
                 date: formatLongDate(submission.decidedAt ?? submission.submittedAt),
                 name: submission.decidedBy?.name ?? '',
               })}

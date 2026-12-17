@@ -113,6 +113,24 @@ test.describe('Génération', () => {
     expect(await progress.getByRole('status').count()).toBeLessThanOrEqual(1);
     await expect(page.getByTestId('generation-fix-rounds')).toContainText('typecheck : 1');
     await expect(page.getByTestId('generation-check')).toHaveCount(2);
+    // Le dernier passage est un tableau (contrôle, résultat) ; le précédent est replié.
+    const passes = page.getByTestId('generation-check');
+    await expect(passes.first().getByRole('table')).toBeVisible();
+    await expect(passes.first().locator('details')).toHaveCount(0);
+    const older = page.locator('details[data-testid="generation-check"]');
+    await expect(older).toHaveCount(1);
+    await expect(older).not.toHaveAttribute('open', '');
+    await expect(older.locator('summary')).toContainText(/Passage \d+ : /);
+    await older.locator('summary').click();
+    await expect(older.getByRole('table')).toBeVisible();
+    // Mode Simple : libellés lisibles, ni identifiant technique ni hash ; mode Expert : identifiants.
+    await expect(page.locator('[data-testid="generation-check"] .mono')).toHaveCount(0);
+    await expect(passes.first()).not.toContainText(/\([0-9a-f]{7,}\)/);
+    await page.evaluate(() => window.localStorage.setItem('processia.mode', 'expert'));
+    await page.reload();
+    await expect(page.getByTestId('generation-check')).toHaveCount(2);
+    await expect(page.locator('[data-testid="generation-check"] .mono').first()).toBeVisible();
+    await page.evaluate(() => window.localStorage.removeItem('processia.mode'));
     await expect(page.getByTestId('generation-task')).toHaveCount(5);
     await expectNoSeriousViolations(page);
     if (process.env['E2E_SCREENSHOT']) {
