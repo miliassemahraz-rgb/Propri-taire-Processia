@@ -3,7 +3,9 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
+  GenerationCheckDto,
   GenerationCheckFindingDto,
+  GenerationCheckStepDto,
   GenerationDetailDto,
   GenerationDiffDto,
   GenerationDto,
@@ -27,6 +29,7 @@ import { useCollab } from '../lib/collab';
 import { endpoints } from '../lib/endpoints';
 import { errorMessage } from '../lib/errors';
 import { formatDateTime } from '../lib/format';
+import { useMode } from '../lib/mode';
 import {
   findingText,
   findingWhere,
@@ -96,6 +99,7 @@ export function GenerationPage() {
   const mission = useMission();
   const missionId = mission.id;
   const { canEdit } = useCollab();
+  const { mode } = useMode();
   const isValidator = mission.myRole === 'validator';
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   const [capText, setCapText] = useState('');
@@ -288,7 +292,11 @@ export function GenerationPage() {
 
       {overview !== null ? (
         <section className="stack-sm" aria-labelledby="generation-start">
-          <h2 id="generation-start">{t('generation.estimateHeading')}</h2>
+          <h2 id="generation-start">
+            {overview.estimate !== null
+              ? t('generation.estimateHeading')
+              : t('generation.versionHeading')}
+          </h2>
           {overview.headVersion === 0 ? (
             <Notice tone="info" role="status">
               {t('generation.noVersion')}
@@ -519,55 +527,7 @@ export function GenerationPage() {
           ) : null}
 
           {current.checks.length > 0 ? (
-            <div className="stack-sm">
-              <h3>{t('generation.checksHeading')}</h3>
-              <ul className="plain">
-                {current.checks.map((check) => (
-                  <li key={`${check.round}-${check.createdAt}`} data-testid="generation-check">
-                    {t('generation.check', {
-                      round: check.round,
-                      status: t(`generation.checkStatus.${check.status}`),
-                      commit: check.revision,
-                    })}
-                    {check.simulated ? ` (${t('generation.checkSimulated')})` : ''}
-                    <ul className="plain small muted">
-                      {check.steps.map((step, stepIndex) => (
-                        <li
-                          key={`${check.round}-${step.command}-${step.script ?? ''}-${stepIndex}`}
-                        >
-                          {t('generation.step', {
-                            command: step.script ?? step.command,
-                            category: categoryLabel(step.category ?? 'build'),
-                            status: t(`generation.stepStatus.${step.status}`),
-                          })}
-                        </li>
-                      ))}
-                    </ul>
-                    {check.findings.length > 0 ? (
-                      <div data-testid="generation-check-findings">
-                        <p className="small">{t('generation.findingsHeading')}</p>
-                        <ul className="plain small muted">
-                          {check.findings.map((finding, index) => (
-                            <li key={`${check.round}-f${index}`}>
-                              <FindingLine finding={finding} />
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    ) : null}
-                    {check.missingDependencies.length > 0 ? (
-                      <p className="small muted">
-                        {t('generation.missingDependencies', {
-                          list: check.missingDependencies
-                            .map((dep) => `${dep.name}@${dep.version}`)
-                            .join(', '),
-                        })}
-                      </p>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            </div>
+            <ChecksBlock checks={current.checks} expert={mode === 'expert'} />
           ) : null}
 
           {current.review !== null ? (
@@ -827,6 +787,124 @@ function failureReason(code: string | null): string | null {
 }
 
 /** Un constat des contrôles de Processia : catégorie, texte construit depuis son code, emplacement. */
+/** Contrôles : le dernier passage en tableau, les précédents repliés (un `details` par passage). */
+function ChecksBlock({ checks, expert }: { checks: GenerationCheckDto[]; expert: boolean }) {
+  const ordered = [...checks].sort(
+    (a, b) => b.round - a.round || b.createdAt.localeCompare(a.createdAt),
+  );
+  const [latest, ...previous] = ordered;
+  if (latest === undefined) return null;
+  return (
+    <div className="stack-sm">
+      <h3>{t('generation.checksHeading')}</h3>
+      <div className="stack-sm" data-testid="generation-check">
+        <p>
+          <strong>{checkSummary(latest, expert)}</strong>
+        </p>
+        <CheckBody check={latest} expert={expert} />
+      </div>
+      {previous.map((check) => (
+        <details
+          key={`${check.round}-${check.createdAt}`}
+          className="check-pass"
+          data-testid="generation-check"
+        >
+          <summary>{checkSummary(check, expert)}</summary>
+          <div className="stack-sm">
+            <CheckBody check={check} expert={expert} />
+          </div>
+        </details>
+      ))}
+    </div>
+  );
+}
+
+/** Résumé d'un passage ; le hash de la révision n'apparaît qu'en mode Expert. */
+function checkSummary(check: GenerationCheckDto, expert: boolean): string {
+  const text = expert
+    ? t('generation.check', {
+        round: check.round,
+        status: t(`generation.checkStatus.${check.status}`),
+        commit: check.revision,
+      })
+    : t('generation.checkSimple', {
+        round: check.round,
+        status: t(`generation.checkStatus.${check.status}`),
+      });
+  return check.simulated ? `${text} (${t('generation.checkSimulated')})` : text;
+}
+
+function CheckBody({ check, expert }: { check: GenerationCheckDto; expert: boolean }) {
+  return (
+    <>
+      {check.steps.length > 0 ? (
+        <DataTable caption={t('generation.checkTableCaption', { round: check.round })}>
+          <thead>
+            <tr>
+              <th scope="col">{t('generation.checkColumns.control')}</th>
+              <th scope="col">{t('generation.checkColumns.result')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {check.steps.map((step, index) => {
+              const failed = step.status !== 'passed' && step.status !== 'skipped';
+              return (
+                <tr
+                  key={`${check.round}-${step.command}-${step.script ?? ''}-${index}`}
+                  data-testid="generation-check-step"
+                  data-status={step.status}
+                  className={failed ? 'check-step check-step--failed' : 'check-step'}
+                >
+                  <th scope="row">
+                    {stepLabel(step)}
+                    {expert ? (
+                      <span className="muted small mono"> ({step.script ?? step.command})</span>
+                    ) : null}
+                  </th>
+                  <td>
+                    <StatusBadge tone={stepTone(step.status)}>
+                      {t(`generation.stepStatus.${step.status}`)}
+                    </StatusBadge>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </DataTable>
+      ) : null}
+      {check.findings.length > 0 ? (
+        <div data-testid="generation-check-findings">
+          <p className="small">{t('generation.findingsHeading')}</p>
+          <ul className="plain small muted">
+            {check.findings.map((finding, index) => (
+              <li key={`${check.round}-f${index}`}>
+                <FindingLine finding={finding} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {check.missingDependencies.length > 0 ? (
+        <p className="small muted">
+          {t('generation.missingDependencies', {
+            list: check.missingDependencies.map((dep) => `${dep.name}@${dep.version}`).join(', '),
+          })}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+function stepLabel(step: GenerationCheckStepDto): string {
+  return categoryLabel(step.category ?? 'build');
+}
+
+function stepTone(status: GenerationCheckStepDto['status']): BadgeTone {
+  if (status === 'passed') return 'success';
+  if (status === 'skipped') return 'neutral';
+  return 'danger';
+}
+
 function FindingLine({ finding }: { finding: GenerationCheckFindingDto }) {
   const where = findingWhere(finding);
   return (

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type {
   MockupDocumentDto,
   MockupScreenDto,
@@ -9,7 +9,15 @@ import type {
   SubmissionKind,
 } from '@processia/contracts';
 import { t } from '@processia/i18n';
-import { Button, DataTable, Notice, ProgressMeter, StatusBadge, showToast } from '@processia/ui';
+import {
+  Button,
+  DataTable,
+  Dialog,
+  Notice,
+  ProgressMeter,
+  StatusBadge,
+  showToast,
+} from '@processia/ui';
 import { ApiRequestError } from '../../lib/api';
 import { useCollab } from '../../lib/collab';
 import { endpoints } from '../../lib/endpoints';
@@ -32,6 +40,21 @@ type Preview =
   | { status: 'error'; message: string }
   | { status: 'ready'; document: MockupDocumentDto };
 
+/** Même point de rupture que `.mockups-layout` (globals.css) : en dessous, l'aperçu est un dialogue. */
+const NARROW_QUERY = '(max-width: 1000px)';
+
+function useNarrowScreen(): boolean {
+  return useSyncExternalStore(
+    (notify) => {
+      const query = window.matchMedia(NARROW_QUERY);
+      query.addEventListener('change', notify);
+      return () => query.removeEventListener('change', notify);
+    },
+    () => window.matchMedia(NARROW_QUERY).matches,
+    () => false,
+  );
+}
+
 const DESIGN: SubmissionKind = 'app_design';
 const WATCHED = ['app_mockup'] as const;
 
@@ -49,6 +72,7 @@ export function MockupsPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview>({ status: 'idle' });
   const reloadRef = useRef<() => Promise<void>>(async () => {});
+  const narrow = useNarrowScreen();
 
   const { runs, track } = useGuidedRuns(missionId, WATCHED, ({ run, mine }) => {
     void reloadRef.current();
@@ -88,6 +112,12 @@ export function MockupsPage() {
   const overview = loaded.status === 'ready' ? loaded.overview : null;
   const selected = overview?.screens.find((s) => s.screenId === selectedId) ?? null;
   const selectedState = selected?.state ?? null;
+
+  // Sur grand écran, choisir un écran place le focus sur le titre de l'aperçu (panneau voisin).
+  useEffect(() => {
+    if (narrow || selectedId === null) return;
+    document.getElementById('mockups-preview')?.focus();
+  }, [narrow, selectedId]);
 
   // L'aperçu se relit quand l'écran choisi change ou que sa maquette vient d'être régénérée.
   useEffect(() => {
@@ -237,79 +267,120 @@ export function MockupsPage() {
             )}
           </section>
 
-          <section className="stack-sm" aria-labelledby="mockups-list">
-            <h2 id="mockups-list" className="h4">
-              {t('mockups.listLabel')}
-            </h2>
-            <DataTable caption={t('mockups.listLabel')}>
-              <thead>
-                <tr>
-                  <th scope="col">{t('mockups.columns.code')}</th>
-                  <th scope="col">{t('mockups.columns.label')}</th>
-                  <th scope="col">{t('mockups.columns.type')}</th>
-                  <th scope="col">{t('mockups.columns.roles')}</th>
-                  <th scope="col">{t('mockups.columns.origin')}</th>
-                  <th scope="col">{t('mockups.columns.state')}</th>
-                  <th scope="col">{t('mockups.columns.action')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {overview.screens.map((screen) => (
-                  <ScreenRow
-                    key={screen.screenId}
-                    screen={screen}
-                    selected={screen.screenId === selectedId}
-                    onSelect={() => setSelectedId(screen.screenId)}
-                  />
-                ))}
-              </tbody>
-            </DataTable>
-          </section>
-
-          <section className="stack-sm" aria-labelledby="mockups-preview" aria-live="polite">
-            {selected === null ? (
-              <p className="muted">{t('mockups.selectScreen')}</p>
-            ) : (
-              <>
-                <h2 id="mockups-preview" className="h4" tabIndex={-1}>
-                  {t('mockups.previewHeading', { code: selected.code, label: selected.label })}
-                </h2>
-                {selected.state === 'missing' ? (
-                  <p className="muted">{t('mockups.noPreview')}</p>
-                ) : null}
-                {selected.state === 'error' ? (
-                  <div data-testid="mockup-unsafe">
-                    <Notice tone="danger" role="alert">
-                      {t('mockups.unsafePreview')}
-                    </Notice>
-                  </div>
-                ) : null}
-                {selected.state === 'outdated' ? (
-                  <Notice tone="warning">{t('mockups.state.outdated')}</Notice>
-                ) : null}
-                {preview.status === 'loading' ? (
-                  <p role="status">{t('mockups.previewLoading')}</p>
-                ) : null}
-                {preview.status === 'error' ? (
-                  <Notice tone="danger" role="alert">
-                    {preview.message}
-                  </Notice>
-                ) : null}
-                {preview.status === 'ready' ? (
-                  <>
-                    <p className="muted small">{t('mockups.previewHint')}</p>
-                    <MockupFrame
-                      html={preview.document.html}
-                      title={t('mockups.frameTitle', {
-                        code: preview.document.code,
-                        label: preview.document.label,
-                      })}
+          <div className="mockups-layout">
+            <section className="stack-sm mockups-list" aria-labelledby="mockups-list">
+              <h2 id="mockups-list" className="h4">
+                {t('mockups.listLabel')}
+              </h2>
+              <DataTable caption={t('mockups.listLabel')}>
+                <thead>
+                  <tr>
+                    <th scope="col">{t('mockups.columns.code')}</th>
+                    <th scope="col">{t('mockups.columns.label')}</th>
+                    <th scope="col" className="mockups-extra">
+                      {t('mockups.columns.type')}
+                    </th>
+                    <th scope="col" className="mockups-extra">
+                      {t('mockups.columns.roles')}
+                    </th>
+                    <th scope="col" className="mockups-extra">
+                      {t('mockups.columns.origin')}
+                    </th>
+                    <th scope="col">{t('mockups.columns.state')}</th>
+                    <th scope="col">{t('mockups.columns.action')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {overview.screens.map((screen) => (
+                    <ScreenRow
+                      key={screen.screenId}
+                      screen={screen}
+                      selected={screen.screenId === selectedId}
+                      onSelect={() => setSelectedId(screen.screenId)}
                     />
+                  ))}
+                </tbody>
+              </DataTable>
+            </section>
+
+            {narrow ? (
+              <Dialog
+                title={
+                  selected === null
+                    ? ''
+                    : t('mockups.previewHeading', { code: selected.code, label: selected.label })
+                }
+                isOpen={selected !== null}
+                onOpenChange={(open) => {
+                  if (!open) setSelectedId(null);
+                }}
+              >
+                {selected === null ? null : previewBody(selected, preview)}
+              </Dialog>
+            ) : (
+              <section
+                className="stack-sm mockups-preview"
+                aria-labelledby="mockups-preview"
+                data-testid="mockups-preview"
+              >
+                {selected === null ? (
+                  <p className="muted">{t('mockups.selectScreen')}</p>
+                ) : (
+                  <>
+                    <h2 id="mockups-preview" className="h4" tabIndex={-1}>
+                      {t('mockups.previewHeading', { code: selected.code, label: selected.label })}
+                    </h2>
+                    {previewBody(selected, preview)}
                   </>
-                ) : null}
-              </>
+                )}
+              </section>
             )}
-          </section>
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/** Contenu de l'aperçu (panneau ou dialogue) : les colonnes masquées sur téléphone y figurent. */
+function previewBody(selected: MockupScreenDto, preview: Preview) {
+  return (
+    <div className="stack-sm">
+      <dl className="mockups-meta small">
+        <dt>{t('mockups.columns.type')}</dt>
+        <dd>{t(`mockups.type.${selected.type as 'list'}`)}</dd>
+        <dt>{t('mockups.columns.roles')}</dt>
+        <dd>{selected.roles.join(', ')}</dd>
+        <dt>{t('mockups.columns.origin')}</dt>
+        <dd>{selected.fromCodes.join(', ')}</dd>
+      </dl>
+      {selected.state === 'missing' ? <p className="muted">{t('mockups.noPreview')}</p> : null}
+      {selected.state === 'error' ? (
+        <div data-testid="mockup-unsafe">
+          <Notice tone="danger" role="alert">
+            {t('mockups.unsafePreview')}
+          </Notice>
+        </div>
+      ) : null}
+      {selected.state === 'outdated' ? (
+        <Notice tone="warning">{t('mockups.state.outdated')}</Notice>
+      ) : null}
+      {preview.status === 'loading' ? <p role="status">{t('mockups.previewLoading')}</p> : null}
+      {preview.status === 'error' ? (
+        <Notice tone="danger" role="alert">
+          {preview.message}
+        </Notice>
+      ) : null}
+      {preview.status === 'ready' ? (
+        <>
+          <p className="muted small">{t('mockups.previewHint')}</p>
+          <MockupFrame
+            html={preview.document.html}
+            title={t('mockups.frameTitle', {
+              code: preview.document.code,
+              label: preview.document.label,
+            })}
+          />
         </>
       ) : null}
     </div>
@@ -334,12 +405,18 @@ function ScreenRow({
           ? 'danger'
           : 'neutral';
   return (
-    <tr data-testid="mockup-row" data-state={screen.state} aria-selected={selected}>
-      <th scope="row">{screen.code}</th>
+    <tr
+      data-testid="mockup-row"
+      data-state={screen.state}
+      aria-current={selected ? 'true' : undefined}
+    >
+      <th scope="row" className="mockups-code">
+        {screen.code}
+      </th>
       <td>{screen.label}</td>
-      <td>{t(`mockups.type.${screen.type as 'list'}`)}</td>
-      <td>{screen.roles.join(', ')}</td>
-      <td>{screen.fromCodes.join(', ')}</td>
+      <td className="mockups-extra">{t(`mockups.type.${screen.type as 'list'}`)}</td>
+      <td className="mockups-extra">{screen.roles.join(', ')}</td>
+      <td className="mockups-extra">{screen.fromCodes.join(', ')}</td>
       <td>
         <StatusBadge tone={tone}>{t(`mockups.state.${screen.state}`)}</StatusBadge>
       </td>
