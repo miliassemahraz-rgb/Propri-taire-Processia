@@ -424,6 +424,27 @@ test.describe('Maquettes et validation de la conception', () => {
     await context.close();
   });
 
+  test('réduire la fenêtre après un choix sur bureau n’ouvre aucun dialogue', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const page = await context.newPage();
+    await loginAnyState(page, ACCOUNTS.consultantA);
+    await page.goto(`/missions/${missionId}/maquettes`);
+    const view = page.getByRole('button', { name: /Voir la maquette de SCR-01 Liste/ });
+    await expect(view).toBeVisible({ timeout: 30_000 });
+    await view.click();
+    await expect(page.getByTestId('mockups-preview')).toBeVisible();
+    await page.setViewportSize({ width: 375, height: 800 });
+    await expect(page.getByTestId('mockups-preview')).toHaveCount(0);
+    await page.waitForTimeout(500);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(
+      await page.evaluate(() => document.activeElement?.closest('[role="dialog"]') ?? null),
+    ).toBe(null);
+    await context.close();
+  });
+
   test('mise en page : pas de défilement horizontal à 375, 768 et 1440 px', async ({ browser }) => {
     for (const width of [375, 768, 1440]) {
       for (const consultantView of [true, false]) {
