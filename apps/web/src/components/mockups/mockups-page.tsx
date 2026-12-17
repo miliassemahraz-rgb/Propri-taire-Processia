@@ -73,6 +73,8 @@ export function MockupsPage() {
   const [preview, setPreview] = useState<Preview>({ status: 'idle' });
   const reloadRef = useRef<() => Promise<void>>(async () => {});
   const narrow = useNarrowScreen();
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [focusPending, setFocusPending] = useState(false);
 
   const { runs, track } = useGuidedRuns(missionId, WATCHED, ({ run, mine }) => {
     void reloadRef.current();
@@ -113,11 +115,17 @@ export function MockupsPage() {
   const selected = overview?.screens.find((s) => s.screenId === selectedId) ?? null;
   const selectedState = selected?.state ?? null;
 
-  // Sur grand écran, choisir un écran place le focus sur le titre de l'aperçu (panneau voisin).
+  // Un changement de largeur ne rouvre jamais le dialogue : il ne s'ouvre que sur un choix explicite.
   useEffect(() => {
-    if (narrow || selectedId === null) return;
+    setDialogOpen(false);
+  }, [narrow]);
+
+  // Sur grand écran, le choix d'un écran (et lui seul) place le focus sur le titre de l'aperçu.
+  useEffect(() => {
+    if (!focusPending) return;
+    setFocusPending(false);
     document.getElementById('mockups-preview')?.focus();
-  }, [narrow, selectedId]);
+  }, [focusPending]);
 
   // L'aperçu se relit quand l'écran choisi change ou que sa maquette vient d'être régénérée.
   useEffect(() => {
@@ -296,7 +304,11 @@ export function MockupsPage() {
                       key={screen.screenId}
                       screen={screen}
                       selected={screen.screenId === selectedId}
-                      onSelect={() => setSelectedId(screen.screenId)}
+                      onSelect={() => {
+                        setSelectedId(screen.screenId);
+                        if (narrow) setDialogOpen(true);
+                        else setFocusPending(true);
+                      }}
                     />
                   ))}
                 </tbody>
@@ -310,10 +322,8 @@ export function MockupsPage() {
                     ? ''
                     : t('mockups.previewHeading', { code: selected.code, label: selected.label })
                 }
-                isOpen={selected !== null}
-                onOpenChange={(open) => {
-                  if (!open) setSelectedId(null);
-                }}
+                isOpen={dialogOpen && selected !== null}
+                onOpenChange={setDialogOpen}
               >
                 {selected === null ? null : previewBody(selected, preview)}
               </Dialog>

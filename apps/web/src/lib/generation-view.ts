@@ -42,3 +42,39 @@ export function findingWhere(
     ? t('generation.finding.atFile', { path: finding.path })
     : t('generation.finding.atLine', { path: finding.path, line: finding.line });
 }
+
+interface LabelledStep {
+  command: string;
+  script: string | null;
+  category: string | null;
+}
+
+/**
+ * Libellés lisibles des étapes d'un passage, distincts entre eux : la catégorie (ou, sans catégorie,
+ * le script ou la commande) ; si plusieurs étapes partagent un libellé, le script ou la commande
+ * est ajouté entre parenthèses, et à défaut un numéro.
+ */
+export function stepLabels(
+  steps: readonly LabelledStep[],
+  categoryLabel: (category: string) => string,
+): string[] {
+  const bases = steps.map((s) =>
+    s.category === null ? (s.script ?? s.command) : categoryLabel(s.category),
+  );
+  const seen = new Map<string, number>();
+  for (const base of bases) seen.set(base, (seen.get(base) ?? 0) + 1);
+  const withName = bases.map((base, i) => {
+    const step = steps[i];
+    const name = step === undefined ? base : (step.script ?? step.command);
+    return (seen.get(base) ?? 0) > 1 && name !== base ? `${base} (${name})` : base;
+  });
+  const counts = new Map<string, number>();
+  for (const label of withName) counts.set(label, (counts.get(label) ?? 0) + 1);
+  const index = new Map<string, number>();
+  return withName.map((label) => {
+    if ((counts.get(label) ?? 0) <= 1) return label;
+    const n = (index.get(label) ?? 0) + 1;
+    index.set(label, n);
+    return `${label} (${n})`;
+  });
+}

@@ -35,6 +35,7 @@ import {
   findingWhere,
   keyedValue,
   reviewKey,
+  stepLabels,
   type Keyed,
 } from '../lib/generation-view';
 import { useMission } from './mission-frame';
@@ -835,6 +836,7 @@ function checkSummary(check: GenerationCheckDto, expert: boolean): string {
 }
 
 function CheckBody({ check, expert }: { check: GenerationCheckDto; expert: boolean }) {
+  const labels = stepLabels(check.steps, categoryLabel);
   return (
     <>
       {check.steps.length > 0 ? (
@@ -847,6 +849,7 @@ function CheckBody({ check, expert }: { check: GenerationCheckDto; expert: boole
           </thead>
           <tbody>
             {check.steps.map((step, index) => {
+              const label = labels[index];
               const failed = step.status !== 'passed' && step.status !== 'skipped';
               return (
                 <tr
@@ -856,8 +859,8 @@ function CheckBody({ check, expert }: { check: GenerationCheckDto; expert: boole
                   className={failed ? 'check-step check-step--failed' : 'check-step'}
                 >
                   <th scope="row">
-                    {stepLabel(step)}
-                    {expert ? (
+                    {label}
+                    {expert && step.category !== null ? (
                       <span className="muted small mono"> ({step.script ?? step.command})</span>
                     ) : null}
                   </th>
@@ -893,10 +896,6 @@ function CheckBody({ check, expert }: { check: GenerationCheckDto; expert: boole
       ) : null}
     </>
   );
-}
-
-function stepLabel(step: GenerationCheckStepDto): string {
-  return categoryLabel(step.category ?? 'build');
 }
 
 function stepTone(status: GenerationCheckStepDto['status']): BadgeTone {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findingText, findingWhere, keyedValue, reviewKey } from './generation-view';
+import { findingText, findingWhere, keyedValue, reviewKey, stepLabels } from './generation-view';
 
 describe('clé de la révision relue (différence ouverte, acquittement)', () => {
   it('change avec la génération et avec la révision relue', () => {
@@ -37,5 +37,43 @@ describe('texte des constats des contrôles', () => {
     expect(findingWhere({ path: null, line: null })).toBeNull();
     expect(findingWhere({ path: 'a.ts', line: null })).toBe('a.ts');
     expect(findingWhere({ path: 'a.ts', line: 3 })).toBe('a.ts, ligne 3');
+  });
+});
+
+describe('libellés des étapes de contrôle', () => {
+  const label = (c: string): string => `cat:${c}`;
+  it('utilise la catégorie, ou le script puis la commande sans catégorie', () => {
+    expect(
+      stepLabels(
+        [
+          { command: 'run', script: 'lint', category: 'lint' },
+          { command: 'run', script: 'check:sast', category: null },
+          { command: 'build', script: null, category: null },
+        ],
+        label,
+      ),
+    ).toEqual(['cat:lint', 'check:sast', 'build']);
+  });
+  it('distingue deux étapes de même catégorie par leur script', () => {
+    expect(
+      stepLabels(
+        [
+          { command: 'run', script: 'test', category: 'tests' },
+          { command: 'run', script: 'test:int', category: 'tests' },
+        ],
+        label,
+      ),
+    ).toEqual(['cat:tests (test)', 'cat:tests (test:int)']);
+  });
+  it('numérote à défaut de nom distinct', () => {
+    expect(
+      stepLabels(
+        [
+          { command: 'test', script: null, category: 'tests' },
+          { command: 'test', script: null, category: 'tests' },
+        ],
+        label,
+      ),
+    ).toEqual(['cat:tests (test) (1)', 'cat:tests (test) (2)']);
   });
 });
