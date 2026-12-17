@@ -176,6 +176,30 @@ describe('WP-30 : maquettes, validation de la conception, verrou de la générat
     expect(after.rows[0].n).toBe(before.rows[0].n);
   }, 60_000);
 
+  it('« Voir » un écran modifié depuis : la dernière maquette est servie, marquée périmée', async () => {
+    const screen = (await overview()).screens[0]!;
+    const rename = (label: string) =>
+      admin.query(
+        `update app_model_versions set snapshot = jsonb_set(snapshot, array['elements', $2::text, 'label'], to_jsonb($3::text))
+         where mission_id = $1 and version = 1`,
+        [MISSION, screen.screenId, label],
+      );
+    await rename('Écran modifié depuis');
+    try {
+      const dto = await overview();
+      expect(dto.screens.find((s) => s.screenId === screen.screenId)?.state).toBe('outdated');
+      const res = await consultant.call('GET', `${mockups}/${screen.screenId}`);
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      const doc = res.body as MockupDocumentDto;
+      expect(doc.outdated).toBe(true);
+      expect(doc.html).toContain('<html');
+    } finally {
+      await rename(screen.label);
+    }
+    const back = await consultant.call('GET', `${mockups}/${screen.screenId}`);
+    expect((back.body as MockupDocumentDto).outdated).toBeUndefined();
+  });
+
   it('soumet la conception : version figée, maquettes jointes', async () => {
     const preview = (await consultant.call('GET', `${base}/submissions/preview?kind=app_design`))
       .body as SubmissionPreviewDto;

@@ -163,6 +163,13 @@ export class MockupService implements OnModuleInit {
         set.add(row.digest);
         byScreen.set(row.screenId, set);
       }
+      const [run] = await tx
+        .select()
+        .from(analysisRuns)
+        .where(eq(analysisRuns.kind, APP_MOCKUP_RUN_KIND))
+        .orderBy(desc(analysisRuns.createdAt))
+        .limit(1);
+      const unsafeCodes = new Set(unsafeCodesOf(run?.error));
       const screens: MockupScreenDto[] = targets.map((target) => {
         const digests = byScreen.get(target.id);
         const element = model.elements[target.id];
@@ -181,16 +188,15 @@ export class MockupService implements OnModuleInit {
           fromCodes: [...new Set(fromCodes)].sort((a, b) =>
             a.localeCompare(b, 'fr', { numeric: true }),
           ),
-          state:
-            digests === undefined ? 'missing' : digests.has(target.digest) ? 'ready' : 'outdated',
+          state: digests?.has(target.digest)
+            ? 'ready'
+            : unsafeCodes.has(target.code)
+              ? 'error'
+              : digests === undefined
+                ? 'missing'
+                : 'outdated',
         };
       });
-      const [run] = await tx
-        .select()
-        .from(analysisRuns)
-        .where(eq(analysisRuns.kind, APP_MOCKUP_RUN_KIND))
-        .orderBy(desc(analysisRuns.createdAt))
-        .limit(1);
       const [submission] = await tx
         .select()
         .from(validationSubmissions)
@@ -240,7 +246,10 @@ export class MockupService implements OnModuleInit {
     });
   }
 
-  /** Maquette à jour d'un écran (la plus récente dont l'empreinte est celle de l'écran). */
+  /**
+   * Maquette d'un écran : la plus récente dont l'empreinte est celle de l'écran ; à défaut (écran
+   * modifié depuis), la dernière maquette de l'écran, marquée `outdated`.
+   */
   async current(ctx: MissionContext, screenId: string): Promise<MockupDocumentDto> {
     return ctx.run(async (tx) => {
       const { model } = await this.apps.getModel(tx, ctx.missionId);
@@ -252,8 +261,15 @@ export class MockupService implements OnModuleInit {
         .where(and(eq(appMockups.screenId, screenId), eq(appMockups.digest, target.digest)))
         .orderBy(desc(appMockups.modelVersion))
         .limit(1);
-      if (row === undefined) throw new AuthError('NOT_FOUND');
-      return toDocument(row, target.label);
+      if (row !== undefined) return toDocument(row, target.label);
+      const [latest] = await tx
+        .select()
+        .from(appMockups)
+        .where(eq(appMockups.screenId, screenId))
+        .orderBy(desc(appMockups.modelVersion), desc(appMockups.createdAt))
+        .limit(1);
+      if (latest === undefined) throw new AuthError('NOT_FOUND');
+      return { ...toDocument(latest, target.label), outdated: true };
     });
   }
 
@@ -397,13 +413,9 @@ export class MockupService implements OnModuleInit {
         await patch({ progress: 5 + Math.round(((index + 1) / batches.length) * 85) });
       }
 
+      const { rendered, unsafe } = renderMockupBatch(branding, todo, produced);
       await withMission(this.db, missionId, async (tx) => {
-        for (const target of todo) {
-          const made = produced.get(target.id);
-          if (made === undefined) continue;
-          const html = renderMockupHtml({ branding, screen: target.input, content: made.content });
-          const problems = mockupHtmlProblems(html);
-          if (problems.length > 0) throw new Error('MOCKUP_UNSAFE');
+        for (const { target, made, html } of rendered) {
           await tx
             .insert(appMockups)
             .values({
@@ -424,20 +436,62 @@ export class MockupService implements OnModuleInit {
         }
         await this.freeze(tx, missionId, version, model);
       });
-      await patch({ status: 'succeeded', progress: 100, resultVersion: version, error: null });
+      await patch({
+        status: 'succeeded',
+        progress: 100,
+        resultVersion: version,
+        error: unsafe.length === 0 ? null : `${MOCKUP_UNSAFE_PREFIX}${unsafe.join(',')}`,
+      });
     } catch (error) {
       const code =
         error instanceof AiError
           ? error.code
-          : error instanceof Error && error.message === 'MOCKUP_UNSAFE'
-            ? 'MOCKUP_UNSAFE'
-            : error instanceof AuthError
-              ? error.code
-              : 'UNKNOWN';
+          : error instanceof AuthError
+            ? error.code
+            : 'UNKNOWN';
       this.logger.error(`Maquettes ${runId} en échec : ${code}`);
       await patch({ status: 'failed', progress: 100, error: code });
     }
   }
+}
+
+/** Préfixe de l'erreur d'une production qui a écarté des écrans non sûrs (suivi des codes d'écran). */
+export const MOCKUP_UNSAFE_PREFIX = 'MOCKUP_UNSAFE:';
+
+/**
+ * Rend les écrans produits. Un écran dont le document ne passe pas le contrôle de sûreté est écarté
+ * et signalé (`unsafe`, par code) sans empêcher les autres d'être enregistrés.
+ */
+export function renderMockupBatch(
+  branding: MockupBranding,
+  todo: MockupTarget[],
+  produced: Map<string, { content: MockupScreenContent; aiCallId: string | null }>,
+  check: (html: string) => string[] = mockupHtmlProblems,
+): {
+  rendered: {
+    target: MockupTarget;
+    made: { content: MockupScreenContent; aiCallId: string | null };
+    html: string;
+  }[];
+  unsafe: string[];
+} {
+  const rendered: ReturnType<typeof renderMockupBatch>['rendered'] = [];
+  const unsafe: string[] = [];
+  for (const target of todo) {
+    const made = produced.get(target.id);
+    if (made === undefined) continue;
+    const html = renderMockupHtml({ branding, screen: target.input, content: made.content });
+    if (check(html).length > 0) unsafe.push(target.code);
+    else rendered.push({ target, made, html });
+  }
+  return { rendered, unsafe };
+}
+
+/** Codes d'écran écartés par la dernière production (voir `MOCKUP_UNSAFE_PREFIX`). */
+export function unsafeCodesOf(error: string | null | undefined): string[] {
+  return error?.startsWith(MOCKUP_UNSAFE_PREFIX) === true
+    ? error.slice(MOCKUP_UNSAFE_PREFIX.length).split(',').filter(Boolean)
+    : [];
 }
 
 export function toDocument(row: MockupRow, label: string): MockupDocumentDto {

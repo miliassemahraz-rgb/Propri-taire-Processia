@@ -130,6 +130,8 @@ export interface MockupDocumentDto {
   label: string;
   modelVersion: number;
   html: string;
+  /** Aperçu de la dernière maquette d'un écran modifié depuis (jamais sur une version figée). */
+  outdated?: boolean;
 }
 
 export interface ValidateSubmissionResult {
