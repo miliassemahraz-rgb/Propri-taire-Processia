@@ -184,7 +184,7 @@ describe('migrations et rôles', () => {
     await migrateDatabase(urls);
     await migrateDatabase(urls);
     expect(await applied()).toBe(before);
-    expect(before).toBe(11);
+    expect(before).toBe(12);
   });
 
   it("l'application utilise un rôle non propriétaire, sans SUPERUSER ni BYPASSRLS", async () => {

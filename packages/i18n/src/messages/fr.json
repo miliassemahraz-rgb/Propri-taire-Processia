@@ -2726,7 +2726,8 @@
     "state": {
       "ready": "À jour",
       "outdated": "À régénérer",
-      "missing": "Manquante"
+      "missing": "Manquante",
+      "error": "En erreur"
     },
     "type": {
       "list": "Liste",
@@ -2742,6 +2743,7 @@
     "frameTitle": "Maquette de l’écran {code} {label}",
     "selectScreen": "Choisissez un écran pour voir sa maquette.",
     "noPreview": "Pas encore de maquette pour cet écran.",
+    "unsafePreview": "La maquette de cet écran a été écartée : son document n'a pas passé le contrôle de sûreté. Relancez la production ; les autres écrans ne sont pas touchés.",
     "previewLoading": "Chargement de la maquette…",
     "designHeading": "Validation de la conception",
     "designNone": "La conception n’a pas encore été soumise au validateur.",

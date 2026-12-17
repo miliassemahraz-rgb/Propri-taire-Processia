@@ -11,7 +11,12 @@ import { buildPilotAppModel, pilotMockupScenario } from '@processia/test-fixture
 import { beforeAll, describe, expect, it } from 'vitest';
 import { buildPilotToBe } from '../testing/pilot-tobe.js';
 import { appDesignScope, designBlocker } from './design-scope.js';
-import { mockupTargets } from './mockup.service.js';
+import {
+  MOCKUP_UNSAFE_PREFIX,
+  mockupTargets,
+  renderMockupBatch,
+  unsafeCodesOf,
+} from './mockup.service.js';
 
 /**
  * Critères de WP-30 sans base : chaque écran du pilote (P03 à P06 et P10) reçoit une maquette
@@ -114,6 +119,41 @@ describe('rendu des maquettes', () => {
     ).toBeGreaterThan(0);
     expect(mockupHtmlProblems('<a onclick="x()">a</a>').length).toBeGreaterThan(0);
     expect(mockupHtmlProblems('<img src="https://example.test/a.png">').length).toBeGreaterThan(0);
+    expect(mockupHtmlProblems("<a href='javascript:x()'>a</a>").length).toBeGreaterThan(0);
+    expect(
+      mockupHtmlProblems('<p style="background:url(https://x.test/a)">a</p>').length,
+    ).toBeGreaterThan(0);
+  });
+
+  it('le contrôle ne signale pas un texte ou une valeur d’attribut qui ressemble à du code', () => {
+    const { branding, targets } = mockupTargets(app);
+    const base = renderMockupHtml({
+      branding,
+      screen: targets[0]!.input,
+      content: { code: 'X', intro: '', emptyMessage: '', actions: [], rows: [] },
+    });
+    const withText = base.replace(
+      '<main>',
+      '<main><input type="text" value="Accès onglet=Profil" readonly><p>onclick=1 @import javascript: &lt;script&gt;</p>',
+    );
+    expect(mockupHtmlProblems(withText)).toEqual([]);
+    const bad = base.replace('<main>', '<main><input value="x" onfocus="y()">');
+    expect(mockupHtmlProblems(bad)).toEqual(['gestionnaire d’événement']);
+  });
+
+  it('un écran à un seul rôle, ou sans rôle, reste visible (aucune vue masquée sans radio)', () => {
+    const { branding, targets } = mockupTargets(app);
+    const target = targets.find((t) => t.input.roles.length >= 1)!;
+    const { content } = fakeContent([target]);
+    const normalized = normalizeMockupContent(content.screens[0], target.input);
+    for (const roles of [target.input.roles.slice(0, 1), []]) {
+      const input = { ...target.input, roles };
+      const html = renderMockupHtml({ branding, screen: input, content: normalized });
+      // Les vues sont masquées par défaut : la vue unique doit être rendue visible sans radio.
+      expect(html).toContain('<div class="stage single">');
+      expect(html).toContain('.stage.single .view{display:block}');
+      expect(html).not.toContain('class="rs r0"');
+    }
   });
 
   it('est déterministe', () => {
@@ -154,5 +194,39 @@ describe('contrôle de la conception avant soumission', () => {
     expect(scope.errorCount).toBe(0);
     expect(designBlocker(scope)).toBeNull();
     expect(designBlocker(appDesignScope(app, toBe, new Set()))).toBe('MOCKUPS_MISSING');
+  });
+});
+
+describe('lot de maquettes avec un écran non sûr', () => {
+  it('écarte et signale seulement l’écran en cause, sans perdre les autres', () => {
+    const { branding, targets } = mockupTargets(app);
+    const { content } = fakeContent(targets);
+    const produced = new Map(
+      targets.map((t) => [
+        t.id,
+        {
+          content: normalizeMockupContent(
+            content.screens.find((s) => s.code === t.code),
+            t.input,
+          ),
+          aiCallId: null,
+        },
+      ]),
+    );
+    expect(targets.length).toBeGreaterThan(2);
+    const bad = targets[1]!;
+    // Le rendu réel est sûr : on force le contrôle à refuser un seul écran.
+    const { rendered, unsafe } = renderMockupBatch(branding, targets, produced, (html) =>
+      html.includes(`<title>${escapeHtml(`${branding.appName} : ${bad.label}`)}</title>`)
+        ? ['balise script']
+        : [],
+    );
+    expect(unsafe).toEqual([bad.code]);
+    expect(rendered.map((r) => r.target.code)).toEqual(
+      targets.filter((t) => t.code !== bad.code).map((t) => t.code),
+    );
+    expect(unsafeCodesOf(`${MOCKUP_UNSAFE_PREFIX}${unsafe.join(',')}`)).toEqual([bad.code]);
+    expect(unsafeCodesOf(null)).toEqual([]);
+    expect(unsafeCodesOf('UNKNOWN')).toEqual([]);
   });
 });

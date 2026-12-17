@@ -165,7 +165,8 @@ export interface ApplyAppProposalResult {
 export const APP_MOCKUP_RUN_KIND = 'app_mockup' as const;
 
 /** `ready` : maquette à jour ; `outdated` : l'écran a changé depuis sa maquette ; `missing` : jamais produite. */
-export type MockupState = 'ready' | 'outdated' | 'missing';
+/** `error` : la dernière production a écarté l'écran (document non sûr) ; à régénérer. */
+export type MockupState = 'ready' | 'outdated' | 'missing' | 'error';
 
 export interface MockupScreenDto {
   screenId: string;

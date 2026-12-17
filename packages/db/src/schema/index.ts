@@ -548,6 +548,7 @@ export const validationSubmissions = pgTable(
     decidedBy: uuid('decided_by').references(() => users.id),
     decidedAt: tstz('decided_at'),
     comment: text('comment'),
+    refusalReason: text('refusal_reason'),
   },
   (t) => [uniqueIndex('validation_submissions_round_uq').on(t.missionId, t.kind, t.round)],
 );

@@ -466,6 +466,23 @@ export class SubmissionsService {
     });
   }
 
+  /**
+   * Verrous d'une décision (valider, refuser, retirer), dans un ordre unique : le modèle de
+   * l'application d'abord (soumission `app_design`), puis la mission. Rend la soumission relue
+   * après les verrous : son statut est celui qui fait foi.
+   */
+  private async lockForDecision(
+    tx: MissionTx,
+    missionId: string,
+    id: string,
+    viewer: Viewer,
+  ): Promise<{ row: SubmissionRow; head: number }> {
+    const first = await this.load(tx, id, viewer);
+    if (first.kind === 'app_design') await this.apps.lockHead(tx, missionId);
+    const head = await this.models.lockHead(tx, missionId);
+    return { row: await this.load(tx, id, viewer), head };
+  }
+
   /** Retire une soumission en cours (le consultant la reprend avant la décision du validateur). */
   async withdraw(
     ctx: MissionContext,
@@ -474,14 +491,14 @@ export class SubmissionsService {
   ): Promise<SubmissionDto> {
     const viewer: Viewer = { userId: user.id, isValidator: false };
     return ctx.run(async (tx) => {
-      await this.models.lockHead(tx, ctx.missionId);
-      const row = await this.load(tx, id, viewer);
+      const { row } = await this.lockForDecision(tx, ctx.missionId, id, viewer);
       if (row.status !== 'submitted') throw new AuthError('CONFLICT', { reason: 'NOT_SUBMITTED' });
       const [updated] = await tx
         .update(validationSubmissions)
         .set({ status: 'withdrawn' })
-        .where(eq(validationSubmissions.id, id))
+        .where(and(eq(validationSubmissions.id, id), eq(validationSubmissions.status, 'submitted')))
         .returning();
+      if (updated === undefined) throw new AuthError('CONFLICT', { reason: 'NOT_SUBMITTED' });
       await this.notifications.create(tx, {
         userIds: await this.memberIds(tx, ctx.missionId, ['validator']),
         missionId: ctx.missionId,
@@ -515,8 +532,7 @@ export class SubmissionsService {
   ): Promise<ValidateSubmissionResult> {
     const viewer: Viewer = { userId: user.id, isValidator: true };
     return ctx.run(async (tx) => {
-      const head = await this.models.lockHead(tx, ctx.missionId);
-      const row = await this.load(tx, id, viewer);
+      const { row, head } = await this.lockForDecision(tx, ctx.missionId, id, viewer);
       if (row.status !== 'submitted') throw new AuthError('CONFLICT', { reason: 'NOT_SUBMITTED' });
       const kind = row.kind as SubmissionKind;
       if (kind === 'to_be') throw new AuthError('CONFLICT', { reason: 'DECIDE_PER_ELEMENT' });
@@ -582,8 +598,11 @@ export class SubmissionsService {
           decidedAt: this.clock.now(),
           ...(comment === undefined || comment === '' ? {} : { comment }),
         })
-        .where(eq(validationSubmissions.id, row.id))
+        .where(
+          and(eq(validationSubmissions.id, row.id), eq(validationSubmissions.status, 'submitted')),
+        )
         .returning();
+      if (updated === undefined) throw new AuthError('CONFLICT', { reason: 'NOT_SUBMITTED' });
 
       const [mission] = await tx
         .select({ phase: missions.phase })
@@ -631,6 +650,9 @@ export class SubmissionsService {
   ): Promise<{ runId: string; modelVersion: number }> {
     const row = await ctx.run((tx) => this.load(tx, id, viewer));
     if (row.status === 'withdrawn') throw new AuthError('NOT_FOUND');
+    // Les exports décrivent le modèle métier : ils n'ont pas de sens pour la conception.
+    if (row.kind === 'app_design')
+      throw new AuthError('CONFLICT', { reason: 'EXPORT_UNSUPPORTED' });
     const attached = await ctx.run(async (tx) =>
       row.artifactIds.length === 0
         ? []
@@ -661,16 +683,24 @@ export class SubmissionsService {
   ): Promise<SubmissionDto> {
     const viewer: Viewer = { userId: user.id, isValidator: true };
     return ctx.run(async (tx) => {
-      await this.apps.lockHead(tx, ctx.missionId);
-      const row = await this.load(tx, id, viewer);
+      const { row } = await this.lockForDecision(tx, ctx.missionId, id, viewer);
       if (row.status !== 'submitted') throw new AuthError('CONFLICT', { reason: 'NOT_SUBMITTED' });
       if (row.kind !== 'app_design')
         throw new AuthError('CONFLICT', { reason: 'REFUSAL_UNSUPPORTED' });
+      // Le motif a sa colonne : la note du consultant (`comment`) est conservée.
       const [updated] = await tx
         .update(validationSubmissions)
-        .set({ status: 'refused', decidedBy: user.id, decidedAt: this.clock.now(), comment })
-        .where(eq(validationSubmissions.id, row.id))
+        .set({
+          status: 'refused',
+          decidedBy: user.id,
+          decidedAt: this.clock.now(),
+          refusalReason: comment,
+        })
+        .where(
+          and(eq(validationSubmissions.id, row.id), eq(validationSubmissions.status, 'submitted')),
+        )
         .returning();
+      if (updated === undefined) throw new AuthError('CONFLICT', { reason: 'NOT_SUBMITTED' });
       await this.notifications.create(tx, {
         userIds: await this.memberIds(tx, ctx.missionId, ['manager', 'consultant']),
         missionId: ctx.missionId,
@@ -975,6 +1005,7 @@ export class SubmissionsService {
             : { id: row.decidedBy, name: names.get(row.decidedBy) ?? '' },
         decidedAt: row.decidedAt?.toISOString() ?? null,
         comment: row.comment,
+        refusalReason: row.refusalReason,
         exports,
         excludedCount: row.excludedHypothesisIds.length,
       };

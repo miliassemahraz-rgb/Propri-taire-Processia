@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useState } from 'react';
 import type { CommentTargetKind, SubmissionMockupDto } from '@processia/contracts';
 import { t } from '@processia/i18n';
@@ -10,7 +9,7 @@ import { errorMessage } from '../../lib/errors';
 import { formatDateTime, formatLongDate } from '../../lib/format';
 import { MockupFrame } from '../mockups/mockup-frame';
 import { CommentThread } from './comment-thread';
-import { ElementsTab, Loading, useFrozen, type PanelProps } from './dossier-panel';
+import { ElementsTab, Loading, TeamActions, useFrozen, type PanelProps } from './dossier-panel';
 
 const ELEMENT: CommentTargetKind = 'element';
 const SUBMISSION: CommentTargetKind = 'submission';
@@ -265,7 +264,7 @@ export function AppDesignPanel(props: PanelProps) {
               {t('validation.design.refusedBanner', {
                 date: formatLongDate(submission.decidedAt ?? submission.submittedAt),
                 name: submission.decidedBy?.name ?? '',
-                comment: submission.comment ?? '',
+                comment: submission.refusalReason ?? '',
               })}
             </Notice>
           </div>
@@ -284,14 +283,16 @@ export function AppDesignPanel(props: PanelProps) {
           <DecisionActions missionId={missionId} submission={submission} onChanged={onChanged} />
         ) : null}
         {!isValidator ? (
-          <div className="row">
-            <Link
-              href={`/missions/${missionId}/maquettes`}
-              className="pr-button pr-button--secondary"
-            >
-              {t('validation.design.teamGo')}
-            </Link>
-          </div>
+          <TeamActions
+            missionId={missionId}
+            submission={submission}
+            onChanged={onChanged}
+            perElementDecision={false}
+            goTo={{
+              href: `/missions/${missionId}/maquettes`,
+              label: t('validation.design.teamGo'),
+            }}
+          />
         ) : null}
       </section>
 

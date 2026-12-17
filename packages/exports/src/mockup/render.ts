@@ -120,6 +120,7 @@ h2{font-size:1.1rem;margin:1rem 0 .4rem}
 .rs:focus-visible+.pill{outline:3px solid ${p['accent']};outline-offset:2px}
 .view{display:none}
 .stage:has(.r0:checked) .v0,.stage:has(.r1:checked) .v1,.stage:has(.r2:checked) .v2,.stage:has(.r3:checked) .v3,.stage:has(.r4:checked) .v4,.stage:has(.r5:checked) .v5,.stage:has(.r6:checked) .v6,.stage:has(.r7:checked) .v7{display:block}
+.stage.single .view{display:block}
 @supports not selector(:has(*)){.view{display:block;margin-bottom:1.5rem}}
 .toolbar{display:flex;flex-wrap:wrap;gap:.5rem;align-items:flex-end;margin:.6rem 0}
 .field{display:flex;flex-direction:column;gap:.2rem;min-width:0}
@@ -424,7 +425,7 @@ export function renderMockupHtml(input: RenderMockupInput): string {
 <h1>${esc(screen.label)}</h1>
 <p class="intro">${esc(content.intro)}</p>
 <p class="note">${esc(tr('notice'))}</p>
-<div class="stage">
+<div class="stage${views.length > 1 ? '' : ' single'}">
 ${roleBar}
 ${body}
 </div>
@@ -434,22 +435,61 @@ ${body}
 `;
 }
 
+const FORBIDDEN_TAGS = new Set([
+  'script',
+  'iframe',
+  'frame',
+  'frameset',
+  'object',
+  'embed',
+  'link',
+  'base',
+  'form',
+]);
+const URL_ATTRIBUTES = new Set(['src', 'href', 'action', 'formaction', 'xlink:href', 'poster']);
+const EXTERNAL_URL = /^\s*(https?:|\/\/)/i;
+
+/** Une balise ouvrante ou fermante : nom, puis attributs (valeur entre guillemets ou nue). */
+const TAG =
+  /<\/?([a-zA-Z][^\s/>]*)((?:\s+[^\s=/>"']+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>"']+))?)*)\s*\/?>/g;
+const ATTRIBUTE = /([^\s=/>"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+)))?/g;
+
 /**
  * Garde-fou avant stockage et affichage : le document ne doit contenir aucun script, gestionnaire
- * d'événement, adresse externe, cadre ni formulaire actif. Renvoie les problèmes trouvés.
+ * d'événement, adresse externe, cadre ni formulaire actif. Le balisage est analysé balise par
+ * balise : un texte ou une valeur d'attribut qui ressemble à du code (`value="Accès onglet=Profil"`)
+ * n'est pas un problème. Renvoie les problèmes trouvés.
  */
 export function mockupHtmlProblems(html: string): string[] {
-  const problems: string[] = [];
-  const rules: [RegExp, string][] = [
-    [/<script/i, 'balise script'],
-    [/<[^>]*\son[a-z]+\s*=/i, 'gestionnaire d’événement'],
-    [/<[^>]*javascript:/i, 'adresse javascript:'],
-    [/<(iframe|frame|object|embed|link|base|form)\b/i, 'balise interdite'],
-    [/<[^>]*\b(src|href|action|formaction)\s*=\s*["']?\s*(https?:|\/\/)/i, 'adresse externe'],
-    [/url\(\s*["']?\s*(https?:|\/\/)/i, 'ressource CSS externe'],
-    [/@import/i, 'import CSS'],
-  ];
-  for (const [re, label] of rules) if (re.test(html)) problems.push(label);
-  if (!html.includes(`content="${esc(CSP)}"`)) problems.push('politique CSP absente');
-  return problems;
+  const found = new Set<string>();
+  // Un `<` non échappé qui ne forme pas une balise reconnue (balise tronquée, attribut mal formé)
+  // est écarté : le moteur n'en produit jamais.
+  for (const match of html.matchAll(TAG)) {
+    const name = (match[1] ?? '').toLowerCase();
+    if (FORBIDDEN_TAGS.has(name))
+      found.add(name === 'script' ? 'balise script' : 'balise interdite');
+    for (const attr of (match[2] ?? '').matchAll(ATTRIBUTE)) {
+      const key = (attr[1] ?? '').toLowerCase();
+      const value = attr[2] ?? attr[3] ?? attr[4] ?? '';
+      if (/^on/i.test(key)) found.add('gestionnaire d’événement');
+      if (/^\s*javascript:/i.test(value) && (URL_ATTRIBUTES.has(key) || key === 'style')) {
+        found.add('adresse javascript:');
+      }
+      if (URL_ATTRIBUTES.has(key) && EXTERNAL_URL.test(value)) found.add('adresse externe');
+      if (key === 'style') cssProblems(value, found);
+    }
+  }
+  const rest = html.replace(TAG, '').replace(/<!doctype html>/i, '');
+  if (/<\s*script/i.test(rest)) found.add('balise script');
+  if (/<\s*[a-zA-Z/!?]/.test(rest)) found.add('balisage invalide');
+  for (const block of html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
+    cssProblems(block[1] ?? '', found);
+  }
+  if (!html.includes(`content="${esc(CSP)}"`)) found.add('politique CSP absente');
+  return [...found];
+}
+
+function cssProblems(css: string, found: Set<string>): void {
+  if (/url\(\s*["']?\s*(https?:|\/\/)/i.test(css)) found.add('ressource CSS externe');
+  if (/@import/i.test(css)) found.add('import CSS');
 }

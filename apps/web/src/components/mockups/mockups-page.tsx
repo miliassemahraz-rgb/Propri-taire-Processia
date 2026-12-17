@@ -91,7 +91,12 @@ export function MockupsPage() {
 
   // L'aperçu se relit quand l'écran choisi change ou que sa maquette vient d'être régénérée.
   useEffect(() => {
-    if (selectedId === null || selectedState === null || selectedState === 'missing') {
+    if (
+      selectedId === null ||
+      selectedState === null ||
+      selectedState === 'missing' ||
+      selectedState === 'error'
+    ) {
       setPreview({ status: 'idle' });
       return;
     }
@@ -272,6 +277,13 @@ export function MockupsPage() {
                 {selected.state === 'missing' ? (
                   <p className="muted">{t('mockups.noPreview')}</p>
                 ) : null}
+                {selected.state === 'error' ? (
+                  <div data-testid="mockup-unsafe">
+                    <Notice tone="danger" role="alert">
+                      {t('mockups.unsafePreview')}
+                    </Notice>
+                  </div>
+                ) : null}
                 {selected.state === 'outdated' ? (
                   <Notice tone="warning">{t('mockups.state.outdated')}</Notice>
                 ) : null}
@@ -314,7 +326,13 @@ function ScreenRow({
   onSelect: () => void;
 }) {
   const tone =
-    screen.state === 'ready' ? 'success' : screen.state === 'outdated' ? 'warning' : 'neutral';
+    screen.state === 'ready'
+      ? 'success'
+      : screen.state === 'outdated'
+        ? 'warning'
+        : screen.state === 'error'
+          ? 'danger'
+          : 'neutral';
   return (
     <tr data-testid="mockup-row" data-state={screen.state} aria-selected={selected}>
       <th scope="row">{screen.code}</th>
