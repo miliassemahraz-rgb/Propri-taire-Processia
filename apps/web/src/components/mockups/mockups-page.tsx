@@ -91,7 +91,9 @@ export function MockupsPage() {
 
   // L'aperçu se relit quand l'écran choisi change ou que sa maquette vient d'être régénérée.
   useEffect(() => {
-    if (selectedId === null || selectedState === null ||
+    if (
+      selectedId === null ||
+      selectedState === null ||
       selectedState === 'missing' ||
       selectedState === 'error'
     ) {

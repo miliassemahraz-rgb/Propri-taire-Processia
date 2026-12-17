@@ -119,7 +119,7 @@ describe('rendu des maquettes', () => {
     ).toBeGreaterThan(0);
     expect(mockupHtmlProblems('<a onclick="x()">a</a>').length).toBeGreaterThan(0);
     expect(mockupHtmlProblems('<img src="https://example.test/a.png">').length).toBeGreaterThan(0);
-    expect(mockupHtmlProblems('<a href=\'javascript:x()\'>a</a>').length).toBeGreaterThan(0);
+    expect(mockupHtmlProblems("<a href='javascript:x()'>a</a>").length).toBeGreaterThan(0);
     expect(
       mockupHtmlProblems('<p style="background:url(https://x.test/a)">a</p>').length,
     ).toBeGreaterThan(0);

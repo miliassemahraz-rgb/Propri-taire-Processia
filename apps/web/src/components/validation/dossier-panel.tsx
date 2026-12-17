@@ -396,7 +396,12 @@ export function TeamActions({
   submission,
   onChanged,
   perElementDecision,
-}: Pick<PanelProps, 'missionId' | 'submission' | 'onChanged'> & { perElementDecision: boolean }) {
+  goTo,
+}: Pick<PanelProps, 'missionId' | 'submission' | 'onChanged'> & {
+  perElementDecision: boolean;
+  /** Lien vers la page de travail, si ce n'est ni l'analyse ni le TO-BE (conception : maquettes). */
+  goTo?: { href: string; label: string };
+}) {
   const [busy, setBusy] = useState(false);
   async function withdraw(): Promise<void> {
     setBusy(true);
@@ -419,10 +424,13 @@ export function TeamActions({
           </Button>
         ) : null}
         <Link
-          href={`/missions/${missionId}/${perElementDecision ? 'to-be' : 'analyse'}`}
+          href={goTo?.href ?? `/missions/${missionId}/${perElementDecision ? 'to-be' : 'analyse'}`}
           className="pr-button pr-button--secondary"
         >
-          {perElementDecision ? t('validation.toBe.team.goToBe') : t('validation.team.goAnalysis')}
+          {goTo?.label ??
+            (perElementDecision
+              ? t('validation.toBe.team.goToBe')
+              : t('validation.team.goAnalysis'))}
         </Link>
       </div>
       {submission.status === 'submitted' ? (

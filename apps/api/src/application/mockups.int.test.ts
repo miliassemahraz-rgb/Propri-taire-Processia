@@ -249,6 +249,14 @@ describe('WP-30 : maquettes, validation de la conception, verrou de la générat
     expect(unknown.status).toBe(400);
   });
 
+  it('exports : une soumission de la conception ne produit aucun export', async () => {
+    const res = await consultant.call('POST', `${base}/submissions/${round1.id}/exports`, {
+      format: 'docx',
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(409);
+    expect(JSON.stringify(res.body)).toContain('EXPORT_UNSUPPORTED');
+  });
+
   it('refus : commentaire obligatoire, réservé au validateur, génération toujours fermée', async () => {
     const path = `${base}/submissions/${round1.id}/refuse`;
     expect((await consultant.call('POST', path, { comment: 'Non.' })).status).toBe(403);
@@ -257,6 +265,9 @@ describe('WP-30 : maquettes, validation de la conception, verrou de la générat
     const res = await validator.call('POST', path, { comment: 'Revoir le tableau de bord.' });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     expect((res.body as SubmissionDto).status).toBe('refused');
+    // Le motif a sa colonne : la note du consultant n'est pas écrasée.
+    expect((res.body as SubmissionDto).comment).toBe('Maquettes du pilote.');
+    expect((res.body as SubmissionDto).refusalReason).toBe('Revoir le tableau de bord.');
     expect((await consultant.call('GET', generation)).status).toBe(409);
     expect((await validator.call('POST', path, { comment: 'Encore.' })).status).toBe(409);
     expect((await overview()).submission?.status).toBe('refused');
@@ -287,5 +298,44 @@ describe('WP-30 : maquettes, validation de la conception, verrou de la générat
     expect((res.body as GenerationOverviewDto).headVersion).toBeGreaterThan(0);
     const manual = await manager.call('PATCH', base, { phase: 'generation' });
     expect(manual.status).toBe(200);
+  });
+
+  it('décisions concurrentes sur une même soumission : une seule l’emporte, sans interblocage', async () => {
+    const user = await admin.query(
+      `select id from users where email = 'consultante1@processia.local'`,
+    );
+    for (let i = 0; i < 6; i += 1) {
+      const inserted = await admin.query(
+        `insert into validation_submissions (mission_id, kind, round, model_version, status, submitted_by)
+         values ($1, 'app_design', $2, 1, 'submitted', $3) returning id`,
+        [MISSION, 100 + i, user.rows[0].id],
+      );
+      const path = `${base}/submissions/${inserted.rows[0].id}`;
+      const [refused, validated] = await Promise.all([
+        validator.call('POST', `${path}/refuse`, { comment: 'Refus concurrent.' }),
+        validator.call('POST', `${path}/validate`, {}),
+      ]);
+      const statuses = [refused.status, validated.status].sort();
+      expect(statuses, JSON.stringify([refused.body, validated.body])).toEqual([200, 409]);
+      const row = await admin.query(`select status from validation_submissions where id = $1`, [
+        inserted.rows[0].id,
+      ]);
+      expect(row.rows[0].status).toBe(refused.status === 200 ? 'refused' : 'validated');
+    }
+  }, 60_000);
+
+  it('le consultant retire une soumission de la conception en cours ; elle n’est plus décidable', async () => {
+    const user = await admin.query(
+      `select id from users where email = 'consultante1@processia.local'`,
+    );
+    const inserted = await admin.query(
+      `insert into validation_submissions (mission_id, kind, round, model_version, status, submitted_by)
+       values ($1, 'app_design', 200, 1, 'submitted', $2) returning id`,
+      [MISSION, user.rows[0].id],
+    );
+    const path = `${base}/submissions/${inserted.rows[0].id}`;
+    expect((await consultant.call('POST', `${path}/withdraw`, {})).status).toBe(200);
+    expect((await consultant.call('POST', `${path}/withdraw`, {})).status).toBe(409);
+    expect((await validator.call('POST', `${path}/validate`, {})).status).toBe(404);
   });
 });

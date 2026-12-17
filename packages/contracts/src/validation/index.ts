@@ -45,6 +45,8 @@ export interface SubmissionDto {
   decidedAt: string | null;
   /** Commentaire de la décision, ou note du consultant à la soumission. */
   comment: string | null;
+  /** Motif du refus de la conception par le validateur (`null` hors refus). */
+  refusalReason: string | null;
   /** Exports joints (Word, PDF, Excel de la version figée), au fur et à mesure de leur production. */
   exports: ExportArtifactDto[];
   /** Nombre d'hypothèses exclues (le détail n'est donné qu'au consultant). */

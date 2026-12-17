@@ -450,7 +450,8 @@ const URL_ATTRIBUTES = new Set(['src', 'href', 'action', 'formaction', 'xlink:hr
 const EXTERNAL_URL = /^\s*(https?:|\/\/)/i;
 
 /** Une balise ouvrante ou fermante : nom, puis attributs (valeur entre guillemets ou nue). */
-const TAG = /<\/?([a-zA-Z][^\s/>]*)((?:\s+[^\s=/>"']+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>"']+))?)*)\s*\/?>/g;
+const TAG =
+  /<\/?([a-zA-Z][^\s/>]*)((?:\s+[^\s=/>"']+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>"']+))?)*)\s*\/?>/g;
 const ATTRIBUTE = /([^\s=/>"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+)))?/g;
 
 /**
@@ -465,7 +466,8 @@ export function mockupHtmlProblems(html: string): string[] {
   // est écarté : le moteur n'en produit jamais.
   for (const match of html.matchAll(TAG)) {
     const name = (match[1] ?? '').toLowerCase();
-    if (FORBIDDEN_TAGS.has(name)) found.add(name === 'script' ? 'balise script' : 'balise interdite');
+    if (FORBIDDEN_TAGS.has(name))
+      found.add(name === 'script' ? 'balise script' : 'balise interdite');
     for (const attr of (match[2] ?? '').matchAll(ATTRIBUTE)) {
       const key = (attr[1] ?? '').toLowerCase();
       const value = attr[2] ?? attr[3] ?? attr[4] ?? '';

@@ -48,6 +48,7 @@ const decision = (cause: 'direct' | 'cascade', from?: string) => ({
   cause,
   cascadeFrom: from === undefined ? null : ref(from),
   comment: null,
+  refusalReason: null,
   by: { id: 'u', name: 'Validateur' },
   at: '2026-11-29T10:00:00.000Z',
   round: 1,

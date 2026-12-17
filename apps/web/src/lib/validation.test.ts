@@ -25,6 +25,7 @@ function submission(overrides: Partial<SubmissionDto>): SubmissionDto {
     decidedBy: null,
     decidedAt: null,
     comment: null,
+    refusalReason: null,
     exports: [],
     excludedCount: 0,
     ...overrides,

@@ -444,11 +444,7 @@ export class MockupService implements OnModuleInit {
       });
     } catch (error) {
       const code =
-        error instanceof AiError
-          ? error.code
-          : error instanceof AuthError
-            ? error.code
-            : 'UNKNOWN';
+        error instanceof AiError ? error.code : error instanceof AuthError ? error.code : 'UNKNOWN';
       this.logger.error(`Maquettes ${runId} en échec : ${code}`);
       await patch({ status: 'failed', progress: 100, error: code });
     }
