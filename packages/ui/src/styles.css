@@ -418,8 +418,13 @@ a:hover {
   display: flex;
   gap: 4px;
   border-bottom: 1px solid var(--pr-border);
+  /* Les onglets défilent dans leur barre, jamais la page (petits écrans, polices plus larges). */
+  overflow-x: auto;
+  max-width: 100%;
 }
 .pr-tab {
+  flex-shrink: 0;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   min-height: var(--pr-target);
