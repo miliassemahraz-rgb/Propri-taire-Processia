@@ -249,6 +249,15 @@ describe('contrôles de Processia dans la boucle de correction', () => {
     expect(failed?.report.missingDependencies).toEqual({ 'left-pad': '1.3.0' });
     // Le bac à sable n'a pas été lancé pour un projet qui ne respecte pas la liste blanche.
     expect(failed?.report.steps.find((s) => s.command === 'install')?.status).toBe('skipped');
+    // Le constat est conservé structuré (code, chemin, paramètres) : la page en écrit le texte.
+    expect(failed?.report.steps.find((s) => s.command === 'dependencies')?.findings).toEqual([
+      {
+        severity: 'high',
+        code: 'DEPENDENCY_NOT_ALLOWED',
+        path: 'apps/api/package.json',
+        params: { name: 'left-pad', version: '1.3.0' },
+      },
+    ]);
   });
 
   it('défaut injecté : route sans politique détectée puis corrigée', async () => {
@@ -458,6 +467,95 @@ describe('relecture du consultant', () => {
     expect(store.reviews[1]?.revision).not.toBe(reviewed);
     expect(store.reviews[1]?.revision).toBe(await workspace.head());
     expect(counter['code.review']).toBe(2);
+  });
+});
+
+/** Correction : le contrôle `consultant` reçoit la réponse donnée, les autres suivent le pilote. */
+const consultantFix = (changes: FileChange[]): FakeScenario => {
+  const base = pilotCodeScenarios()['code.fix'] as FakeScenario;
+  return (req) => {
+    const text = lastContent(req);
+    if (text.includes('"command": "consultant"') || text.includes('"command":"consultant"')) {
+      return { summary: 'Correction.', changes, missingDependencies: [] };
+    }
+    return base(req);
+  };
+};
+
+describe('correction demandée par le consultant : issues sans commit', () => {
+  it('une correction qui ne change rien échoue (CORRECTION_NO_CHANGE) : pas de révision, pas de relecture', async () => {
+    const { deps, store, counter, workspace } = await setup({
+      scenarios: { 'code.fix': consultantFix([]) },
+    });
+    await planGeneration(deps, () => null);
+    await runGeneration(deps);
+    expect(store.state.status).toBe('completed');
+    const head = await workspace.head();
+    await store.patch({ correctionId: 'decision-1' });
+    await correctGeneration(deps, 'Ne change rien.');
+    expect(store.state.status).toBe('failed');
+    expect(store.state.errorCode).toBe('CORRECTION_NO_CHANGE');
+    expect(store.state.correctionId).toBeNull();
+    expect(await workspace.head()).toBe(head);
+    expect(store.tasks.at(-1)).toMatchObject({ kind: 'fix', status: 'failed', commit: null });
+    expect(store.reviews).toHaveLength(1);
+    expect(counter['code.review']).toBe(1);
+  });
+
+  it('une correction dont les modifications sont refusées par l’espace de travail échoue (CORRECTION_REFUSED)', async () => {
+    const { deps, store, workspace } = await setup({
+      scenarios: {
+        'code.fix': consultantFix([{ op: 'delete', path: 'apps/api/src/inexistant.ts' }]),
+      },
+    });
+    await planGeneration(deps, () => null);
+    await runGeneration(deps);
+    const head = await workspace.head();
+    await correctGeneration(deps, 'Supprime un fichier qui n’existe pas.');
+    expect(store.state.status).toBe('failed');
+    expect(store.state.errorCode).toBe('CORRECTION_REFUSED');
+    expect(await workspace.head()).toBe(head);
+    expect(store.tasks.at(-1)).toMatchObject({ kind: 'fix', status: 'failed', commit: null });
+  });
+
+  it('la correction en pause (plafond) est rejouée à la reprise : elle n’est pas perdue', async () => {
+    const first = await setup();
+    await planGeneration(first.deps, () => null);
+    await runGeneration(first.deps);
+    expect(first.store.state.status).toBe('completed');
+    await first.store.patch({ correctionId: 'decision-1' });
+    const before = await first.workspace.head();
+    // Le plafond est atteint dès l'appel de la correction.
+    const broke: EngineDeps = {
+      ...first.deps,
+      ai: {
+        run: async (def) => {
+          if (def.name === 'code.fix') throw new AiBudgetExceeded(20, 20);
+          throw new Error('inattendu');
+        },
+      },
+    };
+    await correctGeneration(broke, 'Documente le contrôleur des dossiers clients.');
+    expect(first.store.state.status).toBe('paused_budget');
+    expect(first.store.state.correctionId).toBe('decision-1');
+    expect(await first.workspace.head()).toBe(before);
+    // Reprise : la phase `correct` rejoue la demande avec la même décision.
+    await first.store.patch({ status: 'fixing' });
+    await correctGeneration(first.deps, 'Documente le contrôleur des dossiers clients.');
+    expect(first.store.state.status, first.store.state.errorCode ?? '').toBe('completed');
+    expect(first.store.state.correctionId).toBeNull();
+    expect(await first.workspace.head()).not.toBe(before);
+    expect(first.store.reviews).toHaveLength(2);
+  });
+
+  it('les tours de contrôle continuent la numérotation : aucun doublon avec ceux d’origine', async () => {
+    const { deps, store } = await setup();
+    await planGeneration(deps, () => null);
+    await runGeneration(deps);
+    await correctGeneration(deps, 'Documente le contrôleur des dossiers clients.');
+    const rounds = store.checks.map((c) => c.round);
+    expect(rounds.length).toBeGreaterThan(1);
+    expect(rounds).toEqual(rounds.map((_, i) => i + 1));
   });
 });
 

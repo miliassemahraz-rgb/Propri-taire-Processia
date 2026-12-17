@@ -29,6 +29,7 @@ import type { Env } from '@processia/config/env';
 import {
   DEFAULT_GENERATION_BUDGET_EUR,
   type GenerationCheckDto,
+  type GenerationCheckFindingDto,
   type GenerationDecisionDto,
   type GenerationDetailDto,
   type GenerationDiffDto,
@@ -53,7 +54,7 @@ import {
   type MissionTx,
 } from '@processia/db';
 import { checkAppCoherence, appCoherenceErrors, type AppModel } from '@processia/model';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { AiProviderRegistry } from '../ai/ai-provider.registry.js';
 import { AiService } from '../ai/ai.service.js';
@@ -173,8 +174,10 @@ export class GenerationService implements OnModuleInit {
         .select()
         .from(appGenerations)
         .orderBy(desc(appGenerations.createdAt), desc(appGenerations.id));
+      // « Générée » : la génération a abouti une fois (marqueur d'achèvement), même si une
+      // correction demandée ensuite l'a mise en pause, annulée ou en échec.
       const generatedVersion = rows
-        .filter((row) => row.status === 'completed')
+        .filter((row) => row.completedAt !== null)
         .reduce((max, row) => Math.max(max, row.modelVersion), 0);
       let coherenceErrors = 0;
       let estimate: GenerationOverviewDto['estimate'] = null;
@@ -227,7 +230,7 @@ export class GenerationService implements OnModuleInit {
         .select()
         .from(appGenerationChecks)
         .where(eq(appGenerationChecks.generationId, generationId))
-        .orderBy(appGenerationChecks.round);
+        .orderBy(appGenerationChecks.createdAt, appGenerationChecks.id);
       const sameVersion = await tx
         .select({ spent: appGenerations.spentEur })
         .from(appGenerations)
@@ -378,7 +381,9 @@ export class GenerationService implements OnModuleInit {
           modelVersion: source.modelVersion,
           previousModelVersion: source.previousModelVersion,
           resumesId: source.id,
-          status: 'writing',
+          // Une correction du consultant interrompue (plafond, délai) se rejoue : phase `correct`.
+          status: source.correctionId === null ? 'writing' : 'fixing',
+          correctionId: source.correctionId,
           capEur: String(capEur ?? this.env.APPGEN_BUDGET_EUR),
           estimateEur: source.estimateEur,
           branch: source.branch,
@@ -389,8 +394,8 @@ export class GenerationService implements OnModuleInit {
         })
         .returning();
       if (row === undefined) throw new Error('Insertion de la génération impossible.');
-      // Les corrections non terminées ne sont pas reprises : le moteur n'exécute que les tâches
-      // d'écriture, il en rouvrirait de nouvelles si besoin.
+      // Les corrections non terminées ne sont pas reprises telles quelles : le moteur rouvre une
+      // tâche neuve si besoin, et rejoue la demande du consultant (`correctionId`) en phase `correct`.
       const carried = tasks.filter((task) => task.kind === 'write' || task.status === 'done');
       await tx.insert(appGenerationTasks).values(
         carried.map((task) => ({
@@ -413,7 +418,11 @@ export class GenerationService implements OnModuleInit {
       );
       return row;
     });
-    await this.enqueue(ctx.missionId, created.id, 'run');
+    if (created.correctionId === null) {
+      await this.enqueue(ctx.missionId, created.id, 'run');
+    } else {
+      await this.enqueue(ctx.missionId, created.id, 'correct', created.correctionId);
+    }
     return toDto(created);
   }
 
@@ -494,10 +503,7 @@ export class GenerationService implements OnModuleInit {
       if (blocking > 0 && !acknowledgeFindings) {
         throw new AuthError('CONFLICT', { reason: 'FINDINGS_NOT_ACKNOWLEDGED' });
       }
-      const already = approvals.some(
-        (a) => a.decision === 'approved' && a.revision === latest.revision,
-      );
-      if (!already) {
+      if (!isApproved(approvals, latest.revision)) {
         const [inserted] = await tx
           .insert(appGenerationApprovals)
           .values({
@@ -567,6 +573,7 @@ export class GenerationService implements OnModuleInit {
           errorCode: null,
           errorDetail: null,
           fixRounds: {},
+          correctionId: decision?.id ?? null,
           jobId: null,
           updatedAt: new Date(),
         })
@@ -698,6 +705,10 @@ export class GenerationService implements OnModuleInit {
   private checkReference(): Promise<CheckReference> {
     const loading = this.reference ?? loadReference(generationSkeletonDir(this.env));
     this.reference = loading;
+    // Un échec de lecture ne reste pas en mémoire : le prochain appel recommence.
+    loading.catch(() => {
+      if (this.reference === loading) this.reference = null;
+    });
     return loading;
   }
 
@@ -863,7 +874,7 @@ export class GenerationService implements OnModuleInit {
     const rows = await tx
       .select({ version: appGenerations.modelVersion })
       .from(appGenerations)
-      .where(and(eq(appGenerations.status, 'completed')))
+      .where(isNotNull(appGenerations.completedAt))
       .orderBy(desc(appGenerations.modelVersion))
       .limit(1);
     return rows[0]?.version ?? 0;
@@ -897,7 +908,13 @@ function checkToDto(row: typeof appGenerationChecks.$inferSelect): GenerationChe
       category?: string;
       status: string;
       durationMs: number;
-      output?: string;
+      findings?: {
+        severity: GenerationCheckFindingDto['severity'];
+        code: string;
+        path?: string;
+        line?: number;
+        params?: Record<string, string | number>;
+      }[];
     }[];
     missingDependencies?: Record<string, string>;
   };
@@ -918,10 +935,14 @@ function checkToDto(row: typeof appGenerationChecks.$inferSelect): GenerationChe
     findings: steps
       .filter((step) => STATIC_CHECKS.includes(step.command) && step.status === 'failed')
       .flatMap((step) =>
-        (step.output ?? '')
-          .split('\n')
-          .filter((line) => line !== '')
-          .map((line) => ({ check: step.command, line })),
+        (step.findings ?? []).map((finding) => ({
+          check: step.command,
+          code: finding.code,
+          severity: finding.severity,
+          path: finding.path ?? null,
+          line: finding.line ?? null,
+          params: finding.params ?? {},
+        })),
       ),
     missingDependencies: Object.entries(report.missingDependencies ?? {}).map(
       ([name, version]) => ({ name, version }),
@@ -976,6 +997,25 @@ function decisionToDto(row: ApprovalRow): GenerationDecisionDto {
 }
 
 /**
+ * La révision est approuvée si une approbation la porte ET qu'aucune demande de correction ne
+ * l'a suivie : une correction demandée sur cette révision annule l'approbation donnée avant elle,
+ * même quand la correction n'a rien changé (même révision). `approvals` est dans l'ordre de
+ * création.
+ */
+export function isApproved(
+  approvals: readonly Pick<ApprovalRow, 'decision' | 'revision'>[],
+  revision: string,
+): boolean {
+  let lastCorrection = -1;
+  approvals.forEach((a, index) => {
+    if (a.decision === 'correction_requested' && a.revision === revision) lastCorrection = index;
+  });
+  return approvals.some(
+    (a, index) => a.decision === 'approved' && a.revision === revision && index > lastCorrection,
+  );
+}
+
+/**
  * Porte de la recette : le code doit être terminé (contrôles passés), relu par l'IA et approuvé
  * par le consultant sur LA révision relue. Une correction change la révision : l'approbation
  * précédente ne vaut plus.
@@ -993,10 +1033,7 @@ export function recetteGate(
   if (row.status !== 'completed') return blocked('NOT_COMPLETED');
   const latest = reviews.at(-1);
   if (latest === undefined) return blocked('NOT_REVIEWED');
-  const approved = approvals.some(
-    (a) => a.decision === 'approved' && a.revision === latest.revision,
-  );
-  if (!approved) return blocked('NOT_APPROVED');
+  if (!isApproved(approvals, latest.revision)) return blocked('NOT_APPROVED');
   return { allowed: true, reason: null, revision: latest.revision.slice(0, 12) };
 }
 

@@ -14,7 +14,7 @@ import {
   withMission,
   type Database,
 } from '@processia/db';
-import { eq } from 'drizzle-orm';
+import { count, eq, sql } from 'drizzle-orm';
 
 type TaskRow = typeof appGenerationTasks.$inferSelect;
 type GenerationRow = typeof appGenerations.$inferSelect;
@@ -64,6 +64,7 @@ export function stateFromRow(row: GenerationRow): GenerationState {
     estimateEur: row.estimateEur === null ? null : Number(row.estimateEur),
     errorCode: row.errorCode as GenerationState['errorCode'],
     errorDetail: row.errorDetail,
+    correctionId: row.correctionId,
   };
 }
 
@@ -72,16 +73,19 @@ export class DbGenerationStore implements GenerationStore {
   state: GenerationState;
   tasks: GenerationTask[];
   reviews: ReviewRecord[];
+  checkRounds: number;
 
   private constructor(
     private readonly db: Database,
     state: GenerationState,
     tasks: GenerationTask[],
     reviews: ReviewRecord[],
+    checkRounds: number,
   ) {
     this.state = state;
     this.tasks = tasks;
     this.reviews = reviews;
+    this.checkRounds = checkRounds;
   }
 
   static async load(
@@ -105,11 +109,16 @@ export class DbGenerationStore implements GenerationStore {
         .from(appGenerationReviews)
         .where(eq(appGenerationReviews.generationId, generationId))
         .orderBy(appGenerationReviews.createdAt);
+      const [checks] = await tx
+        .select({ n: count() })
+        .from(appGenerationChecks)
+        .where(eq(appGenerationChecks.generationId, generationId));
       return new DbGenerationStore(
         db,
         stateFromRow(row),
         tasks.map(taskFromRow),
         reviews.map(reviewFromRow),
+        checks?.n ?? 0,
       );
     });
   }
@@ -128,6 +137,11 @@ export class DbGenerationStore implements GenerationStore {
           checksDue: next.checksDue,
           errorCode: next.errorCode,
           errorDetail: next.errorDetail,
+          correctionId: next.correctionId,
+          // Marqueur d'achèvement : posé à la première fin réussie, jamais effacé par une correction.
+          ...(next.status === 'completed'
+            ? { completedAt: sql`coalesce(${appGenerations.completedAt}, now())` }
+            : {}),
           updatedAt: new Date(),
         })
         .where(eq(appGenerations.id, this.state.id)),
@@ -211,6 +225,7 @@ export class DbGenerationStore implements GenerationStore {
         simulated: report.simulated,
       }),
     );
+    this.checkRounds += 1;
   }
 
   async recordReview(review: ReviewRecord): Promise<void> {

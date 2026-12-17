@@ -1,10 +1,13 @@
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import type { FakeScenario, FileChange } from '@processia/ai';
+import { pilotCodeScenarios } from '@processia/appgen';
 import { loadEnv } from '@processia/config/env';
 import type {
   GenerationDetailDto,
   GenerationDiffDto,
   GenerationDto,
+  GenerationOverviewDto,
   RecetteGateDto,
 } from '@processia/contracts';
 import { resetTestDatabase, resolveDbUrls, SEED_IDS, seedDevelopment } from '@processia/db';
@@ -225,5 +228,82 @@ describe('contrôles, relecture IA et relecture du consultant (WP-34)', () => {
     const detail = (await consultant.call('GET', `${base}/${generationId}`))
       .body as GenerationDetailDto;
     expect(detail.decisions.at(-1)?.acknowledgedFindings).toBe(true);
+  }, 120_000);
+
+  // ------------------------------------------------------------------ après relecture de WP-34
+
+  /** Correction du consultant : modifications posées par le test (rien par défaut), pilote sinon. */
+  let consultantChanges: FileChange[] = [];
+  const registerConsultantFix = (): void => {
+    const base = pilotCodeScenarios()['code.fix'] as FakeScenario;
+    app.get(AiProviderRegistry).registerFakeScenario('code.fix', (req) => {
+      const text = (req as { messages: { content: string }[] }).messages.at(-1)?.content ?? '';
+      if (text.includes('"command": "consultant"')) {
+        return { summary: 'Correction.', changes: consultantChanges, missingDependencies: [] };
+      }
+      return base(req);
+    });
+  };
+
+  const overview = async (): Promise<GenerationOverviewDto> =>
+    (await consultant.call('GET', base)).body as GenerationOverviewDto;
+
+  it('une correction sans effet échoue sans effacer la version générée ni garder l’approbation', async () => {
+    registerConsultantFix();
+    consultantChanges = [];
+    const before = await overview();
+    expect(before.generatedVersion).toBeGreaterThan(0);
+    const requested = await consultant.call('POST', `${base}/${generationId}/request-correction`, {
+      message: 'Ne change rien.',
+    });
+    expect(requested.status).toBe(201);
+    const done = await waitFor(generationId, ['completed', 'failed', 'paused_budget']);
+    expect(done.status).toBe('failed');
+    expect(done.errorCode).toBe('CORRECTION_NO_CHANGE');
+    expect(done.recette.allowed).toBe(false);
+    // La ligne n'est plus `completed`, mais la version reste générée : base des générations suivantes.
+    const after = await overview();
+    expect(after.generatedVersion).toBe(before.generatedVersion);
+    expect(after.estimate).toBeNull();
+  }, 120_000);
+
+  it('une correction en pause est rejouée à la relance (phase correct), pas perdue', async () => {
+    // La ligne en échec est ramenée à une pause du plafond survenue avant la correction.
+    const [{ id: approvalId }] = (
+      await admin.query<{ id: string }>(
+        `select id from app_generation_approvals where generation_id = $1 and decision = 'correction_requested' order by created_at desc, id desc limit 1`,
+        [generationId],
+      )
+    ).rows as [{ id: string }];
+    await admin.query(
+      `update app_generations set status = 'paused_budget', error_code = null, correction_id = $2 where id = $1`,
+      [generationId, approvalId],
+    );
+    consultantChanges = [
+      { op: 'write', path: 'docs/note-de-correction.md', content: '# Correction du consultant\n' },
+    ];
+    const resumed = await consultant.call('POST', `${base}/${generationId}/resume`, {});
+    expect(resumed.status).toBe(201);
+    const second = resumed.body as GenerationDto;
+    const done = await waitFor(second.id, ['completed', 'failed', 'paused_budget']);
+    expect(done.status, done.errorCode ?? '').toBe('completed');
+    const correction = done.tasks.find((t) => t.title === 'Correction demandée par le consultant');
+    expect(correction?.status).toBe('done');
+    expect(correction?.commit).not.toBeNull();
+    const diff = (await consultant.call('GET', `${base}/${second.id}/diff`))
+      .body as GenerationDiffDto;
+    expect(diff.files.map((f) => f.path)).toContain('docs/note-de-correction.md');
+    // La demande est appliquée : une nouvelle relance ne la rejoue plus.
+    const [row] = (
+      await admin.query<{ correction_id: string | null; completed_at: Date | null }>(
+        `select correction_id, completed_at from app_generations where id = $1`,
+        [second.id],
+      )
+    ).rows;
+    expect(row?.correction_id).toBeNull();
+    expect(row?.completed_at).not.toBeNull();
+    // Les tours de contrôle ne se mêlent pas : numérotation continue, sans doublon.
+    const rounds = done.checks.map((c) => c.round);
+    expect(rounds).toEqual(rounds.map((_, i) => i + 1));
   }, 120_000);
 });

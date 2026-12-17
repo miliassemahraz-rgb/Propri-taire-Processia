@@ -2186,7 +2186,9 @@
       "STALE": "La génération ne répondait plus (tâche perdue ou expirée) : elle a été arrêtée. Relancez-la ou abandonnez-la.",
       "JOB_ENQUEUE_FAILED": "La tâche n’a pas pu être mise en file : la génération n’a pas démarré. Relancez-la ou abandonnez-la.",
       "CONTROL_FILES_MODIFIED": "Le code généré modifie les fichiers de contrôle du projet (dossier checks, liste blanche, configuration de sécurité) : la génération est refusée et rien n’est corrigé automatiquement. Abandonnez-la et relancez-en une.",
-      "REVIEW_FAILED": "La relecture IA n’a pas pu se faire : relancez la génération, les tâches faites sont conservées."
+      "REVIEW_FAILED": "La relecture IA n’a pas pu se faire : relancez la génération, les tâches faites sont conservées.",
+      "CORRECTION_NO_CHANGE": "La correction demandée n’a modifié aucun fichier : le code relu est inchangé et votre approbation précédente ne vaut plus. Reformulez la demande ou approuvez de nouveau le code après relecture.",
+      "CORRECTION_REFUSED": "Les modifications de la correction demandée ont été refusées (fichier introuvable ou protégé) : le code relu est inchangé et votre approbation précédente ne vaut plus. Reformulez la demande ou approuvez de nouveau le code après relecture."
     },
     "planHeading": "Plan",
     "tasksHeading": "Journal des tâches",
@@ -2245,6 +2247,29 @@
       "build": "construction"
     },
     "findingsHeading": "Constats des contrôles de Processia",
+    "finding": {
+      "line": "{category} : {text} ({where})",
+      "lineNoWhere": "{category} : {text}",
+      "atFile": "{path}",
+      "atLine": "{path}, ligne {line}",
+      "UNKNOWN": "Constat « {code} »",
+      "CONTROL_FILE_MODIFIED": "Fichier de contrôle modifié (hors de portée de l’IA).",
+      "CONTROL_FILE_REMOVED": "Fichier de contrôle supprimé.",
+      "CONTROL_FILE_ADDED": "Fichier ajouté dans le dossier des contrôles.",
+      "SENSITIVE_FILE": "Fichier sensible présent dans le projet : il ne doit pas y figurer.",
+      "SECRET_DETECTED": "Secret probable détecté ({pattern}). La valeur n’est jamais affichée.",
+      "PACKAGE_JSON_INVALID": "Le fichier package.json est illisible.",
+      "DEPENDENCY_FORBIDDEN": "La dépendance {name} est interdite : le projet est autonome.",
+      "DEPENDENCY_NOT_ALLOWED": "La dépendance {name}@{version} n’est pas dans la liste blanche.",
+      "DEPENDENCY_VERSION_NOT_EXACT": "La dépendance {name} doit avoir une version exacte (trouvé : {version}).",
+      "DEPENDENCY_VERSION_DIFFERS": "La dépendance {name}@{version} diffère de la liste blanche ({expected}).",
+      "DEPENDENCY_OVERRIDE": "Le champ « {field} » est interdit.",
+      "ROUTE_WITHOUT_POLICY": "La route {route} ({controller}.{handler}) ne déclare aucune politique d’accès (@Can, @Public, @SessionOnly ou @Authenticated).",
+      "PUBLIC_ROUTE_UNLISTED": "La route {route} est publique sans décision tracée (routes publiques admises : {allowed}).",
+      "UNKNOWN_ACTION": "La route {route} utilise l’action « {action} », absente de la politique de permissions.",
+      "ELEMENT_MISSING": "L’élément {element} ({kind}:{key}) n’est porté par aucun fichier : le marqueur @model {kind}:{key} est absent.",
+      "STATE_MISSING": "L’état « {state} » du circuit {circuit} (élément {element}) n’apparaît dans aucun fichier du circuit."
+    },
     "missingDependencies": "Dépendances hors liste blanche demandées par le code : {list}. La liste blanche n’est modifiée que sur décision de Processia.",
     "review": {
       "heading": "Relecture IA",

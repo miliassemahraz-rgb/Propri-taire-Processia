@@ -1,5 +1,5 @@
 {
-  "id": "3e692309-f7f6-4fb8-a488-dd64fe477f51",
+  "id": "3efc8be4-c646-49ac-83b7-9b87dcd27f6f",
   "prevId": "797c9b8f-4e02-4193-89be-91829c9975f3",
   "version": "7",
   "dialect": "postgresql",
@@ -1144,6 +1144,18 @@
         "job_id": {
           "name": "job_id",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "completed_at": {
+          "name": "completed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "correction_id": {
+          "name": "correction_id",
+          "type": "uuid",
           "primaryKey": false,
           "notNull": false
         },
@@ -3941,12 +3953,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "refusal_reason": {
-          "name": "refusal_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -4052,170 +4058,6 @@
           "columnsFrom": ["mission_id"],
           "columnsTo": ["id"],
           "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.app_mockups": {
-      "name": "app_mockups",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuid_v7()"
-        },
-        "mission_id": {
-          "name": "mission_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "model_version": {
-          "name": "model_version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "screen_id": {
-          "name": "screen_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "screen_code": {
-          "name": "screen_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "digest": {
-          "name": "digest",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "content": {
-          "name": "content",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "html": {
-          "name": "html",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ai_call_id": {
-          "name": "ai_call_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "app_mockups_screen_uq": {
-          "name": "app_mockups_screen_uq",
-          "columns": [
-            {
-              "expression": "mission_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "model_version",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "screen_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "app_mockups_digest_idx": {
-          "name": "app_mockups_digest_idx",
-          "columns": [
-            {
-              "expression": "mission_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "screen_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "digest",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "app_mockups_mission_id_missions_id_fk": {
-          "name": "app_mockups_mission_id_missions_id_fk",
-          "tableFrom": "app_mockups",
-          "tableTo": "missions",
-          "columnsFrom": ["mission_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "app_mockups_ai_call_id_ai_calls_id_fk": {
-          "name": "app_mockups_ai_call_id_ai_calls_id_fk",
-          "tableFrom": "app_mockups",
-          "tableTo": "ai_calls",
-          "columnsFrom": ["ai_call_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "app_mockups_created_by_users_id_fk": {
-          "name": "app_mockups_created_by_users_id_fk",
-          "tableFrom": "app_mockups",
-          "tableTo": "users",
-          "columnsFrom": ["created_by"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
           "onUpdate": "no action"
         }
       },

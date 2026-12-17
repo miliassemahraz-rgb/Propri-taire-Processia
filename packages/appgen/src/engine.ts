@@ -10,6 +10,7 @@ import {
   categoryOfStep,
   renderFindings,
   runStaticChecks,
+  structureFindings,
   type CheckReference,
 } from '@processia/checks';
 import {
@@ -231,8 +232,19 @@ export async function correctGeneration(deps: EngineDeps, request: string): Prom
       1,
       'Correction demandée par le consultant',
     );
-    if (!fixed) return;
-    await store.patch({ checksDue: true });
+    if (fixed !== 'committed') {
+      // Sans commit, la révision relue et approuvée reste la même : la demande n'a rien changé.
+      // Elle ne se rejoue pas (même résultat) ; l'échec dit au consultant ce qui s'est passé.
+      await store.patch({
+        status: 'failed',
+        errorCode: fixed === 'refused' ? 'CORRECTION_REFUSED' : 'CORRECTION_NO_CHANGE',
+        errorDetail: fixed === 'refused' ? 'CORRECTION_REFUSED' : 'CORRECTION_NO_CHANGE',
+        correctionId: null,
+      });
+      return;
+    }
+    // La demande est appliquée : une pause ou un échec ultérieur reprend aux contrôles, pas ici.
+    await store.patch({ correctionId: null, checksDue: true });
     if (!(await checkAndFix(deps, run))) return;
     if (!(await reviewIfNeeded(deps, run))) return;
     await store.patch({ status: 'completed', checksDue: false });
@@ -332,6 +344,7 @@ async function processiaChecks(
       status: outcome.status === 'passed' ? 'passed' : 'failed',
       durationMs: elapsed,
       output: renderFindings(outcome.findings),
+      findings: structureFindings(outcome.findings),
     })),
   };
 }
@@ -381,7 +394,7 @@ async function checkAndFix(deps: EngineDeps, run: RunContext): Promise<boolean> 
         reportKey: null,
         simulated,
       };
-      await store.recordCheck(attempt + 1, report, revision);
+      await store.recordCheck(store.checkRounds + 1, report, revision);
       await store.patch({
         status: 'failed',
         errorCode: 'CONTROL_FILES_MODIFIED',
@@ -412,7 +425,7 @@ async function checkAndFix(deps: EngineDeps, run: RunContext): Promise<boolean> 
           ? runner
           : { ...runner, steps: [...runner.steps, ...statics.steps], ...extra };
     }
-    await store.recordCheck(attempt + 1, report, revision);
+    await store.recordCheck(store.checkRounds + 1, report, revision);
     run.lastReport = report;
     if (report.status === 'passed') {
       await store.patch({ checksDue: false });
@@ -446,12 +459,15 @@ async function checkAndFix(deps: EngineDeps, run: RunContext): Promise<boolean> 
       status: 'fixing',
       fixRounds: { ...stateOf(deps).fixRounds, [key]: used + 1 },
     });
-    const fixed = await fixOnce(deps, failing, used + 1, maxRounds);
-    if (!fixed) return false;
+    // Un tour sans effet (rien changé, modifications refusées) compte quand même : la boucle reste bornée.
+    await fixOnce(deps, failing, used + 1, maxRounds);
   }
   await store.patch({ status: 'failed', errorCode: 'CHECKS_FAILED', errorDetail: 'boucle bornée' });
   return false;
 }
+
+/** Issue d'un tour de correction : commit créé, aucun changement, ou modifications refusées. */
+type FixOutcome = 'committed' | 'unchanged' | 'refused';
 
 async function fixOnce(
   deps: EngineDeps,
@@ -459,7 +475,7 @@ async function fixOnce(
   round: number,
   maxRounds: number,
   title?: string,
-): Promise<boolean> {
+): Promise<FixOutcome> {
   const { store, ai, workspace } = deps;
   const task = await store.addFixTask(
     title ?? `Correction du contrôle « ${failing.script ?? failing.command} » (tour ${round})`,
@@ -494,15 +510,17 @@ async function fixOnce(
     await deps.persist(workspace);
     await store.saveTask({
       ...task,
-      status: 'done',
+      // Une correction qui ne change rien n'est pas faite : elle ne crée pas de révision.
+      status: commit === null ? 'failed' : 'done',
       commit,
       costEur: result.costEur,
       aiCallId: result.callId,
       changedPaths: changed,
       missingDependencies: result.output.missingDependencies,
+      error: commit === null ? 'NO_CHANGE' : null,
     });
+    return commit === null ? 'unchanged' : 'committed';
   } catch (error) {
-    // Un tour dont les modifications sont refusées compte quand même : la boucle reste bornée.
     const code = error instanceof WorkspaceError ? error.code : 'INTERNAL';
     await store.saveTask({
       ...task,
@@ -511,8 +529,8 @@ async function fixOnce(
       aiCallId: result.callId,
       error: code,
     });
+    return 'refused';
   }
-  return true;
 }
 
 /**

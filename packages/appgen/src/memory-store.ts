@@ -15,6 +15,10 @@ export class MemoryGenerationStore implements GenerationStore {
   checks: { round: number; report: CheckReport; revision: string }[] = [];
   private counter = 0;
 
+  get checkRounds(): number {
+    return this.checks.length;
+  }
+
   constructor(state: Partial<GenerationState> & Pick<GenerationState, 'capEur'>) {
     this.state = {
       id: 'gen-1',
@@ -30,6 +34,7 @@ export class MemoryGenerationStore implements GenerationStore {
       estimateEur: null,
       errorCode: null,
       errorDetail: null,
+      correctionId: null,
       ...state,
     };
   }
