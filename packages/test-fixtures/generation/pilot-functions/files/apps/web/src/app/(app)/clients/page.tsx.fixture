@@ -1,0 +1,136 @@
+'use client';
+
+// @model app_screen:client_cabinet_liste
+// @model app_screen:client_cabinet_formulaire
+import Link from 'next/link';
+import { useState, type FormEvent } from 'react';
+import {
+  Badge,
+  Button,
+  DataTable,
+  Loading,
+  Message,
+  PageHeading,
+  TextField,
+} from '../../../components/ui';
+import { t, tDynamic } from '../../../i18n';
+import { api, errorText } from '../../../lib/api';
+import { useSession } from '../../../lib/session';
+import { useApiData } from '../../../lib/use-api-data';
+
+interface ClientRow {
+  id: string;
+  raison_sociale: string;
+  siren: string;
+  contact_nom: string;
+  contact_courriel: string;
+  statut: string;
+}
+
+const EMPTY = { raison_sociale: '', siren: '', contact_nom: '', contact_courriel: '' };
+const F_RAISON = 'raison_sociale';
+const F_SIREN = 'siren';
+const F_NOM = 'contact_nom';
+const F_MAIL = 'contact_courriel';
+
+export default function ClientsPage() {
+  const { can } = useSession();
+  const list = useApiData<{ clients: ClientRow[] }>('/clients');
+  const [form, setForm] = useState(EMPTY);
+  const [error, setError] = useState<string | undefined>();
+  const [created, setCreated] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+
+  async function create(event: FormEvent): Promise<void> {
+    event.preventDefault();
+    setBusy(true);
+    setError(undefined);
+    setCreated(undefined);
+    try {
+      const row = await api<ClientRow>('/clients', { method: 'POST', body: form });
+      setForm(EMPTY);
+      setCreated(t('business.clients.created', { name: row.raison_sociale }));
+      list.reload();
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const field = (name: keyof typeof EMPTY) => ({
+    name,
+    value: form[name],
+    onChange: (event: { target: { value: string } }) =>
+      setForm({ ...form, [name]: event.target.value }),
+    required: true,
+  });
+
+  return (
+    <>
+      <title>{t('business.clients.title')}</title>
+      <PageHeading>{t('business.clients.title')}</PageHeading>
+      {list.error === undefined ? null : <Message kind="error">{errorText(list.error)}</Message>}
+      {list.loading && list.data === undefined ? <Loading /> : null}
+      {list.data === undefined ? null : list.data.clients.length === 0 ? (
+        <p>{t('common.empty')}</p>
+      ) : (
+        <DataTable
+          caption={t('business.clients.caption')}
+          head={[
+            t('business.clients.raisonSociale'),
+            t('business.clients.siren'),
+            t('business.clients.contactNom'),
+            t('common.status'),
+          ]}
+        >
+          {list.data.clients.map((row) => (
+            <tr key={row.id}>
+              <td>
+                <Link href={`/clients/${row.id}`}>{row.raison_sociale}</Link>
+              </td>
+              <td>{row.siren}</td>
+              <td>{row.contact_nom}</td>
+              <td>
+                <Badge tone={row.statut === 'actif' ? 'ok' : 'neutral'}>
+                  {tDynamic('business.clients.statuts', row.statut, 'common.none')}
+                </Badge>
+              </td>
+            </tr>
+          ))}
+        </DataTable>
+      )}
+      {can('client_cabinet.export') ? (
+        <p>
+          <a href="/api/clients/export" download>
+            {t('business.exportCsv')}
+          </a>
+        </p>
+      ) : null}
+      {can('client_cabinet.create') ? (
+        <section className="panel" aria-labelledby="new-client">
+          <h2 id="new-client">{t('business.clients.newTitle')}</h2>
+          {error === undefined ? null : <Message kind="error">{error}</Message>}
+          {created === undefined ? null : <Message kind="success">{created}</Message>}
+          <form onSubmit={(event) => void create(event)} noValidate>
+            <TextField label={t('business.clients.raisonSociale')} {...field(F_RAISON)} />
+            <TextField
+              label={t('business.clients.siren')}
+              inputMode="numeric"
+              {...field(F_SIREN)}
+            />
+            <TextField label={t('business.clients.contactNom')} {...field(F_NOM)} />
+            <TextField
+              label={t('business.clients.contactCourriel')}
+              type="email"
+              {...field(F_MAIL)}
+            />
+            <Button type="submit" busy={busy}>
+              {t('common.create')}
+            </Button>
+          </form>
+        </section>
+      ) : null}
+    </>
+  );
+}

@@ -1,0 +1,16 @@
+import { describe, expect, it } from 'vitest';
+import { toCsv } from './csv.js';
+
+describe('export CSV', () => {
+  it('échappe les séparateurs et neutralise les formules', () => {
+    expect(
+      toCsv(
+        ['a', 'b'],
+        [
+          { a: 'x;y', b: '=1+1' },
+          { a: null, b: new Date('2026-01-02T00:00:00.000Z') },
+        ],
+      ),
+    ).toBe(`a;b\n"x;y";'=1+1\n;2026-01-02`);
+  });
+});

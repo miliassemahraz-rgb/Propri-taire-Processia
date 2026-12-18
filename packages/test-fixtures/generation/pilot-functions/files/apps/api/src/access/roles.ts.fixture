@@ -1,0 +1,36 @@
+/**
+ * Rôles métier de l'application (modèle) et leur correspondance avec les rôles techniques du
+ * projet : `administrateur` est le rôle `admin`, les autres portent la même clé.
+ */
+// @model app_role:expert_comptable
+// @model app_role:chef_de_mission
+// @model app_role:collaborateur_comptable
+// @model app_role:assistant_administratif
+// @model app_role:client
+// @model app_role:administrateur
+export const BUSINESS_ROLES = [
+  'expert_comptable',
+  'chef_de_mission',
+  'collaborateur_comptable',
+  'assistant_administratif',
+  'client',
+  'administrateur',
+] as const;
+export type BusinessRole = (typeof BUSINESS_ROLES)[number];
+
+export const TECHNICAL_ROLE: Record<BusinessRole, string> = {
+  expert_comptable: 'expert_comptable',
+  chef_de_mission: 'chef_de_mission',
+  collaborateur_comptable: 'collaborateur_comptable',
+  assistant_administratif: 'assistant_administratif',
+  client: 'client',
+  administrateur: 'admin',
+};
+
+/** Rôles internes ajoutés au projet (comptes collaborateurs). */
+export const BUSINESS_INTERNAL_ROLES = [
+  'expert_comptable',
+  'chef_de_mission',
+  'collaborateur_comptable',
+  'assistant_administratif',
+] as const;

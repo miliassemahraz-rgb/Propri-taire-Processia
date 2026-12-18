@@ -1,0 +1,32 @@
+import { describe, expect, it } from 'vitest';
+import { hideFields, lockedFields, mergeRestrictions } from './field-access.js';
+
+describe('droits par champ', () => {
+  const restrictions = [
+    { field: 'niveau_controle', access: 'readonly' },
+    { field: 'collaborateur', access: 'hidden' },
+  ] as const;
+
+  it('retire les champs masqués', () => {
+    expect(
+      hideFields({ a: 1, collaborateur: 'x', niveau_controle: 'standard' }, restrictions),
+    ).toEqual({
+      a: 1,
+      niveau_controle: 'standard',
+    });
+  });
+
+  it('refuse la modification d’un champ masqué ou en lecture seule', () => {
+    expect(lockedFields({ niveau_controle: 'renforce', exercice: 2026 }, restrictions)).toEqual([
+      'niveau_controle',
+    ]);
+  });
+
+  it('un droit sans restriction lève la restriction des autres', () => {
+    expect(mergeRestrictions([restrictions, []])).toEqual([]);
+    expect(
+      mergeRestrictions([restrictions, [{ field: 'niveau_controle', access: 'hidden' }]]),
+    ).toEqual([{ field: 'niveau_controle', access: 'readonly' }]);
+    expect(mergeRestrictions([restrictions])).toEqual(restrictions.map((r) => ({ ...r })));
+  });
+});

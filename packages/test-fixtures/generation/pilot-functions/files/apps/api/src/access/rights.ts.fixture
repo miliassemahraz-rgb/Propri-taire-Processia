@@ -1,0 +1,64 @@
+import { mergeRestrictions, type FieldRestriction } from './field-access.js';
+import { PERMISSIONS, type EntityKey, type RightAction, type Scope } from './table.js';
+
+export interface Grant {
+  action: RightAction;
+  scope: Scope;
+}
+
+/** Droits d'une personne sur un objet : actions avec leur portée, et restrictions de champ. */
+export interface Rights {
+  grants: readonly Grant[];
+  restrictions: readonly FieldRestriction[];
+}
+
+/** Ce que l'on sait d'un enregistrement pour la personne : lui est-il affecté, est-il le sien ? */
+export interface RecordFlags {
+  assigned: boolean;
+  owned: boolean;
+}
+
+/**
+ * Droits effectifs : ceux des rôles effectifs (propres ou reçus par délégation de rôle) et les
+ * droits reçus par délégation d'objet, `delegated`, qui ne lèvent jamais une restriction de champ.
+ */
+export function effectiveRights(
+  roles: readonly string[],
+  entity: EntityKey,
+  delegated: readonly Grant[] = [],
+): Rights {
+  const own = PERMISSIONS.filter((p) => p.entity === entity && roles.includes(p.role));
+  return {
+    grants: [
+      ...own.flatMap((p) => p.actions.map((action) => ({ action, scope: p.scope }))),
+      ...delegated,
+    ],
+    restrictions: mergeRestrictions(own.map((p) => p.restrictions)),
+  };
+}
+
+const covers = (scope: Scope, flags: RecordFlags): boolean =>
+  scope === 'all' || (scope === 'assigned' && flags.assigned) || (scope === 'owned' && flags.owned);
+
+/** Vrai si un droit `action` couvre l'enregistrement. */
+export function permits(rights: Rights, action: RightAction, flags: RecordFlags): boolean {
+  return rights.grants.some((grant) => grant.action === action && covers(grant.scope, flags));
+}
+
+/** Visible : lecture ou modification permise (modifier suppose de voir). */
+export function canSee(rights: Rights, flags: RecordFlags): boolean {
+  return permits(rights, 'read', flags) || permits(rights, 'update', flags);
+}
+
+/** Portées qui rendent un enregistrement visible (liste filtrée par la base). */
+export function visibleScopes(rights: Rights): Set<Scope> {
+  return new Set(
+    rights.grants
+      .filter((grant) => grant.action === 'read' || grant.action === 'update')
+      .map((grant) => grant.scope),
+  );
+}
+
+export function hasAction(rights: Rights, action: RightAction): boolean {
+  return rights.grants.some((grant) => grant.action === action);
+}

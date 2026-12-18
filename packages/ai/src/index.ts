@@ -30,6 +30,7 @@ export * from './pipelines/optimisation.js';
 export * from './pipelines/gain.js';
 export * from './optimisation/plan.js';
 export * from './appgen/paths.js';
+export * from './appgen/guidance.js';
 export * from './appgen/schemas.js';
 export * from './pipelines/code.js';
 export * from './app/propose.js';

@@ -1,0 +1,237 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { AccessService } from '../access/access.service.js';
+import { hideFields, lockedFields } from '../access/field-access.js';
+import { flagsOf, listVisible, type Flagged } from '../access/records.js';
+import { canSee, permits } from '../access/rights.js';
+import { AuditService } from '../audit/audit.service.js';
+import type { AuthContext } from '../auth/auth-context.js';
+import { conflict, forbidden, notFound } from '../common/errors.js';
+import { DbService } from '../db/db.service.js';
+import { EventsService } from '../events/events.service.js';
+import { dueDate } from '../workflows/deadlines.js';
+import { CYCLE_RELANCE } from '../workflows/cycle-relance.js';
+import { stateOf, transitionsFrom, type Scalar } from '../workflows/engine.js';
+import { WorkflowService } from '../workflows/workflow.service.js';
+import type { CreateRelanceInput, UpdateRelanceInput } from './relance.schema.js';
+
+export interface RelanceRow {
+  id: string;
+  dossier: string;
+  dossier_label: string;
+  canal: string;
+  numero: number;
+  destinataire_courriel: string;
+  motif: string;
+  date_envoi: string | null;
+  date_limite_reponse: string;
+  state: string;
+  state_entered_at: Date;
+  created_at: Date;
+}
+
+const FROM = `reminders t JOIN client_files f ON f.id = t.file_id JOIN client_accounts c ON c.id = f.client_id`;
+const COLUMNS = `t.id, t.file_id AS dossier, c.raison_sociale || ' ' || f.exercice::text AS dossier_label,
+  t.canal, t.numero, t.destinataire_courriel, t.motif, t.date_envoi::text AS date_envoi,
+  t.date_limite_reponse::text AS date_limite_reponse, t.state, t.state_entered_at, t.created_at`;
+
+const strip = (row: Flagged<RelanceRow>): RelanceRow => {
+  const copy: Record<string, unknown> = { ...row };
+  delete copy['_assigned'];
+  delete copy['_owned'];
+  return copy as unknown as RelanceRow;
+};
+
+export interface RelanceDetail {
+  reminder: Partial<RelanceRow>;
+  readonlyFields: string[];
+  editable: boolean;
+  transitions: { key: string; to: string }[];
+  history: {
+    transition_key: string;
+    from_state: string;
+    to_state: string;
+    at: Date;
+    actor_name: string | null;
+  }[];
+  dueAt: Date | null;
+}
+
+/** Objet « Relance client » : rattaché à un dossier en collecte, piloté par le circuit des relances. */
+// @model app_entity:relance
+@Injectable()
+export class RemindersService {
+  constructor(
+    @Inject(DbService) private readonly db: DbService,
+    @Inject(AccessService) private readonly access: AccessService,
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(WorkflowService) private readonly workflow: WorkflowService,
+    @Inject(EventsService) private readonly events: EventsService,
+  ) {}
+
+  private async load(auth: AuthContext, id: string | null, fileId: string | null = null) {
+    const rights = await this.access.rights(auth, 'relance');
+    const conditions: string[] = [];
+    const params: unknown[] = [];
+    if (id !== null) {
+      params.push(id);
+      conditions.push(`t.id = $${String(params.length + 1)}`);
+    }
+    if (fileId !== null) {
+      params.push(fileId);
+      conditions.push(`t.file_id = $${String(params.length + 1)}`);
+    }
+    const rows = await listVisible<RelanceRow>(
+      this.db.pool,
+      {
+        entity: 'relance',
+        from: FROM,
+        columns: COLUMNS,
+        orderBy: 't.created_at, t.id',
+        ...(conditions.length === 0 ? {} : { where: conditions.join(' AND '), params }),
+      },
+      rights,
+      auth.userId,
+    );
+    return { rights, rows: rows.filter((row) => canSee(rights, flagsOf(row))) };
+  }
+
+  async list(auth: AuthContext, fileId: string | null): Promise<Partial<RelanceRow>[]> {
+    const { rights, rows } = await this.load(auth, null, fileId);
+    return rows.map((row) => hideFields(strip(row), rights.restrictions));
+  }
+
+  async visibleRows(auth: AuthContext): Promise<RelanceRow[]> {
+    return (await this.load(auth, null)).rows.map(strip);
+  }
+
+  async get(auth: AuthContext, id: string): Promise<RelanceDetail> {
+    const { rights, rows } = await this.load(auth, id);
+    const row = rows[0];
+    if (row === undefined) throw notFound();
+    const external = auth.kind === 'external';
+    return {
+      reminder: hideFields(
+        strip(row),
+        rights.restrictions.filter((r) => r.access === 'hidden'),
+      ),
+      readonlyFields: rights.restrictions.map((r) => r.field),
+      editable: permits(rights, 'update', flagsOf(row)),
+      transitions: transitionsFrom(CYCLE_RELANCE, row.state, auth.roles).map(({ key, to }) => ({
+        key,
+        to,
+      })),
+      history: external ? [] : await this.workflow.history(CYCLE_RELANCE.key, id),
+      dueAt: dueDate(stateOf(CYCLE_RELANCE, row.state)?.task, row.state_entered_at),
+    };
+  }
+
+  async create(auth: AuthContext, input: CreateRelanceInput): Promise<RelanceDetail> {
+    const rights = await this.access.rights(auth, 'relance');
+    const file = await this.db.one<{ state: string }>(
+      `SELECT state FROM client_files t WHERE t.id = $1`,
+      [input.dossier],
+    );
+    if (file === undefined) throw notFound();
+    // Le dossier doit être visible de la personne : sinon 404, comme pour le dossier lui-même.
+    const visible = await listVisible<{ id: string }>(
+      this.db.pool,
+      {
+        entity: 'dossier',
+        from: 'client_files t',
+        columns: 't.id',
+        orderBy: 't.id',
+        where: 't.id = $2',
+        params: [input.dossier],
+      },
+      await this.access.rights(auth, 'dossier'),
+      auth.userId,
+    );
+    if (visible.length === 0) throw notFound();
+    if (!permits(rights, 'create', { assigned: visible[0]?._assigned ?? false, owned: false }))
+      throw forbidden();
+    if (file.state !== 'collecte') throw conflict('FILE_NOT_IN_COLLECTE');
+    const created = await this.db.transaction(async (tx) => {
+      const rank = await tx.query<{ n: number }>(
+        'SELECT COALESCE(max(numero), 0)::int + 1 AS n FROM reminders WHERE file_id = $1',
+        [input.dossier],
+      );
+      const inserted = await tx.query<{ id: string }>(
+        `INSERT INTO reminders (file_id, canal, numero, destinataire_courriel, motif, date_limite_reponse, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+        [
+          input.dossier,
+          input.canal,
+          rank.rows[0]?.n ?? 1,
+          input.destinataire_courriel,
+          input.motif,
+          input.date_limite_reponse,
+          auth.userId,
+        ],
+      );
+      const id = inserted.rows[0]?.id as string;
+      await this.audit.record(
+        { actorId: auth.userId, action: 'relance.created', entityType: 'relance', entityId: id },
+        tx,
+      );
+      return id;
+    });
+    return this.get(auth, created);
+  }
+
+  async update(auth: AuthContext, id: string, input: UpdateRelanceInput): Promise<RelanceDetail> {
+    const current = await this.get(auth, id);
+    if (!current.editable) throw forbidden();
+    const rights = await this.access.rights(auth, 'relance');
+    if (lockedFields(input, rights.restrictions).length > 0) throw forbidden('FIELD_READONLY');
+    if (current.reminder.state !== 'a_envoyer') throw conflict('RELANCE_ALREADY_SENT');
+    await this.db.query(
+      `UPDATE reminders SET canal = COALESCE($2, canal), destinataire_courriel = COALESCE($3, destinataire_courriel),
+         motif = COALESCE($4, motif), date_limite_reponse = COALESCE($5, date_limite_reponse) WHERE id = $1`,
+      [
+        id,
+        input.canal ?? null,
+        input.destinataire_courriel ?? null,
+        input.motif ?? null,
+        input.date_limite_reponse ?? null,
+      ],
+    );
+    await this.audit.record({
+      actorId: auth.userId,
+      action: 'relance.updated',
+      entityType: 'relance',
+      entityId: id,
+      details: { fields: Object.keys(input) },
+    });
+    return this.get(auth, id);
+  }
+
+  async transition(auth: AuthContext, id: string, key: string, now: Date): Promise<RelanceDetail> {
+    await this.get(auth, id);
+    const result = await this.workflow.apply({
+      def: CYCLE_RELANCE,
+      table: 'reminders',
+      id,
+      key,
+      auth,
+      now,
+      ruleInputs: (row): Record<string, Scalar> => ({ numero_relance: Number(row['numero']) }),
+      effects: async (tx) => {
+        if (key === 'envoyer') {
+          await tx.query('UPDATE reminders SET date_envoi = $2::date WHERE id = $1', [id, now]);
+        }
+      },
+    });
+    const file = result.row['file_id'] as string;
+    await this.events.onTransition(CYCLE_RELANCE.key, key, {
+      fileId: file,
+      values: {
+        motif: result.row['motif'],
+        numero: result.row['numero'],
+        date_limite_reponse: result.row['date_limite_reponse'],
+        destinataire_courriel: result.row['destinataire_courriel'],
+      },
+      link: `/relances/${id}`,
+    });
+    return this.get(auth, id);
+  }
+}

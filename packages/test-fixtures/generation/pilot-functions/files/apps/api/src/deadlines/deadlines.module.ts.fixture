@@ -1,0 +1,13 @@
+import { Module } from '@nestjs/common';
+import { EventsModule } from '../events/events.module.js';
+import { ExceptionsModule } from '../exceptions/exceptions.module.js';
+import { DeadlinesController } from './deadlines.controller.js';
+import { DeadlinesService } from './deadlines.service.js';
+
+@Module({
+  imports: [EventsModule, ExceptionsModule],
+  controllers: [DeadlinesController],
+  providers: [DeadlinesService],
+  exports: [DeadlinesService],
+})
+export class DeadlinesModule {}

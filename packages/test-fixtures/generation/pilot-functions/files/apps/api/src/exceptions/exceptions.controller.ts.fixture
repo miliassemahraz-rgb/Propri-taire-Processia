@@ -1,0 +1,38 @@
+import {
+  Controller,
+  HttpCode,
+  Inject,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Body,
+  Req,
+} from '@nestjs/common';
+import { z } from 'zod';
+import { authOf, type AuthedRequest } from '../auth/auth-context.js';
+import { resolveNow } from '../common/clock.js';
+import { parse } from '../common/validate.js';
+import { Can } from '../policy/decorators.js';
+import { ExceptionsService } from './exceptions.service.js';
+
+const resolveSchema = z.object({ asOf: z.string().optional() });
+
+@Controller('exceptions')
+export class ExceptionsController {
+  constructor(@Inject(ExceptionsService) private readonly exceptions: ExceptionsService) {}
+
+  @Post(':id/resolve')
+  @Can('exception.resolve')
+  @HttpCode(200)
+  resolve(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    return this.exceptions.resolve(
+      authOf(request),
+      id,
+      resolveNow(parse(resolveSchema, body ?? {}).asOf),
+    );
+  }
+}

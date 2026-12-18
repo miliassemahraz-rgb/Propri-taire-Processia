@@ -1,0 +1,33 @@
+import type { RuleDef } from './decision-table.js';
+
+/** Registre des règles : tables de décision appliquées côté serveur aux transitions. */
+// @model app_rule:regle_pieces_completes
+const REGLE_PIECES_COMPLETES: RuleDef = {
+  key: 'regle_pieces_completes',
+  hitPolicy: 'first',
+  inputs: ['pieces_manquantes', 'delai_depasse'],
+  outputs: ['passage_autorise', 'relance_requise'],
+  rows: [
+    { when: { pieces_manquantes: 0 }, then: { passage_autorise: true, relance_requise: false } },
+    { when: { delai_depasse: true }, then: { passage_autorise: true, relance_requise: false } },
+    { when: {}, then: { passage_autorise: false, relance_requise: true } },
+  ],
+};
+
+// @model app_rule:regle_escalade_relance
+const REGLE_ESCALADE_RELANCE: RuleDef = {
+  key: 'regle_escalade_relance',
+  hitPolicy: 'unique',
+  inputs: ['numero_relance'],
+  outputs: ['escalade', 'delai_prochaine_relance_jours'],
+  rows: [
+    { when: { numero_relance: 1 }, then: { escalade: false, delai_prochaine_relance_jours: 5 } },
+    { when: { numero_relance: 2 }, then: { escalade: false, delai_prochaine_relance_jours: 3 } },
+    { when: { numero_relance: 3 }, then: { escalade: true, delai_prochaine_relance_jours: 0 } },
+  ],
+};
+
+export const RULES: Readonly<Record<string, RuleDef>> = {
+  regle_pieces_completes: REGLE_PIECES_COMPLETES,
+  regle_escalade_relance: REGLE_ESCALADE_RELANCE,
+};

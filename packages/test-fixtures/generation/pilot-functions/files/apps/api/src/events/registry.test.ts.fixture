@@ -1,0 +1,21 @@
+import { describe, expect, it } from 'vitest';
+import { NOTIFICATIONS, renderTemplate } from './registry.js';
+
+describe('notifications du modèle', () => {
+  it('remplit le gabarit avec les valeurs de l’objet', () => {
+    expect(
+      renderTemplate('Pièces : {{motif}} avant le {{date_limite_reponse}} ({{inconnue}}).', {
+        motif: 'relevés',
+        date_limite_reponse: new Date('2026-04-30T00:00:00.000Z'),
+      }),
+    ).toBe('Pièces : relevés avant le 2026-04-30 ({{inconnue}}).');
+  });
+
+  it('chaque notification a un événement, un destinataire et un canal', () => {
+    for (const notification of NOTIFICATIONS) {
+      expect(notification.recipients.length).toBeGreaterThan(0);
+      expect(notification.channels.length).toBeGreaterThan(0);
+    }
+    expect(new Set(NOTIFICATIONS.map((n) => n.key)).size).toBe(NOTIFICATIONS.length);
+  });
+});

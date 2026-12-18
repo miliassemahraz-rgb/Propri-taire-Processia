@@ -150,6 +150,7 @@ export async function planGeneration(
       elements: boundedElements(changed, CONTEXT_LIMITS.planElementsChars),
       tree: await workspace.files(),
       conventions,
+      guidance: featureGuidance(changed.map((el) => el.kind)),
     });
     await charge(deps, result.costEur);
     await store.setPlan(result.output.summary, result.output.tasks, estimate(result.output.tasks));
@@ -260,6 +261,13 @@ async function pause(deps: EngineDeps): Promise<void> {
   await deps.store.patch({ status: 'paused_budget' });
 }
 
+/** Scénarios du périmètre de la génération, pour la tâche qui écrit les tests de bout en bout. */
+function scenarioIdsFor(deps: EngineDeps, plan: PlanTask): string[] {
+  if (!plan.files.some((file) => file.path.startsWith('e2e/tests/'))) return [];
+  const scope = new Set(deps.store.tasks.flatMap((t) => t.plan?.covers ?? []));
+  return enumerateProcessScenarios(deps.model, { codes: scope }).map((scenario) => scenario.id);
+}
+
 async function writeTask(deps: EngineDeps, task: GenerationTask): Promise<void> {
   const { store, ai, workspace } = deps;
   const plan = task.plan;
@@ -272,10 +280,13 @@ async function writeTask(deps: EngineDeps, task: GenerationTask): Promise<void> 
   );
   let result;
   try {
+    const covered = elementsForCodes(deps.model, plan.covers);
     result = await ai.run(codeWritePipeline, {
       task: plan,
       elements,
       conventions,
+      guidance: featureGuidance(covered.map((el) => el.kind)),
+      scenarios: scenarioIdsFor(deps, plan),
       neighbors: await neighborFiles(workspace, plan),
     });
   } catch (error) {
@@ -331,6 +342,8 @@ async function processiaChecks(
     reference: config.reference,
     ...(evaluate ? { model: deps.model } : {}),
     ...(config.conformityScope === 'planned' ? { conformityCodes: planned } : {}),
+    // Les scénarios de bout en bout s'écrivent en dernier : exigés quand toutes les tâches sont faites.
+    conformityScenarios: evaluate && !hasPendingWrites(deps),
     ...(config.allowDependencies === undefined
       ? {}
       : { allowDependencies: config.allowDependencies }),

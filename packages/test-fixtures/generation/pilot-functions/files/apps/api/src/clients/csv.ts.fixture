@@ -1,0 +1,20 @@
+/** Export CSV (séparateur « ; », protection contre l'injection de formules des tableurs). */
+export function toCsv(
+  columns: readonly string[],
+  rows: readonly Record<string, unknown>[],
+): string {
+  const cell = (value: unknown): string => {
+    const text =
+      value === null || value === undefined
+        ? ''
+        : value instanceof Date
+          ? value.toISOString().slice(0, 10)
+          : String(value);
+    const safe = /^[=+\-@]/.test(text) ? `'${text}` : text;
+    return /[";\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+  };
+  return [
+    columns.join(';'),
+    ...rows.map((row) => columns.map((key) => cell(row[key])).join(';')),
+  ].join('\n');
+}

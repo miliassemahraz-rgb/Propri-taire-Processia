@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'vitest';
+import { effectiveRights, permits, canSee, visibleScopes } from './rights.js';
+import { PERMISSIONS, routeActionsOf } from './table.js';
+
+const mine = { assigned: true, owned: false };
+const other = { assigned: false, owned: false };
+
+describe('droits par objet', () => {
+  it('« mes dossiers » : le collaborateur ne voit que ses dossiers', () => {
+    const rights = effectiveRights(['collaborateur_comptable'], 'dossier');
+    expect(canSee(rights, mine)).toBe(true);
+    expect(canSee(rights, other)).toBe(false);
+    expect(permits(rights, 'update', mine)).toBe(true);
+    expect(permits(rights, 'create', mine)).toBe(false);
+  });
+
+  it('le chef de mission voit tous les dossiers', () => {
+    const rights = effectiveRights(['chef_de_mission'], 'dossier');
+    expect(canSee(rights, other)).toBe(true);
+    expect([...visibleScopes(rights)]).toEqual(['all']);
+  });
+
+  it('le client ne voit que les siens, sans les champs internes', () => {
+    const rights = effectiveRights(['client'], 'dossier');
+    expect(canSee(rights, { assigned: false, owned: true })).toBe(true);
+    expect(canSee(rights, other)).toBe(false);
+    expect(rights.restrictions.map((r) => r.field).sort()).toEqual([
+      'chef_mission',
+      'collaborateur',
+      'niveau_controle',
+    ]);
+  });
+
+  it('une délégation d’objet étend la portée sans lever les restrictions de champ', () => {
+    const rights = effectiveRights(['collaborateur_comptable'], 'dossier', [
+      { action: 'update', scope: 'all' },
+    ]);
+    expect(canSee(rights, other)).toBe(true);
+    expect(permits(rights, 'read', other)).toBe(false);
+    expect(rights.restrictions).toEqual([{ field: 'niveau_controle', access: 'readonly' }]);
+  });
+
+  it('un rôle sans droit sur l’objet ne voit rien', () => {
+    expect(canSee(effectiveRights(['assistant_administratif'], 'client_cabinet'), other)).toBe(
+      false,
+    );
+  });
+
+  it('chaque droit a un code distinct et des actions de route', () => {
+    expect(new Set(PERMISSIONS.map((p) => p.code)).size).toBe(PERMISSIONS.length);
+    expect(routeActionsOf('collaborateur_comptable')).toContain('dossier.update');
+    expect(routeActionsOf('chef_de_mission')).not.toContain('dossier.import');
+  });
+});

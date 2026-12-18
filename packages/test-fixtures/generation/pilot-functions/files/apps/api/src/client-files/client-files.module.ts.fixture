@@ -1,0 +1,14 @@
+import { Module } from '@nestjs/common';
+import { EventsModule } from '../events/events.module.js';
+import { ExceptionsModule } from '../exceptions/exceptions.module.js';
+import { WorkflowService } from '../workflows/workflow.service.js';
+import { ClientFilesController } from './client-files.controller.js';
+import { ClientFilesService } from './client-files.service.js';
+
+@Module({
+  imports: [EventsModule, ExceptionsModule],
+  controllers: [ClientFilesController],
+  providers: [ClientFilesService, WorkflowService],
+  exports: [ClientFilesService, WorkflowService],
+})
+export class ClientFilesModule {}

@@ -1,0 +1,72 @@
+import type { WorkflowDef } from './engine.js';
+
+/**
+ * Circuit de vie d'un dossier client : de la création à la clôture, avec la collecte des pièces
+ * (rappels et escalade), la production, la révision, le contrôle qualité et la validation.
+ */
+// @model app_workflow:cycle_dossier
+export const CYCLE_DOSSIER: WorkflowDef = {
+  key: 'cycle_dossier',
+  entity: 'dossier',
+  states: [
+    {
+      key: 'cree',
+      initial: true,
+      task: { roles: ['chef_de_mission'], dueDays: 2 },
+    },
+    {
+      key: 'collecte',
+      task: {
+        roles: ['assistant_administratif'],
+        dueDays: 10,
+        reminderAfterDays: [5, 8],
+        escalation: { afterDays: 12, toRole: 'chef_de_mission' },
+      },
+    },
+    {
+      key: 'production',
+      task: { roles: ['collaborateur_comptable'], dueDays: 15, reminderAfterDays: [10] },
+    },
+    { key: 'revision', task: { roles: ['chef_de_mission'], dueDays: 5 } },
+    { key: 'controle', task: { roles: ['chef_de_mission'], dueDays: 3 } },
+    {
+      key: 'validation',
+      task: { roles: ['expert_comptable'], dueDays: 3, reminderAfterDays: [2] },
+    },
+    { key: 'corrections', task: { roles: ['collaborateur_comptable'], dueDays: 3 } },
+    { key: 'clos', final: true },
+  ],
+  transitions: [
+    { key: 'affecter', from: 'cree', to: 'collecte', roles: ['chef_de_mission'] },
+    {
+      key: 'completer_collecte',
+      from: 'collecte',
+      to: 'production',
+      roles: ['assistant_administratif', 'collaborateur_comptable'],
+      rule: { key: 'regle_pieces_completes', allowKey: 'passage_autorise' },
+    },
+    {
+      key: 'terminer_production',
+      from: 'production',
+      to: 'revision',
+      roles: ['collaborateur_comptable'],
+    },
+    { key: 'valider_revision', from: 'revision', to: 'controle', roles: ['chef_de_mission'] },
+    { key: 'regulariser', from: 'revision', to: 'production', roles: ['chef_de_mission'] },
+    { key: 'approuver_controle', from: 'controle', to: 'validation', roles: ['chef_de_mission'] },
+    {
+      key: 'demander_corrections',
+      from: 'controle',
+      to: 'corrections',
+      roles: ['chef_de_mission'],
+    },
+    { key: 'corriger', from: 'corrections', to: 'controle', roles: ['collaborateur_comptable'] },
+    { key: 'valider_dossier', from: 'validation', to: 'clos', roles: ['expert_comptable'] },
+    {
+      key: 'refuser_validation',
+      from: 'validation',
+      to: 'corrections',
+      roles: ['expert_comptable'],
+    },
+  ],
+};

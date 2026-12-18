@@ -3,7 +3,7 @@ import { smallModel } from '@processia/model';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { checkAccessControl, scanControllers } from './access-control.js';
 import { categoryOfStep } from './categories.js';
-import { checkConformity } from './conformity.js';
+import { checkConformity, INVENTORY_KINDS } from './conformity.js';
 import {
   CONTROL_FILES,
   computeEntries,
@@ -284,7 +284,7 @@ ${body}
 describe('conformité au modèle', () => {
   const { model } = smallModel();
   const expected = Object.values(model.elements)
-    .filter((e) => ['app_entity', 'app_screen', 'app_role', 'app_workflow'].includes(e.kind))
+    .filter((e) => INVENTORY_KINDS.includes(e.kind as (typeof INVENTORY_KINDS)[number]))
     .map((e) => e.code);
 
   const markers = [
@@ -292,7 +292,9 @@ describe('conformité au modèle', () => {
     '// @model app_screen:dossiers',
     '// @model app_role:chef',
     '// @model app_role:client',
-    "// @model app_workflow:cycle\nexport const STATES = ['ouvert', 'clos'];",
+    '// @model app_permission:prm_01',
+    '// @model app_permission:prm_02',
+    "// @model app_workflow:cycle\nexport const STATES = ['ouvert', 'clos'];\nexport const TRANSITIONS = ['clore'];",
   ].join('\n');
 
   it('un élément du plan sans marqueur dans le code est détecté', () => {
@@ -316,6 +318,43 @@ describe('conformité au modèle', () => {
     expect(codesOf(result)).toEqual(['STATE_MISSING']);
     const onlyTests = project({ 'apps/api/src/model.test.ts': markers });
     expect(checkConformity(onlyTests, model).findings.length).toBe(expected.length);
+  });
+
+  it('une transition de circuit absente est détectée', () => {
+    const files = project({ 'apps/api/src/model.ts': markers.replace("'clore'", "'autre'") });
+    expect(codesOf(checkConformity(files, model))).toEqual(['TRANSITION_MISSING']);
+  });
+
+  describe('scénarios de bout en bout', () => {
+    const scenario = 'cycle:clore';
+    const spec = (text: string) => ({ 'e2e/tests/cycle.spec.ts': text });
+
+    it('un chemin de circuit sans test portant @scenario est détecté', () => {
+      const files = project({ 'apps/api/src/model.ts': markers });
+      const result = checkConformity(files, model, { scenarios: true });
+      expect(codesOf(result)).toEqual(['SCENARIO_MISSING']);
+      expect(result.findings[0]?.params).toEqual({ scenario });
+    });
+
+    it('le test qui porte le marqueur couvre le chemin ; sans option, rien n’est exigé', () => {
+      const files = project({
+        'apps/api/src/model.ts': markers,
+        ...spec(`// @scenario ${scenario}\ntest('chemin', () => undefined);`),
+      });
+      expect(checkConformity(files, model, { scenarios: true }).status).toBe('passed');
+      const without = project({ 'apps/api/src/model.ts': markers });
+      expect(checkConformity(without, model).status).toBe('passed');
+    });
+
+    it('un marqueur hors e2e/tests ne couvre rien', () => {
+      const files = project({
+        'apps/api/src/model.ts': markers,
+        'apps/api/src/cycle.ts': `// @scenario ${scenario}`,
+      });
+      expect(codesOf(checkConformity(files, model, { scenarios: true }))).toEqual([
+        'SCENARIO_MISSING',
+      ]);
+    });
   });
 
   it('le périmètre est celui du plan : un élément non couvert n’est pas exigé', () => {

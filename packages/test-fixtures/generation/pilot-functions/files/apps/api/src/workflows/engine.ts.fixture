@@ -1,0 +1,85 @@
+/**
+ * Moteur de circuits : états, transitions, tâches et délais d'un objet. Fonctions pures, sans accès
+ * à la base : les circuits du modèle (`workflows/cycle-*.ts`) en sont des définitions de données.
+ */
+export type Scalar = string | number | boolean;
+
+export interface TaskDef {
+  /** Rôles à qui la tâche est affectée à l'entrée dans l'état. */
+  roles: readonly string[];
+  dueDays?: number;
+  reminderAfterDays?: readonly number[];
+  escalation?: { afterDays: number; toRole: string };
+}
+
+export interface StateDef {
+  key: string;
+  initial?: true;
+  final?: true;
+  task?: TaskDef;
+}
+
+export interface TransitionDef {
+  key: string;
+  from: string;
+  to: string;
+  /** Rôles autorisés à déclencher la transition. */
+  roles: readonly string[];
+  /** Règle (table de décision) dont la sortie `allowKey` doit valoir vrai. */
+  rule?: { key: string; allowKey: string };
+}
+
+export interface WorkflowDef {
+  key: string;
+  /** Objet dont le circuit pilote l'état (table et clé du modèle). */
+  entity: 'dossier' | 'relance';
+  states: readonly StateDef[];
+  transitions: readonly TransitionDef[];
+}
+
+export class WorkflowError extends Error {
+  constructor(readonly code: 'UNKNOWN_TRANSITION' | 'TRANSITION_NOT_ALLOWED' | 'WORKFLOW_FINAL') {
+    super(code);
+    this.name = 'WorkflowError';
+  }
+}
+
+export function stateOf(def: WorkflowDef, key: string): StateDef | undefined {
+  return def.states.find((state) => state.key === key);
+}
+
+export function initialState(def: WorkflowDef): StateDef {
+  const state = def.states.find((candidate) => candidate.initial === true) ?? def.states[0];
+  if (state === undefined) throw new Error(`Circuit sans état : ${def.key}`);
+  return state;
+}
+
+/** Transitions possibles depuis `state` pour des rôles donnés (les rôles effectifs, délégations comprises). */
+export function transitionsFrom(
+  def: WorkflowDef,
+  state: string,
+  roles: readonly string[],
+): TransitionDef[] {
+  return def.transitions.filter(
+    (transition) =>
+      transition.from === state && transition.roles.some((role) => roles.includes(role)),
+  );
+}
+
+/** La transition `key` depuis `state`, si les rôles l'autorisent ; sinon une `WorkflowError`. */
+export function assertTransition(
+  def: WorkflowDef,
+  state: string,
+  key: string,
+  roles: readonly string[],
+): TransitionDef {
+  if (stateOf(def, state)?.final === true) throw new WorkflowError('WORKFLOW_FINAL');
+  const transition = def.transitions.find(
+    (candidate) => candidate.key === key && candidate.from === state,
+  );
+  if (transition === undefined) throw new WorkflowError('UNKNOWN_TRANSITION');
+  if (!transition.roles.some((role) => roles.includes(role))) {
+    throw new WorkflowError('TRANSITION_NOT_ALLOWED');
+  }
+  return transition;
+}

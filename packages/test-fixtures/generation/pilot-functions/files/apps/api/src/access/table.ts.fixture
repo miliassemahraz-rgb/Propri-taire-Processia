@@ -1,0 +1,203 @@
+import type { FieldRestriction } from './field-access.js';
+
+/**
+ * Droits du modèle : rôle × objet × action, portée d'enregistrement, restrictions de champ et
+ * délégations temporaires. C'est la seule source des droits par objet : `rights.ts` les évalue,
+ * `policy/permissions.ts` en tire les actions des routes.
+ */
+export type EntityKey = 'client_cabinet' | 'dossier' | 'relance';
+export type RightAction = 'create' | 'read' | 'update' | 'delete' | 'export' | 'import';
+/** `assigned` : « mes dossiers » (affectation) ; `owned` : l'enregistrement du client lui-même. */
+export type Scope = 'all' | 'assigned' | 'owned';
+
+export interface DelegationDef {
+  toRole: string;
+  actions: readonly RightAction[];
+  maxDays: number;
+  requiresApproval: boolean;
+}
+
+export interface PermissionDef {
+  code: string;
+  role: string;
+  entity: EntityKey;
+  actions: readonly RightAction[];
+  scope: Scope;
+  restrictions: readonly FieldRestriction[];
+  delegations: readonly DelegationDef[];
+}
+
+const none: readonly FieldRestriction[] = [];
+
+export const PERMISSIONS: readonly PermissionDef[] = [
+  // @model app_permission:prm_01
+  {
+    code: 'PRM-01',
+    role: 'expert_comptable',
+    entity: 'client_cabinet',
+    actions: ['read', 'update', 'export'],
+    scope: 'all',
+    restrictions: none,
+    delegations: [
+      {
+        toRole: 'chef_de_mission',
+        actions: ['read', 'update'],
+        maxDays: 30,
+        requiresApproval: false,
+      },
+    ],
+  },
+  // @model app_permission:prm_02
+  {
+    code: 'PRM-02',
+    role: 'chef_de_mission',
+    entity: 'client_cabinet',
+    actions: ['create', 'read', 'update', 'export'],
+    scope: 'all',
+    restrictions: none,
+    delegations: [],
+  },
+  // @model app_permission:prm_03
+  {
+    code: 'PRM-03',
+    role: 'collaborateur_comptable',
+    entity: 'client_cabinet',
+    actions: ['read'],
+    scope: 'assigned',
+    restrictions: none,
+    delegations: [],
+  },
+  // @model app_permission:prm_04
+  {
+    code: 'PRM-04',
+    role: 'assistant_administratif',
+    entity: 'client_cabinet',
+    actions: ['read'],
+    scope: 'assigned',
+    restrictions: none,
+    delegations: [],
+  },
+  // @model app_permission:prm_05
+  {
+    code: 'PRM-05',
+    role: 'client',
+    entity: 'client_cabinet',
+    actions: ['read'],
+    scope: 'owned',
+    restrictions: [{ field: 'statut', access: 'hidden' }],
+    delegations: [],
+  },
+  // @model app_permission:prm_06
+  {
+    code: 'PRM-06',
+    role: 'expert_comptable',
+    entity: 'dossier',
+    actions: ['read', 'update', 'export'],
+    scope: 'all',
+    restrictions: none,
+    delegations: [],
+  },
+  // @model app_permission:prm_07
+  {
+    code: 'PRM-07',
+    role: 'chef_de_mission',
+    entity: 'dossier',
+    actions: ['create', 'read', 'update', 'export', 'import'],
+    scope: 'all',
+    restrictions: none,
+    delegations: [
+      {
+        toRole: 'collaborateur_comptable',
+        actions: ['update'],
+        maxDays: 15,
+        requiresApproval: true,
+      },
+    ],
+  },
+  // @model app_permission:prm_08
+  {
+    code: 'PRM-08',
+    role: 'collaborateur_comptable',
+    entity: 'dossier',
+    actions: ['read', 'update'],
+    scope: 'assigned',
+    restrictions: [{ field: 'niveau_controle', access: 'readonly' }],
+    delegations: [],
+  },
+  // @model app_permission:prm_09
+  {
+    code: 'PRM-09',
+    role: 'assistant_administratif',
+    entity: 'dossier',
+    actions: ['read'],
+    scope: 'assigned',
+    restrictions: none,
+    delegations: [],
+  },
+  // @model app_permission:prm_10
+  {
+    code: 'PRM-10',
+    role: 'client',
+    entity: 'dossier',
+    actions: ['read'],
+    scope: 'owned',
+    restrictions: [
+      { field: 'chef_mission', access: 'hidden' },
+      { field: 'collaborateur', access: 'hidden' },
+      { field: 'niveau_controle', access: 'hidden' },
+    ],
+    delegations: [],
+  },
+  // @model app_permission:prm_16
+  {
+    code: 'PRM-16',
+    role: 'assistant_administratif',
+    entity: 'relance',
+    actions: ['create', 'read', 'update'],
+    scope: 'assigned',
+    restrictions: none,
+    delegations: [],
+  },
+  // @model app_permission:prm_17
+  {
+    code: 'PRM-17',
+    role: 'chef_de_mission',
+    entity: 'relance',
+    actions: ['read', 'update'],
+    scope: 'all',
+    restrictions: none,
+    delegations: [],
+  },
+  // @model app_permission:prm_18
+  {
+    code: 'PRM-18',
+    role: 'client',
+    entity: 'relance',
+    actions: ['read'],
+    scope: 'owned',
+    restrictions: [{ field: 'destinataire_courriel', access: 'hidden' }],
+    delegations: [],
+  },
+  // @model app_permission:prm_19
+  {
+    code: 'PRM-19',
+    role: 'expert_comptable',
+    entity: 'relance',
+    actions: ['read'],
+    scope: 'all',
+    restrictions: none,
+    delegations: [],
+  },
+];
+
+/** Actions de route (`<objet>.<action>`) réalisées par l'application ; `import` et `delete` ne le sont pas encore. */
+export const IMPLEMENTED_ACTIONS: readonly RightAction[] = ['create', 'read', 'update', 'export'];
+
+/** Actions de la matrice de routes qu'un rôle tire de ses droits par objet. */
+export function routeActionsOf(role: string): string[] {
+  return PERMISSIONS.filter((permission) => permission.role === role).flatMap((permission) =>
+    permission.actions
+      .filter((action) => IMPLEMENTED_ACTIONS.includes(action))
+      .map((action) => `${permission.entity}.${action}`),
+  );
+}

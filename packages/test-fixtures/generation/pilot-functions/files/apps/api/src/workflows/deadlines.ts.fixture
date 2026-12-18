@@ -1,0 +1,28 @@
+import type { TaskDef } from './engine.js';
+
+export const DAY_MS = 24 * 3_600_000;
+
+export interface DueSteps {
+  elapsedDays: number;
+  /** Rappels dont l'échéance est passée (jours après l'entrée dans l'état). */
+  reminders: number[];
+  escalation: boolean;
+  overdue: boolean;
+}
+
+/** Échéances de la tâche d'un état, `enteredAt` étant l'entrée dans l'état. */
+export function dueSteps(task: TaskDef | undefined, enteredAt: Date, now: Date): DueSteps {
+  const elapsedDays = Math.max(0, Math.floor((now.getTime() - enteredAt.getTime()) / DAY_MS));
+  if (task === undefined) return { elapsedDays, reminders: [], escalation: false, overdue: false };
+  return {
+    elapsedDays,
+    reminders: (task.reminderAfterDays ?? []).filter((days) => elapsedDays >= days),
+    escalation: task.escalation !== undefined && elapsedDays >= task.escalation.afterDays,
+    overdue: task.dueDays !== undefined && elapsedDays >= task.dueDays,
+  };
+}
+
+/** Date d'échéance de la tâche (entrée + délai), ou `null` sans délai. */
+export function dueDate(task: TaskDef | undefined, enteredAt: Date): Date | null {
+  return task?.dueDays === undefined ? null : new Date(enteredAt.getTime() + task.dueDays * DAY_MS);
+}

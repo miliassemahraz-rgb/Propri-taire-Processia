@@ -1,0 +1,26 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type { AuthContext } from '../auth/auth-context.js';
+import { DbService } from '../db/db.service.js';
+import { effectiveRights, type Grant, type Rights } from './rights.js';
+import { PERMISSIONS, type EntityKey, type RightAction } from './table.js';
+
+/** Droits effectifs d'une personne : rôles effectifs et délégations d'objet approuvées en cours. */
+@Injectable()
+export class AccessService {
+  constructor(@Inject(DbService) private readonly db: DbService) {}
+
+  async rights(auth: AuthContext, entity: EntityKey, now: Date = new Date()): Promise<Rights> {
+    const rows = await this.db.query<{ permission_code: string; actions: string[] }>(
+      `SELECT permission_code, actions FROM right_delegations
+       WHERE entity = $1 AND delegate_id = $2 AND status = 'approved' AND starts_at <= $3 AND ends_at > $3`,
+      [entity, auth.userId, now],
+    );
+    const delegated: Grant[] = rows.flatMap((row) => {
+      const scope = PERMISSIONS.find((p) => p.code === row.permission_code)?.scope;
+      return scope === undefined
+        ? []
+        : row.actions.map((action) => ({ action: action as RightAction, scope }));
+    });
+    return effectiveRights(auth.roles, entity, delegated);
+  }
+}

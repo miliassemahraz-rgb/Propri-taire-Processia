@@ -18,6 +18,8 @@ export interface StaticCheckOptions {
   model?: AppModel;
   /** Éléments attendus par la conformité (codes) ; absent : tout le modèle (strict). */
   conformityCodes?: ReadonlySet<string>;
+  /** Exige les scénarios de bout en bout du périmètre (fin de génération, tests écrits). */
+  conformityScenarios?: boolean;
   /** Paquets ajoutés par décision tracée du consultant. */
   allowDependencies?: readonly string[];
 }
@@ -51,11 +53,10 @@ export function runStaticChecks(files: FileMap, options: StaticCheckOptions): St
   ];
   if (options.model !== undefined) {
     outcomes.push(
-      checkConformity(
-        files,
-        options.model,
-        options.conformityCodes === undefined ? {} : { codes: options.conformityCodes },
-      ),
+      checkConformity(files, options.model, {
+        ...(options.conformityCodes === undefined ? {} : { codes: options.conformityCodes }),
+        ...(options.conformityScenarios === true ? { scenarios: true } : {}),
+      }),
     );
   }
   return { outcomes, missingDependencies: dependencies.missing };

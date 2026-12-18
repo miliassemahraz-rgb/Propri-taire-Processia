@@ -1,0 +1,39 @@
+import type { Scalar } from '../workflows/engine.js';
+
+/** Table de décision du registre des règles : entrées, sorties, lignes et politique de choix. */
+export interface RuleDef {
+  key: string;
+  hitPolicy: 'first' | 'unique';
+  inputs: readonly string[];
+  outputs: readonly string[];
+  rows: readonly {
+    when: Readonly<Record<string, Scalar>>;
+    then: Readonly<Record<string, Scalar>>;
+  }[];
+}
+
+export type RuleOutputs = Record<string, Scalar>;
+
+export class RuleError extends Error {
+  constructor(readonly code: 'RULE_NO_MATCH' | 'RULE_AMBIGUOUS' | 'RULE_INPUT_MISSING') {
+    super(code);
+    this.name = 'RuleError';
+  }
+}
+
+/**
+ * Évalue la table côté serveur. Une entrée absente d'une ligne (`when`) accepte toute valeur ;
+ * `first` retient la première ligne qui correspond, `unique` exige qu'une seule corresponde.
+ */
+export function evaluateRule(rule: RuleDef, inputs: Readonly<Record<string, Scalar>>): RuleOutputs {
+  for (const key of rule.inputs) {
+    if (!(key in inputs)) throw new RuleError('RULE_INPUT_MISSING');
+  }
+  const matching = rule.rows.filter((row) =>
+    Object.entries(row.when).every(([key, expected]) => inputs[key] === expected),
+  );
+  const row = matching[0];
+  if (row === undefined) throw new RuleError('RULE_NO_MATCH');
+  if (rule.hitPolicy === 'unique' && matching.length > 1) throw new RuleError('RULE_AMBIGUOUS');
+  return { ...row.then };
+}

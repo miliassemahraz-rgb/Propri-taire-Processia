@@ -1,0 +1,26 @@
+import { describe, expect, it } from 'vitest';
+import { createRelanceSchema, updateRelanceSchema } from './relance.schema.js';
+
+describe('objet relance', () => {
+  const valid = {
+    dossier: '0190aaaa-0000-7000-8000-000000000001',
+    canal: 'courriel',
+    destinataire_courriel: 'client@exemple.fr',
+    motif: 'Relevés bancaires de mars',
+    date_limite_reponse: '2026-04-15',
+  };
+
+  it('valide une relance et refuse un canal ou un courriel invalide', () => {
+    expect(createRelanceSchema.safeParse(valid).success).toBe(true);
+    expect(createRelanceSchema.safeParse({ ...valid, canal: 'pigeon' }).success).toBe(false);
+    expect(createRelanceSchema.safeParse({ ...valid, destinataire_courriel: 'x' }).success).toBe(
+      false,
+    );
+  });
+
+  it('le dossier et la date d’envoi ne se modifient pas', () => {
+    expect(updateRelanceSchema.parse({ dossier: valid.dossier, motif: 'Autre' })).toEqual({
+      motif: 'Autre',
+    });
+  });
+});

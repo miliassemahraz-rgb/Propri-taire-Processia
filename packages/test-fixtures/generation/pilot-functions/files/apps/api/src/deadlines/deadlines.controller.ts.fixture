@@ -1,0 +1,21 @@
+import { Body, Controller, HttpCode, Inject, Post } from '@nestjs/common';
+import { z } from 'zod';
+import { resolveNow } from '../common/clock.js';
+import { parse } from '../common/validate.js';
+import { Can } from '../policy/decorators.js';
+import { DeadlinesService } from './deadlines.service.js';
+
+const scanSchema = z.object({ asOf: z.string().optional() });
+
+@Controller('deadlines')
+export class DeadlinesController {
+  constructor(@Inject(DeadlinesService) private readonly deadlines: DeadlinesService) {}
+
+  /** Lance le parcours des échéances tout de suite (le worker le fait chaque minute). */
+  @Post('scan')
+  @Can('deadline.scan')
+  @HttpCode(200)
+  scan(@Body() body: unknown) {
+    return this.deadlines.scan(resolveNow(parse(scanSchema, body ?? {}).asOf));
+  }
+}

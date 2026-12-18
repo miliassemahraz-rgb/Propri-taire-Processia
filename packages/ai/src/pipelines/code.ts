@@ -21,6 +21,10 @@ export interface ContextFile {
   content: string;
 }
 
+/** Consignes de réalisation (WP-35) : un bloc `<consignes_metier>` seulement quand il y en a. */
+const guidanceBlock = (guidance: string | undefined): string[] =>
+  guidance === undefined || guidance === '' ? [] : [block('consignes_metier', guidance)];
+
 const block = (name: string, value: unknown): string =>
   `<${name}>\n${typeof value === 'string' ? value : JSON.stringify(value, null, 1)}\n</${name}>`;
 
@@ -35,6 +39,8 @@ export interface CodePlanInput {
   tree: string[];
   /** CONVENTIONS.md du projet. */
   conventions: string;
+  /** Consignes de réalisation des fonctions métier des éléments changés (WP-35). */
+  guidance?: string;
 }
 
 function checkPlan(plan: CodePlan): SemanticIssue[] {
@@ -60,7 +66,7 @@ function checkPlan(plan: CodePlan): SemanticIssue[] {
 
 export const codePlanPipeline: PipelineDef<CodePlanInput, CodePlan> = {
   name: 'code.plan',
-  version: '1',
+  version: '2',
   schemaName: 'CodePlan',
   outputSchema: codePlanSchema,
   buildRequest: (input) => ({
@@ -74,6 +80,7 @@ export const codePlanPipeline: PipelineDef<CodePlanInput, CodePlan> = {
           block('difference', input.diff),
           block('elements', input.elements),
           block('arborescence', input.tree.join('\n')),
+          ...guidanceBlock(input.guidance),
           '</donnees>',
         ].join('\n'),
       },
@@ -93,6 +100,10 @@ export interface CodeWriteInput {
   conventions: string;
   /** Fichiers de la tâche (contenu actuel) et fichiers voisins. */
   neighbors: ContextFile[];
+  /** Consignes de réalisation des fonctions métier des éléments de la tâche (WP-35). */
+  guidance?: string;
+  /** Identifiants `@scenario` que les tests de bout en bout de la tâche doivent porter. */
+  scenarios?: string[];
 }
 
 function checkChanges(changes: readonly FileChange[]): SemanticIssue[] {
@@ -108,7 +119,7 @@ function checkChanges(changes: readonly FileChange[]): SemanticIssue[] {
 
 export const codeWritePipeline: PipelineDef<CodeWriteInput, CodeWrite> = {
   name: 'code.write',
-  version: '1',
+  version: '2',
   schemaName: 'CodeWrite',
   outputSchema: codeWriteSchema,
   buildRequest: (input) => ({
@@ -121,6 +132,10 @@ export const codeWritePipeline: PipelineDef<CodeWriteInput, CodeWrite> = {
           '<donnees>',
           block('tache', input.task),
           block('elements', input.elements),
+          ...guidanceBlock(input.guidance),
+          ...(input.scenarios === undefined || input.scenarios.length === 0
+            ? []
+            : [block('scenarios_attendus', input.scenarios)]),
           ...input.neighbors.map(
             (file) => `<fichier chemin="${file.path}">\n${file.content}\n</fichier>`,
           ),

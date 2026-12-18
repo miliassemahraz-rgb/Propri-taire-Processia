@@ -1,0 +1,10 @@
+import { Module } from '@nestjs/common';
+import { NotificationsModule } from '../notifications/notifications.module.js';
+import { EventsService } from './events.service.js';
+
+@Module({
+  imports: [NotificationsModule],
+  providers: [EventsService],
+  exports: [EventsService],
+})
+export class EventsModule {}
