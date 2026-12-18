@@ -4,6 +4,7 @@ import {
   codePlanPipeline,
   codeReviewPipeline,
   codeWritePipeline,
+  featureGuidance,
   type PlanTask,
 } from '@processia/ai';
 import {
@@ -17,6 +18,7 @@ import {
   appCoherenceErrors,
   checkAppCoherence,
   diffAppModel,
+  enumerateProcessScenarios,
   type AppModel,
   type AppModelDiff,
 } from '@processia/model';

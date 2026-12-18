@@ -42,9 +42,7 @@
             "action": "modify"
           }
         ],
-        "readFiles": [
-          "CONVENTIONS.md"
-        ],
+        "readFiles": ["CONVENTIONS.md"],
         "tests": [
           "apps/api/src/workflows/engine.test.ts",
           "apps/api/src/workflows/deadlines.test.ts",
@@ -135,13 +133,8 @@
             "action": "modify"
           }
         ],
-        "readFiles": [
-          "CONVENTIONS.md"
-        ],
-        "tests": [
-          "apps/api/src/access/field-access.test.ts",
-          "apps/api/src/access/rights.test.ts"
-        ]
+        "readFiles": ["CONVENTIONS.md"],
+        "tests": ["apps/api/src/access/field-access.test.ts", "apps/api/src/access/rights.test.ts"]
       },
       {
         "key": "T03",
@@ -190,22 +183,14 @@
             "action": "modify"
           }
         ],
-        "readFiles": [
-          "CONVENTIONS.md"
-        ],
-        "tests": [
-          "apps/api/src/rules/registry.test.ts",
-          "apps/api/src/events/registry.test.ts"
-        ]
+        "readFiles": ["CONVENTIONS.md"],
+        "tests": ["apps/api/src/rules/registry.test.ts", "apps/api/src/events/registry.test.ts"]
       },
       {
         "key": "T04",
         "title": "Workflows des cycles dossier et relance",
         "description": "Circuits du dossier et de la relance : états, tâches affectées par rôle, transitions gardées par rôle et par règle, historique et journal d’audit, exécutés sous verrou d’enregistrement.",
-        "covers": [
-          "app_workflow:cycle_dossier",
-          "app_workflow:cycle_relance"
-        ],
+        "covers": ["app_workflow:cycle_dossier", "app_workflow:cycle_relance"],
         "files": [
           {
             "path": "apps/api/src/workflows/cycle-dossier.ts",
@@ -220,19 +205,14 @@
             "action": "create"
           }
         ],
-        "readFiles": [
-          "CONVENTIONS.md"
-        ],
+        "readFiles": ["CONVENTIONS.md"],
         "tests": []
       },
       {
         "key": "T05",
         "title": "Exceptions métier : ouverture, résolution, reprise",
         "description": "Circuits d’exception : ouverture idempotente sur délai dépassé ou signalement, étapes par rôle, levée et reprise dans l’état prévu.",
-        "covers": [
-          "app_exception:pieces_non_fournies",
-          "app_exception:situation_imprevue"
-        ],
+        "covers": ["app_exception:pieces_non_fournies", "app_exception:situation_imprevue"],
         "files": [
           {
             "path": "apps/api/src/exceptions/registry.ts",
@@ -251,18 +231,14 @@
             "action": "create"
           }
         ],
-        "readFiles": [
-          "CONVENTIONS.md"
-        ],
+        "readFiles": ["CONVENTIONS.md"],
         "tests": []
       },
       {
         "key": "T06",
         "title": "Objet Client du cabinet : API et export CSV",
         "description": "Objet Client du cabinet : schéma, service avec droits par champ et par enregistrement, routes sous @Can, export CSV.",
-        "covers": [
-          "app_entity:client_cabinet"
-        ],
+        "covers": ["app_entity:client_cabinet"],
         "files": [
           {
             "path": "apps/api/src/clients/client-cabinet.schema.ts",
@@ -289,20 +265,14 @@
             "action": "create"
           }
         ],
-        "readFiles": [
-          "CONVENTIONS.md"
-        ],
-        "tests": [
-          "apps/api/src/clients/csv.test.ts"
-        ]
+        "readFiles": ["CONVENTIONS.md"],
+        "tests": ["apps/api/src/clients/csv.test.ts"]
       },
       {
         "key": "T07",
         "title": "Objet Dossier : API, affectation, transitions",
         "description": "Objet Dossier : schéma, affectation du chef de mission, du collaborateur et de l’assistant, transitions du cycle, signalement d’exception, export CSV.",
-        "covers": [
-          "app_entity:dossier"
-        ],
+        "covers": ["app_entity:dossier"],
         "files": [
           {
             "path": "apps/api/src/client-files/dossier.schema.ts",
@@ -325,20 +295,14 @@
             "action": "create"
           }
         ],
-        "readFiles": [
-          "CONVENTIONS.md"
-        ],
-        "tests": [
-          "apps/api/src/client-files/dossier.schema.test.ts"
-        ]
+        "readFiles": ["CONVENTIONS.md"],
+        "tests": ["apps/api/src/client-files/dossier.schema.test.ts"]
       },
       {
         "key": "T08",
         "title": "Objet Relance : API et envoi",
         "description": "Objet Relance : numéro calculé, création pendant la collecte, envoi daté, transitions du cycle des relances.",
-        "covers": [
-          "app_entity:relance"
-        ],
+        "covers": ["app_entity:relance"],
         "files": [
           {
             "path": "apps/api/src/reminders/relance.schema.ts",
@@ -361,12 +325,8 @@
             "action": "create"
           }
         ],
-        "readFiles": [
-          "CONVENTIONS.md"
-        ],
-        "tests": [
-          "apps/api/src/reminders/relance.schema.test.ts"
-        ]
+        "readFiles": ["CONVENTIONS.md"],
+        "tests": ["apps/api/src/reminders/relance.schema.test.ts"]
       },
       {
         "key": "T09",
@@ -399,9 +359,7 @@
             "action": "create"
           }
         ],
-        "readFiles": [
-          "CONVENTIONS.md"
-        ],
+        "readFiles": ["CONVENTIONS.md"],
         "tests": []
       },
       {
@@ -419,9 +377,7 @@
             "action": "modify"
           }
         ],
-        "readFiles": [
-          "CONVENTIONS.md"
-        ],
+        "readFiles": ["CONVENTIONS.md"],
         "tests": []
       },
       {
@@ -487,9 +443,7 @@
             "action": "create"
           }
         ],
-        "readFiles": [
-          "CONVENTIONS.md"
-        ],
+        "readFiles": ["CONVENTIONS.md"],
         "tests": []
       },
       {
@@ -519,9 +473,7 @@
             "action": "create"
           }
         ],
-        "readFiles": [
-          "CONVENTIONS.md"
-        ],
+        "readFiles": ["CONVENTIONS.md"],
         "tests": [
           "e2e/tests/scenario-p03-portefeuille.spec.ts",
           "e2e/tests/scenario-p04-collecte.spec.ts"

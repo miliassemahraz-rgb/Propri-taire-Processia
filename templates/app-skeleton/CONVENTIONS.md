@@ -56,6 +56,14 @@ Chaque objet, écran, rôle et circuit du modèle de l'application est réalisé
 - Couleurs uniquement par les variables de la charte (`--color-*`, `branding/branding.ts`) ; la charte est vérifiée par `branding.test.ts` (contrastes AA).
 - **Toute page nouvelle est couverte par un test E2E avec `expectNoBlockingA11yViolations(page, nom)`** (aucune violation `serious` ou `critical`), dans chacun de ses états (formulaire ouvert, erreur, vide).
 
+## Fonctions métier (droits, circuits, règles, exceptions, scénarios)
+
+- **Marqueurs** : `// @model <type>:<clé>` dans le fichier qui réalise l'élément ; un droit (sans clé) se désigne par son code en minuscules (`// @model app_permission:prm_08`). Les détails du modèle sont cités entre guillemets dans ce fichier : états et transitions d'un circuit, colonnes d'une règle, champs restreints et rôles délégataires d'un droit, rôles des étapes d'une exception. Un contrôle de Processia vérifie chaque élément.
+- **Droits** : un seul tableau (`access/table.ts`) ; les actions des routes en sont tirées (`policy/permissions.ts`). La portée (`all`, `assigned`, `owned`) et les restrictions de champ (`hidden`, `readonly`) s'appliquent côté serveur ; une délégation ne lève jamais une restriction de champ.
+- **Circuits** : moteur pur (`workflows/engine.ts`) ; une transition s'exécute sous verrou d'enregistrement, avec l'historique et l'audit dans la même transaction. Rappels et escalades : worker, une alerte par entrée dans l'état. L'horloge se pilote par `asOf`, refusé en production.
+- **Règles** : tables de décision pures (`rules/`), un test par ligne.
+- **Scénarios** : un test `e2e/tests/*.spec.ts` par chemin de circuit et par exception, précédé de `// @scenario <circuit>:<transition>><transition>…` ou `// @scenario exception:<clé>`.
+
 ## Tests
 
 - Unitaires : `*.test.ts` à côté du code (`pnpm test`). Intégration : `*.int.test.ts` avec les services de `compose.yaml` (`pnpm services:up`, puis `pnpm test:int`). E2E : `e2e/tests/*.spec.ts` (`pnpm e2e`).
