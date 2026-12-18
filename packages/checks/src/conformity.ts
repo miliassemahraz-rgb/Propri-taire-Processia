@@ -39,6 +39,9 @@ export const INVENTORY_KINDS = [
   'app_exception',
 ] as const;
 
+/** Familles inventoriées avant WP-35 : seules exigées d'un projet antérieur. */
+const LEGACY_KINDS: readonly string[] = ['app_entity', 'app_screen', 'app_role', 'app_workflow'];
+
 const MARKER = /@model\s+(app_[a-z_]+):([a-z][a-z0-9_]*)/g;
 
 export interface MarkerSite {
@@ -86,6 +89,13 @@ export interface ConformityOptions {
   codes?: ReadonlySet<string>;
   /** Exige un scénario `@scenario` par chemin de circuit et par exception du périmètre. */
   scenarios?: boolean;
+  /** Périmètre des scénarios (codes) ; absent : celui de `codes`. */
+  scenarioCodes?: ReadonlySet<string>;
+  /**
+   * Projet antérieur à WP-35 : seuls les objets, écrans, rôles, circuits et états sont exigés,
+   * comme avant ; ni familles nouvelles, ni transitions, ni détails, ni scénarios.
+   */
+  legacy?: boolean;
 }
 
 type Detail = { code: FindingCode; what: string; name: string };
@@ -151,8 +161,9 @@ export function checkConformity(
 ): StaticCheckOutcome {
   const sites = collectMarkers(files);
   const findings: Finding[] = [];
+  const kinds: readonly string[] = options.legacy === true ? LEGACY_KINDS : INVENTORY_KINDS;
   const elements = Object.values(model.elements)
-    .filter((element) => (INVENTORY_KINDS as readonly string[]).includes(element.kind))
+    .filter((element) => kinds.includes(element.kind))
     .filter((element) => options.codes === undefined || options.codes.has(element.code))
     .sort((a, b) => a.code.localeCompare(b.code, 'fr', { numeric: true }));
   for (const element of elements) {
@@ -169,6 +180,7 @@ export function checkConformity(
       continue;
     }
     for (const detail of detailsOf(element, model)) {
+      if (options.legacy === true && detail.code !== 'STATE_MISSING') continue;
       if (here.some((site) => quoted(detail.name, files.get(site.path) ?? ''))) continue;
       findings.push({
         check: 'conformity',
@@ -183,11 +195,12 @@ export function checkConformity(
       });
     }
   }
-  if (options.scenarios === true) {
+  if (options.scenarios === true && options.legacy !== true) {
     const present = collectScenarioMarkers(files);
+    const scenarioCodes = options.scenarioCodes ?? options.codes;
     for (const scenario of enumerateProcessScenarios(
       model,
-      options.codes === undefined ? {} : { codes: options.codes },
+      scenarioCodes === undefined ? {} : { codes: scenarioCodes },
     )) {
       if (present.has(scenario.id)) continue;
       findings.push({
@@ -200,4 +213,25 @@ export function checkConformity(
     }
   }
   return outcome('conformity', findings);
+}
+
+/** Familles apparues avec WP-35 (droits, règles, notifications, exceptions). */
+const NEW_KINDS = new Set(['app_rule', 'app_permission', 'app_notification', 'app_exception']);
+
+/**
+ * Un projet est antérieur à WP-35 quand le plan courant ne couvre aucune famille nouvelle et que le
+ * code ne porte encore aucun marqueur de ces familles ni de scénario : il reste évalué comme avant
+ * (une correction qui ne touche pas ces éléments ne doit pas échouer sur de nouvelles exigences).
+ */
+export function isLegacyProject(
+  files: FileMap,
+  model: AppModel,
+  plannedCodes: ReadonlySet<string>,
+): boolean {
+  const planned = Object.values(model.elements).some(
+    (element) => plannedCodes.has(element.code) && NEW_KINDS.has(element.kind),
+  );
+  if (planned) return false;
+  if (collectScenarioMarkers(files).size > 0) return false;
+  return !collectMarkers(files).some((site) => NEW_KINDS.has(site.kind));
 }

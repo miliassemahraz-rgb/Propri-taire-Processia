@@ -43,8 +43,32 @@ export interface CodePlanInput {
   guidance?: string;
 }
 
-function checkPlan(plan: CodePlan): SemanticIssue[] {
+/** Éléments dont les chemins se rejouent en scénarios de bout en bout (circuits et exceptions). */
+const SCENARIO_ELEMENT_KINDS = new Set(['app_workflow', 'app_exception']);
+
+function checkPlan(plan: CodePlan, input: CodePlanInput): SemanticIssue[] {
   const issues: SemanticIssue[] = [];
+  const scenarioCodes = new Set(
+    input.elements.flatMap((element) => {
+      const { kind, code } = element as { kind?: string; code?: string };
+      return kind !== undefined && code !== undefined && SCENARIO_ELEMENT_KINDS.has(kind)
+        ? [code]
+        : [];
+    }),
+  );
+  const coversScenarios = plan.tasks.some((task) =>
+    task.covers.some((code) => scenarioCodes.has(code)),
+  );
+  const writesE2e = plan.tasks.some((task) =>
+    task.files.some((file) => file.path.startsWith('e2e/tests/') && file.action === 'create'),
+  );
+  if (coversScenarios && !writesE2e) {
+    issues.push({
+      path: 'tasks',
+      message:
+        'le plan couvre un circuit ou une exception : une tâche doit créer les scénarios de bout en bout (fichiers sous e2e/tests/)',
+    });
+  }
   const seen = new Set<string>();
   plan.tasks.forEach((task, index) => {
     if (seen.has(task.key)) {
@@ -88,7 +112,7 @@ export const codePlanPipeline: PipelineDef<CodePlanInput, CodePlan> = {
     maxOutputTokens: 12_000,
     effort: 'high',
   }),
-  semanticCheck: (output) => checkPlan(output),
+  semanticCheck: (output, input) => checkPlan(output, input),
 };
 
 // ------------------------------------------------------------------ code.write

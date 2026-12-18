@@ -71,6 +71,7 @@ const strip = (row: Flagged<DossierRow>): DossierRow => {
   const copy: Record<string, unknown> = { ...row };
   delete copy['_assigned'];
   delete copy['_owned'];
+  delete copy['_delegated'];
   return copy as unknown as DossierRow;
 };
 
@@ -259,6 +260,10 @@ export class ClientFilesService {
       await this.userWithRole(input.collaborateur, 'collaborateur_comptable');
     // Colonnes fixées ici, jamais issues d'une clé de la saisie.
     await this.db.transaction(async (tx) => {
+      const before = await tx.query<{ chef_mission_id: string; collaborateur_id: string | null }>(
+        'SELECT chef_mission_id, collaborateur_id FROM client_files WHERE id = $1 FOR UPDATE',
+        [id],
+      );
       await tx.query(
         `UPDATE client_files SET
            periodicite = COALESCE($2, periodicite),
@@ -283,6 +288,20 @@ export class ClientFilesService {
           'INSERT INTO file_assignments (file_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
           [id, userId],
         );
+      }
+      // Le chef de mission ou le collaborateur remplacé perd son affectation (sauf s'il garde l'autre rôle).
+      const now = await tx.query<{ chef_mission_id: string; collaborateur_id: string | null }>(
+        'SELECT chef_mission_id, collaborateur_id FROM client_files WHERE id = $1',
+        [id],
+      );
+      const kept = new Set([now.rows[0]?.chef_mission_id, now.rows[0]?.collaborateur_id]);
+      const previous = before.rows[0];
+      for (const userId of [previous?.chef_mission_id, previous?.collaborateur_id]) {
+        if (userId === undefined || userId === null || kept.has(userId)) continue;
+        await tx.query('DELETE FROM file_assignments WHERE file_id = $1 AND user_id = $2', [
+          id,
+          userId,
+        ]);
       }
       await this.audit.record(
         {
@@ -403,9 +422,10 @@ export class ClientFilesService {
         .filter((r) => r.access === 'hidden')
         .map((r) => r.field),
     );
+    const exportable = rows.filter((row) => permits(rights, 'export', flagsOf(row)));
     return toCsv(
       DOSSIER_FIELDS.filter((field) => !hidden.has(field)),
-      rows.map(strip) as unknown as Record<string, unknown>[],
+      exportable.map(strip) as unknown as Record<string, unknown>[],
     );
   }
 }

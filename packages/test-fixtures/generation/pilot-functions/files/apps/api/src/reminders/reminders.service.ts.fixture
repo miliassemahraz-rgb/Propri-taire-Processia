@@ -38,6 +38,7 @@ const strip = (row: Flagged<RelanceRow>): RelanceRow => {
   const copy: Record<string, unknown> = { ...row };
   delete copy['_assigned'];
   delete copy['_owned'];
+  delete copy['_delegated'];
   return copy as unknown as RelanceRow;
 };
 
@@ -147,7 +148,12 @@ export class RemindersService {
       auth.userId,
     );
     if (visible.length === 0) throw notFound();
-    if (!permits(rights, 'create', { assigned: visible[0]?._assigned ?? false, owned: false }))
+    if (
+      !permits(rights, 'create', {
+        ...(visible[0] === undefined ? { assigned: false, owned: false } : flagsOf(visible[0])),
+        owned: false,
+      })
+    )
       throw forbidden();
     if (file.state !== 'collecte') throw conflict('FILE_NOT_IN_COLLECTE');
     const created = await this.db.transaction(async (tx) => {

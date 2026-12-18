@@ -126,6 +126,56 @@ test('P03 : délégation temporaire du droit de modifier un dossier, avec approb
   expect((await attempt(team.collab, 'GET', `/client-files/${fileId}`)).status).toBe(404);
 });
 
+test('P03 : nul n’approuve sa propre délégation ; la notification mène aux droits délégués', async () => {
+  const email = `chef.expert.${unique()}@exemple.fr`;
+  await post(team.admin, '/users', {
+    email,
+    displayName: 'Chef Expert',
+    kind: 'internal',
+    roles: ['chef_de_mission', 'expert_comptable'],
+    password: PASSWORD,
+  });
+  const both = await login(email, PASSWORD);
+  const delegation = await post<{ id: string; status: string }>(both, '/right-delegations', {
+    entity: 'dossier',
+    delegateId: team.ids.collab,
+    actions: ['update'],
+    days: 7,
+  });
+  expect(delegation.status).toBe('pending');
+  const own = await attempt(both, 'POST', `/right-delegations/${delegation.id}/decision`, {
+    approve: true,
+  });
+  expect(own.status).toBe(403);
+  expect(own.code).toBe('DELEGATION_SELF_APPROVAL');
+  await post(team.expert, `/right-delegations/${delegation.id}/decision`, { approve: true });
+  const notes = await get<{ items: { link: string | null }[] }>(team.collab, '/notifications');
+  expect(notes.items.some((item) => item.link === `/droits-delegues#${delegation.id}`)).toBe(true);
+  // Révoquée, la délégation n'élargit plus les droits du collaborateur pour les scénarios suivants.
+  await post(both, `/right-delegations/${delegation.id}/revoke`);
+});
+
+test('P03 : remplacer le collaborateur retire son affectation au dossier', async () => {
+  const suffix = unique();
+  const email = `collab2.${suffix}@exemple.fr`;
+  const created = await post<{ id?: string; user?: { id: string } }>(team.admin, '/users', {
+    email,
+    displayName: 'Camille Suppléante',
+    kind: 'internal',
+    roles: ['collaborateur_comptable'],
+    password: PASSWORD,
+  });
+  const otherId = created.user?.id ?? created.id ?? '';
+  const other = await login(email, PASSWORD);
+  const client = await createClient(team, `Société ${unique()}`);
+  const fileId = await createFile(team, client.id);
+  await patch(team.chef, `/client-files/${fileId}`, { collaborateur: team.ids.collab });
+  expect((await attempt(team.collab, 'GET', `/client-files/${fileId}`)).status).toBe(200);
+  await patch(team.chef, `/client-files/${fileId}`, { collaborateur: otherId });
+  expect((await attempt(team.collab, 'GET', `/client-files/${fileId}`)).status).toBe(404);
+  expect((await attempt(other, 'GET', `/client-files/${fileId}`)).status).toBe(200);
+});
+
 test('P03 : export CSV réservé aux rôles autorisés', async () => {
   const chef = await team.chef.api.get('/api/client-files/export');
   expect(chef.status()).toBe(200);
