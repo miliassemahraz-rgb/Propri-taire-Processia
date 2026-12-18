@@ -109,7 +109,7 @@ export class RightDelegationsService {
       delegateId,
       'business_event',
       { subject: 'Délégation de droits', body: 'Des droits vous sont délégués temporairement.' },
-      { link: `/delegations-droits#${id}` },
+      { link: `/droits-delegues#${id}` },
     );
   }
 
@@ -135,10 +135,20 @@ export class RightDelegationsService {
   async approve(auth: AuthContext, id: string, approve: boolean): Promise<RightDelegationRow> {
     const changed = await this.db.one<{ delegate_id: string }>(
       `UPDATE right_delegations SET status = $2, approved_by = $3
-       WHERE id = $1 AND status = 'pending' RETURNING delegate_id`,
+       WHERE id = $1 AND status = 'pending' AND delegator_id <> $3 AND delegate_id <> $3
+       RETURNING delegate_id`,
       [id, approve ? 'approved' : 'rejected', auth.userId],
     );
-    if (changed === undefined) throw notFound();
+    if (changed === undefined) {
+      // Ni le délégant ni le délégué n'approuvent leur propre délégation.
+      const own = await this.db.one<{ id: string }>(
+        `SELECT id FROM right_delegations
+         WHERE id = $1 AND status = 'pending' AND (delegator_id = $2 OR delegate_id = $2)`,
+        [id, auth.userId],
+      );
+      if (own !== undefined) throw forbidden('DELEGATION_SELF_APPROVAL');
+      throw notFound();
+    }
     await this.audit.record({
       actorId: auth.userId,
       action: approve ? 'right_delegation.approved' : 'right_delegation.rejected',

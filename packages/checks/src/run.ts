@@ -20,6 +20,10 @@ export interface StaticCheckOptions {
   conformityCodes?: ReadonlySet<string>;
   /** Exige les scénarios de bout en bout du périmètre (fin de génération, tests écrits). */
   conformityScenarios?: boolean;
+  /** Périmètre des scénarios (codes) ; absent : `conformityCodes`. */
+  conformityScenarioCodes?: ReadonlySet<string>;
+  /** Projet antérieur à WP-35 : exigences d'avant (voir `isLegacyProject`). */
+  conformityLegacy?: boolean;
   /** Paquets ajoutés par décision tracée du consultant. */
   allowDependencies?: readonly string[];
 }

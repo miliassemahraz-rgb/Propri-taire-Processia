@@ -277,6 +277,40 @@ test('P04 : une situation imprévue est signalée sur le dossier, puis levée', 
   expect(detail.exceptions.find((row) => row.id === opened.id)?.status).toBe('resolved');
 });
 
+test('P04 : une exception manuelle déjà ouverte n’est pas rouverte ; sa levée est tracée', async () => {
+  const { id } = await fileInCollecte();
+  const opened = await post<{ id: string }>(team.chef, `/client-files/${id}/exceptions`, {
+    note: 'Premier signalement',
+  });
+  const twice = await attempt(team.chef, 'POST', `/client-files/${id}/exceptions`, {});
+  expect(twice.status).toBe(409);
+  expect(twice.code).toBe('EXCEPTION_ALREADY_OPEN');
+  // La levée est refusée à qui ne voit pas le dossier (l'administrateur n'a aucun droit sur les dossiers).
+  expect((await attempt(team.admin, 'POST', `/exceptions/${opened.id}/resolve`)).status).toBe(404);
+  await post(team.expert, `/exceptions/${opened.id}/resolve`);
+  const detail = await get<{ history: { transition_key: string }[] }>(
+    team.chef,
+    `/client-files/${id}`,
+  );
+  expect(
+    detail.history.some(
+      (entry) => entry.transition_key === 'exception.situation_imprevue.resolved',
+    ),
+  ).toBe(true);
+  // Une fois levée, une nouvelle situation peut être signalée.
+  await post(team.chef, `/client-files/${id}/exceptions`, {});
+});
+
+test('P04 : la levée est refusée quand le dossier a quitté l’état de l’exception', async () => {
+  const { id } = await fileInCollecte();
+  const opened = await post<{ id: string }>(team.chef, `/client-files/${id}/exceptions`, {});
+  await productionStage(id);
+  const late = await attempt(team.expert, 'POST', `/exceptions/${opened.id}/resolve`);
+  expect(late.status).toBe(409);
+  expect(late.code).toBe('EXCEPTION_STATE_CHANGED');
+  expect(await stateOfFile(team, id)).toBe('production');
+});
+
 test('P04 : la liste des tâches suit le circuit, les écrans sont accessibles', async ({ page }) => {
   const { id } = await fileInCollecte();
   const reminderId = await relance(id, 'client@exemple.fr');

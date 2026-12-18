@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest';
+import { flagsOf, listVisible } from './records.js';
+import { effectiveRights } from './rights.js';
+
+const fake = () => {
+  const calls: { sql: string; params: readonly unknown[] }[] = [];
+  const db = {
+    query: (sql: string, params: readonly unknown[]) => {
+      calls.push({ sql, params });
+      return Promise.resolve({
+        rows: [
+          {
+            id: 'f1',
+            _assigned: false,
+            _owned: false,
+            _delegated: { d1: { assigned: true, owned: false } },
+          },
+        ],
+      });
+    },
+  };
+  return { db: db as never, calls };
+};
+
+describe('liste des enregistrements visibles', () => {
+  it('juge une portée déléguée pour le délégant, avec son identifiant en paramètre', async () => {
+    const { db, calls } = fake();
+    const rights = effectiveRights(['assistant_administratif'], 'dossier', [
+      { action: 'update', scope: 'assigned', delegatorId: 'd1' },
+    ]);
+    const rows = await listVisible(
+      db,
+      {
+        entity: 'dossier',
+        from: 'client_files t',
+        columns: 't.id',
+        orderBy: 't.id',
+        where: 't.id = $2',
+        params: ['f1'],
+      },
+      rights,
+      'me',
+    );
+    const call = calls[0];
+    expect(call?.params).toEqual(['me', 'f1', 'd1']);
+    expect(call?.sql).toContain('fa.user_id = $3');
+    expect(call?.sql).toContain('AS _delegated');
+    expect(flagsOf(rows[0] as never).delegated).toEqual({ d1: { assigned: true, owned: false } });
+  });
+
+  it('ne renvoie rien sans aucune portée de lecture', async () => {
+    const { db, calls } = fake();
+    const rights = effectiveRights([], 'dossier', []);
+    expect(
+      await listVisible(
+        db,
+        { entity: 'dossier', from: 'client_files t', columns: 't.id', orderBy: 't.id' },
+        rights,
+        'me',
+      ),
+    ).toEqual([]);
+    expect(calls).toHaveLength(0);
+  });
+});

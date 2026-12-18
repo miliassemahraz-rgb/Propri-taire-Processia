@@ -3,6 +3,9 @@ import { AuditService } from '../audit/audit.service.js';
 import type { AuthContext } from '../auth/auth-context.js';
 import { badRequest, conflict, forbidden, notFound } from '../common/errors.js';
 import { DbService } from '../db/db.service.js';
+import { AccessService } from '../access/access.service.js';
+import { flagsOf, listVisible } from '../access/records.js';
+import { canSee } from '../access/rights.js';
 import { EventsService } from '../events/events.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { exceptionOf } from './registry.js';
@@ -29,11 +32,15 @@ export class ExceptionsService {
   constructor(
     @Inject(DbService) private readonly db: DbService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(AccessService) private readonly access: AccessService,
     @Inject(EventsService) private readonly events: EventsService,
     @Inject(NotificationsService) private readonly notifications: NotificationsService,
   ) {}
 
-  /** Ouvre l'exception ; renvoie `null` quand elle l'est déjà pour cette entrée dans l'état. */
+  /**
+   * Ouvre l'exception ; renvoie `null` quand elle l'est déjà : pour cette entrée dans l'état, ou, à la
+   * main, tant qu'une exception de même clé reste ouverte sur le dossier (index unique partiel).
+   */
   async open(input: {
     key: string;
     fileId: string;
@@ -47,7 +54,7 @@ export class ExceptionsService {
     const created = await this.db.one<ExceptionRow>(
       `INSERT INTO business_exceptions (exception_key, file_id, state_key, trigger_entered_at, note, opened_by)
        VALUES ($1, $2, $3, $4, $5, $6)
-       ON CONFLICT (file_id, exception_key, trigger_entered_at) DO NOTHING
+       ON CONFLICT DO NOTHING
        RETURNING ${COLUMNS}`,
       [input.key, input.fileId, input.state, input.enteredAt, input.note ?? null, input.actorId],
     );
@@ -93,16 +100,53 @@ export class ExceptionsService {
     const last = def?.steps.at(-1);
     if (def === undefined || last === undefined) throw notFound();
     if (!auth.roles.includes(last.role) && !auth.roles.includes('admin')) throw forbidden();
+    // Le dossier doit être visible de la personne (portée de ses droits) ; sinon, il n'existe pas pour elle.
+    const rights = await this.access.rights(auth, 'dossier', now);
+    const visible = await listVisible<{ id: string }>(
+      this.db.pool,
+      {
+        entity: 'dossier',
+        from: 'client_files t',
+        columns: 't.id',
+        orderBy: 't.id',
+        where: 't.id = $2',
+        params: [row.file_id],
+      },
+      rights,
+      auth.userId,
+    );
+    if (!visible.some((candidate) => canSee(rights, flagsOf(candidate)))) throw notFound();
     if (row.status === 'resolved') throw conflict('EXCEPTION_ALREADY_RESOLVED');
     await this.db.transaction(async (client) => {
+      const file = await client.query<{ state: string }>(
+        'SELECT state FROM client_files WHERE id = $1 FOR UPDATE',
+        [row.file_id],
+      );
+      // Le dossier a quitté l'état de l'exception : elle n'a plus d'objet, la levée est refusée.
+      if (file.rows[0]?.state !== row.state_key) throw conflict('EXCEPTION_STATE_CHANGED');
       await client.query(
         `UPDATE business_exceptions SET status = 'resolved', resolved_by = $2, resolved_at = $3 WHERE id = $1`,
         [id, auth.userId, now],
       );
       // Reprise : l'état de reprise du modèle, ou l'état courant ; l'horloge de l'état repart.
+      const resumed = def.resumeState ?? row.state_key;
       await client.query(
-        `UPDATE client_files SET state = COALESCE($2, state), state_entered_at = $3 WHERE id = $1`,
-        [row.file_id, def.resumeState ?? null, now],
+        `UPDATE client_files SET state = $2, state_entered_at = $3 WHERE id = $1`,
+        [row.file_id, resumed, now],
+      );
+      await client.query(
+        `INSERT INTO workflow_history (workflow_key, entity_id, from_state, to_state, transition_key, actor_id, at, details)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+          def.workflow,
+          row.file_id,
+          row.state_key,
+          resumed,
+          `exception.${row.exception_key}.resolved`,
+          auth.userId,
+          now,
+          JSON.stringify({ exception: row.exception_key }),
+        ],
       );
     });
     await this.audit.record({

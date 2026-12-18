@@ -3,7 +3,7 @@ import { smallModel } from '@processia/model';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { checkAccessControl, scanControllers } from './access-control.js';
 import { categoryOfStep } from './categories.js';
-import { checkConformity, INVENTORY_KINDS } from './conformity.js';
+import { checkConformity, INVENTORY_KINDS, isLegacyProject } from './conformity.js';
 import {
   CONTROL_FILES,
   computeEntries,
@@ -355,6 +355,49 @@ describe('conformité au modèle', () => {
         'SCENARIO_MISSING',
       ]);
     });
+  });
+
+  describe('projet antérieur à WP-35', () => {
+    const legacyMarkers = [
+      '// @model app_entity:dossier',
+      '// @model app_screen:dossiers',
+      '// @model app_role:chef',
+      '// @model app_role:client',
+      "// @model app_workflow:cycle\nexport const STATES = ['ouvert', 'clos'];",
+    ].join('\n');
+    const files = () => project({ 'apps/api/src/model.ts': legacyMarkers });
+
+    it('détecté : aucune famille nouvelle au plan, aucun marqueur WP-35', () => {
+      expect(isLegacyProject(files(), model, new Set(expected))).toBe(false);
+      const old = Object.values(model.elements)
+        .filter((e) => ['app_entity', 'app_screen', 'app_role', 'app_workflow'].includes(e.kind))
+        .map((e) => e.code);
+      expect(isLegacyProject(files(), model, new Set(old))).toBe(true);
+      const withMarker = project({
+        'apps/api/src/model.ts': `${legacyMarkers}\n// @model app_permission:prm_01`,
+      });
+      expect(isLegacyProject(withMarker, model, new Set(old))).toBe(false);
+    });
+
+    it('une correction qui ne touche pas les nouveaux éléments n’échoue pas', () => {
+      const strict = checkConformity(files(), model, { scenarios: true });
+      expect(strict.status).toBe('failed');
+      const legacy = checkConformity(files(), model, { scenarios: true, legacy: true });
+      expect(legacy.status).toBe('passed');
+    });
+
+    it('un état de circuit absent reste détecté en mode antérieur', () => {
+      const broken = project({
+        'apps/api/src/model.ts': legacyMarkers.replace("'clos'", "'autre'"),
+      });
+      expect(codesOf(checkConformity(broken, model, { legacy: true }))).toEqual(['STATE_MISSING']);
+    });
+  });
+
+  it('le périmètre des scénarios peut être limité à ceux du plan', () => {
+    const files = project({ 'apps/api/src/model.ts': markers });
+    const result = checkConformity(files, model, { scenarios: true, scenarioCodes: new Set() });
+    expect(result.status).toBe('passed');
   });
 
   it('le périmètre est celui du plan : un élément non couvert n’est pas exigé', () => {

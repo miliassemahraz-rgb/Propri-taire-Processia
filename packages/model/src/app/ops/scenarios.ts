@@ -7,11 +7,12 @@ import type { AppException, AppWorkflow } from '../schema/elements.js';
  * d'états d'un circuit et un par circuit d'exception, énumérés à partir du modèle de l'application.
  * Opérations pures et déterministes ; le texte lisible des étapes est écrit à part (WP-37).
  *
- * Énumération d'un circuit :
- * 1. les chemins **simples** (aucun état répété) de l'état initial à chaque état final ;
- * 2. pour chaque transition qu'aucun de ces chemins n'emprunte (boucle de correction, retour
- *    arrière), un chemin qui l'emprunte : plus court chemin de l'état initial à son départ, la
- *    transition, puis plus court chemin vers un état final.
+ * Couverture d'un circuit (bornée, déterministe) :
+ * 1. le plus court chemin de l'état initial à un état final ;
+ * 2. pour chaque transition qu'aucun chemin précédent n'emprunte, un chemin qui l'emprunte :
+ *    plus court chemin de l'état initial à son départ, la transition, puis plus court chemin vers
+ *    un état final. Chaque transition est couverte au moins une fois ; au plus
+ *    `MAX_PATHS_PER_WORKFLOW` chemins par circuit.
  */
 
 export interface WorkflowPath {
@@ -49,6 +50,9 @@ export function markerKey(element: AppElement): string {
   return element.code.toLowerCase().replace(/-/g, '_');
 }
 
+/** Plafond explicite de scénarios par circuit (la couverture est bornée par les transitions). */
+export const MAX_PATHS_PER_WORKFLOW = 40;
+
 export function enumerateWorkflowPaths(workflow: AppWorkflow): WorkflowPath[] {
   const initial = workflow.states.find((state) => state.initial === true) ?? workflow.states[0];
   if (initial === undefined) return [];
@@ -68,27 +72,6 @@ export function enumerateWorkflowPaths(workflow: AppWorkflow): WorkflowPath[] {
     };
   };
 
-  // 1. chemins simples jusqu'aux états finals (ordre : transitions du modèle).
-  const simple: AppWorkflow['transitions'][] = [];
-  const walk = (
-    state: string,
-    visited: ReadonlySet<string>,
-    trail: AppWorkflow['transitions'],
-  ): void => {
-    if (finals.has(state) && trail.length > 0) {
-      simple.push(trail);
-      return;
-    }
-    for (const transition of outgoing.get(state) ?? []) {
-      if (visited.has(transition.to)) continue;
-      walk(transition.to, new Set([...visited, transition.to]), [...trail, transition]);
-    }
-  };
-  walk(initial.key, new Set([initial.key]), []);
-  const paths = simple.map((trail) => make(trail, false));
-
-  // 2. transitions non couvertes : un détour chacune.
-  const covered = new Set(simple.flat().map((transition) => transition.key));
   const shortest = (
     from: string,
     goal: (state: string) => boolean,
@@ -108,13 +91,26 @@ export function enumerateWorkflowPaths(workflow: AppWorkflow): WorkflowPath[] {
     }
     return null;
   };
+
+  // 1. le plus court chemin de l'état initial à un état final (ordre des transitions du modèle).
+  const paths: WorkflowPath[] = [];
+  const covered = new Set<string>();
+  const base = shortest(initial.key, (state) => finals.has(state));
+  if (base !== null && base.length > 0) {
+    paths.push(make(base, false));
+    for (const step of base) covered.add(step.key);
+  }
+
+  // 2. chaque transition non couverte : plus court chemin jusqu'à son départ, elle, puis plus court
+  //    chemin jusqu'à un état final. Au plus une couverture par transition : borné par leur nombre.
   for (const transition of workflow.transitions) {
+    if (paths.length >= MAX_PATHS_PER_WORKFLOW) break;
     if (covered.has(transition.key)) continue;
     const before = shortest(initial.key, (state) => state === transition.from);
     const after = shortest(transition.to, (state) => finals.has(state));
     if (before === null || after === null) continue; // transition inaccessible : signalée par la cohérence
     const trail = [...before, transition, ...after];
-    paths.push(make(trail, true));
+    paths.push(make(trail, covered.size > 0 || paths.length > 0));
     for (const step of trail) covered.add(step.key);
   }
   return paths;

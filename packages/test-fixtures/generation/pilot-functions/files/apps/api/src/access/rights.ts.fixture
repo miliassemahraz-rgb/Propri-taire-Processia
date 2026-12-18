@@ -4,6 +4,10 @@ import { PERMISSIONS, type EntityKey, type RightAction, type Scope } from './tab
 export interface Grant {
   action: RightAction;
   scope: Scope;
+  /** Droit reçu par délégation : une portée « affectés » ou « les siens » se juge pour le délégant. */
+  delegatorId?: string;
+  /** Restrictions de champ de la permission déléguée. */
+  restrictions?: readonly FieldRestriction[];
 }
 
 /** Droits d'une personne sur un objet : actions avec leur portée, et restrictions de champ. */
@@ -16,6 +20,8 @@ export interface Rights {
 export interface RecordFlags {
   assigned: boolean;
   owned: boolean;
+  /** Mêmes indicateurs pour chaque délégant dont un droit s'applique (par identifiant). */
+  delegated?: Readonly<Record<string, { assigned: boolean; owned: boolean }>>;
 }
 
 /**
@@ -28,21 +34,32 @@ export function effectiveRights(
   delegated: readonly Grant[] = [],
 ): Rights {
   const own = PERMISSIONS.filter((p) => p.entity === entity && roles.includes(p.role));
+  // Sans droit propre sur l'objet, la personne reçoit les restrictions de champ de la permission
+  // déléguée ; avec un droit propre, ses restrictions ne sont jamais levées.
+  const restrictions =
+    own.length > 0
+      ? mergeRestrictions(own.map((p) => p.restrictions))
+      : mergeRestrictions(delegated.map((grant) => grant.restrictions ?? []));
   return {
     grants: [
       ...own.flatMap((p) => p.actions.map((action) => ({ action, scope: p.scope }))),
       ...delegated,
     ],
-    restrictions: mergeRestrictions(own.map((p) => p.restrictions)),
+    restrictions,
   };
 }
 
-const covers = (scope: Scope, flags: RecordFlags): boolean =>
-  scope === 'all' || (scope === 'assigned' && flags.assigned) || (scope === 'owned' && flags.owned);
+const covers = (grant: Grant, flags: RecordFlags): boolean => {
+  if (grant.scope === 'all') return true;
+  const judged =
+    grant.delegatorId === undefined ? flags : (flags.delegated ?? {})[grant.delegatorId];
+  if (judged === undefined) return false;
+  return grant.scope === 'assigned' ? judged.assigned : judged.owned;
+};
 
 /** Vrai si un droit `action` couvre l'enregistrement. */
 export function permits(rights: Rights, action: RightAction, flags: RecordFlags): boolean {
-  return rights.grants.some((grant) => grant.action === action && covers(grant.scope, flags));
+  return rights.grants.some((grant) => grant.action === action && covers(grant, flags));
 }
 
 /** Visible : lecture ou modification permise (modifier suppose de voir). */
@@ -50,14 +67,42 @@ export function canSee(rights: Rights, flags: RecordFlags): boolean {
   return permits(rights, 'read', flags) || permits(rights, 'update', flags);
 }
 
-/** Portées qui rendent un enregistrement visible (liste filtrée par la base). */
+const seeing = (grant: Grant): boolean => grant.action === 'read' || grant.action === 'update';
+
+/** Portées propres qui rendent un enregistrement visible (liste filtrée par la base). */
 export function visibleScopes(rights: Rights): Set<Scope> {
   return new Set(
     rights.grants
-      .filter((grant) => grant.action === 'read' || grant.action === 'update')
+      .filter(
+        (grant) => seeing(grant) && (grant.delegatorId === undefined || grant.scope === 'all'),
+      )
       .map((grant) => grant.scope),
   );
 }
+
+/** Portées reçues par délégation, à juger pour chaque délégant (portée `all` exclue : déjà visible). */
+export function delegatedVisibility(
+  rights: Rights,
+): { delegatorId: string; scope: 'assigned' | 'owned' }[] {
+  const found = new Map<string, { delegatorId: string; scope: 'assigned' | 'owned' }>();
+  for (const grant of rights.grants) {
+    if (!seeing(grant) || grant.delegatorId === undefined || grant.scope === 'all') continue;
+    found.set(`${grant.delegatorId}:${grant.scope}`, {
+      delegatorId: grant.delegatorId,
+      scope: grant.scope,
+    });
+  }
+  return [...found.values()];
+}
+
+/** Délégants dont une portée non totale doit être jugée sur l'enregistrement. */
+export const delegatorsOf = (rights: Rights): string[] => [
+  ...new Set(
+    rights.grants.flatMap((grant) =>
+      grant.delegatorId !== undefined && grant.scope !== 'all' ? [grant.delegatorId] : [],
+    ),
+  ),
+];
 
 export function hasAction(rights: Rights, action: RightAction): boolean {
   return rights.grants.some((grant) => grant.action === action);

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { effectiveRights, permits, canSee, visibleScopes } from './rights.js';
+import {
+  delegatedVisibility,
+  delegatorsOf,
+  effectiveRights,
+  permits,
+  canSee,
+  visibleScopes,
+} from './rights.js';
 import { PERMISSIONS, routeActionsOf } from './table.js';
 
 const mine = { assigned: true, owned: false };
@@ -50,5 +57,46 @@ describe('droits par objet', () => {
     expect(new Set(PERMISSIONS.map((p) => p.code)).size).toBe(PERMISSIONS.length);
     expect(routeActionsOf('collaborateur_comptable')).toContain('dossier.update');
     expect(routeActionsOf('chef_de_mission')).not.toContain('dossier.import');
+  });
+
+  it('une portée « affectés » reçue par délégation se juge pour le délégant', () => {
+    const rights = effectiveRights([], 'client_cabinet', [
+      { action: 'update', scope: 'assigned', delegatorId: 'chef-1' },
+    ]);
+    // Le délégué n'a pas le dossier en propre : seul compte l'affectation du délégant.
+    expect(canSee(rights, { assigned: true, owned: false })).toBe(false);
+    expect(
+      canSee(rights, { ...other, delegated: { 'chef-1': { assigned: true, owned: false } } }),
+    ).toBe(true);
+    expect(
+      canSee(rights, { ...mine, delegated: { 'chef-1': { assigned: false, owned: false } } }),
+    ).toBe(false);
+    expect(visibleScopes(rights).has('assigned')).toBe(false);
+    expect(delegatedVisibility(rights)).toEqual([{ delegatorId: 'chef-1', scope: 'assigned' }]);
+    expect(delegatorsOf(rights)).toEqual(['chef-1']);
+  });
+
+  it('sans droit propre, la délégation apporte les restrictions de champ de la permission déléguée', () => {
+    const restrictions = [{ field: 'niveau_controle', access: 'readonly' as const }];
+    const rights = effectiveRights([], 'dossier', [
+      { action: 'update', scope: 'all', delegatorId: 'u1', restrictions },
+    ]);
+    expect(rights.restrictions).toEqual(restrictions);
+    // Avec un droit propre, ses restrictions ne sont jamais levées par une délégation sans restriction.
+    const own = effectiveRights(['collaborateur_comptable'], 'dossier', [
+      { action: 'update', scope: 'all', delegatorId: 'u1', restrictions: [] },
+    ]);
+    expect(own.restrictions).toEqual(restrictions);
+  });
+
+  it('l’export est limité à la portée du droit d’export', () => {
+    const rights = effectiveRights(['chef_de_mission'], 'dossier', []);
+    expect(permits(rights, 'export', other)).toBe(true);
+    const scoped = {
+      grants: [{ action: 'export' as const, scope: 'assigned' as const }],
+      restrictions: [],
+    };
+    expect(permits(scoped, 'export', mine)).toBe(true);
+    expect(permits(scoped, 'export', other)).toBe(false);
   });
 });

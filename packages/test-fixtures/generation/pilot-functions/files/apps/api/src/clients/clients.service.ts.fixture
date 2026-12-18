@@ -36,7 +36,7 @@ export const CLIENT_FIELDS = [
 const COLUMNS = `t.id, t.raison_sociale, t.siren, t.contact_nom, t.contact_courriel, t.telephone,
   t.statut, t.cloture_exercice::text AS cloture_exercice, t.portal_user_id, t.created_at`;
 
-const FLAG_KEYS = ['_assigned', '_owned'] as const;
+const FLAG_KEYS = ['_assigned', '_owned', '_delegated'] as const;
 const strip = (row: Flagged<ClientRow>): ClientRow => {
   const copy: Record<string, unknown> = { ...row };
   for (const key of FLAG_KEYS) delete copy[key];

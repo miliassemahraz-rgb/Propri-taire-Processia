@@ -9,6 +9,7 @@ import {
 } from '@processia/ai';
 import {
   categoryOfStep,
+  isLegacyProject,
   renderFindings,
   runStaticChecks,
   structureFindings,
@@ -263,11 +264,23 @@ async function pause(deps: EngineDeps): Promise<void> {
   await deps.store.patch({ status: 'paused_budget' });
 }
 
+/** Codes couverts par le plan courant (toutes les tâches d'écriture) : périmètre des scénarios. */
+function plannedScope(deps: EngineDeps): Set<string> {
+  const known = new Set(Object.values(deps.model.elements).map((el) => el.code));
+  return new Set(
+    deps.store.tasks
+      .filter((t) => t.kind === 'write')
+      .flatMap((t) => t.plan?.covers ?? [])
+      .filter((code) => known.has(code)),
+  );
+}
+
 /** Scénarios du périmètre de la génération, pour la tâche qui écrit les tests de bout en bout. */
 function scenarioIdsFor(deps: EngineDeps, plan: PlanTask): string[] {
   if (!plan.files.some((file) => file.path.startsWith('e2e/tests/'))) return [];
-  const scope = new Set(deps.store.tasks.flatMap((t) => t.plan?.covers ?? []));
-  return enumerateProcessScenarios(deps.model, { codes: scope }).map((scenario) => scenario.id);
+  return enumerateProcessScenarios(deps.model, { codes: plannedScope(deps) }).map(
+    (scenario) => scenario.id,
+  );
 }
 
 async function writeTask(deps: EngineDeps, task: GenerationTask): Promise<void> {
@@ -346,6 +359,10 @@ async function processiaChecks(
     ...(config.conformityScope === 'planned' ? { conformityCodes: planned } : {}),
     // Les scénarios de bout en bout s'écrivent en dernier : exigés quand toutes les tâches sont faites.
     conformityScenarios: evaluate && !hasPendingWrites(deps),
+    // Quelle que soit la portée, seuls les scénarios des éléments du plan sont exigés (ceux que
+    // la tâche des tests a reçus) : une génération incrémentale ne réclame rien pour le reste.
+    conformityScenarioCodes: plannedScope(deps),
+    conformityLegacy: isLegacyProject(files, deps.model, plannedScope(deps)),
     ...(config.allowDependencies === undefined
       ? {}
       : { allowDependencies: config.allowDependencies }),

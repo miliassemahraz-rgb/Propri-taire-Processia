@@ -10,16 +10,25 @@ export class AccessService {
   constructor(@Inject(DbService) private readonly db: DbService) {}
 
   async rights(auth: AuthContext, entity: EntityKey, now: Date = new Date()): Promise<Rights> {
-    const rows = await this.db.query<{ permission_code: string; actions: string[] }>(
-      `SELECT permission_code, actions FROM right_delegations
+    const rows = await this.db.query<{
+      permission_code: string;
+      actions: string[];
+      delegator_id: string;
+    }>(
+      `SELECT permission_code, actions, delegator_id FROM right_delegations
        WHERE entity = $1 AND delegate_id = $2 AND status = 'approved' AND starts_at <= $3 AND ends_at > $3`,
       [entity, auth.userId, now],
     );
     const delegated: Grant[] = rows.flatMap((row) => {
-      const scope = PERMISSIONS.find((p) => p.code === row.permission_code)?.scope;
-      return scope === undefined
+      const permission = PERMISSIONS.find((p) => p.code === row.permission_code);
+      return permission === undefined
         ? []
-        : row.actions.map((action) => ({ action: action as RightAction, scope }));
+        : row.actions.map((action) => ({
+            action: action as RightAction,
+            scope: permission.scope,
+            delegatorId: row.delegator_id,
+            restrictions: permission.restrictions,
+          }));
     });
     return effectiveRights(auth.roles, entity, delegated);
   }
