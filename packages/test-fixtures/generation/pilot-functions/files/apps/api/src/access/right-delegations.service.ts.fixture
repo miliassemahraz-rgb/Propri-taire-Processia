@@ -1,0 +1,167 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { AuditService } from '../audit/audit.service.js';
+import type { AuthContext } from '../auth/auth-context.js';
+import { badRequest, forbidden, notFound } from '../common/errors.js';
+import { DbService } from '../db/db.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { DAY_MS } from '../workflows/deadlines.js';
+import { PERMISSIONS, type EntityKey, type RightAction } from './table.js';
+
+export interface RightDelegationRow {
+  id: string;
+  entity: string;
+  delegator_id: string;
+  delegator_name: string;
+  delegate_id: string;
+  delegate_name: string;
+  actions: string[];
+  starts_at: Date;
+  ends_at: Date;
+  status: 'pending' | 'approved' | 'rejected' | 'revoked';
+}
+
+const COLUMNS = `d.id, d.entity, d.delegator_id, du.display_name AS delegator_name, d.delegate_id,
+  eu.display_name AS delegate_name, d.actions, d.starts_at, d.ends_at, d.status`;
+const FROM = `right_delegations d JOIN users du ON du.id = d.delegator_id JOIN users eu ON eu.id = d.delegate_id`;
+
+/**
+ * Délégation temporaire de droits sur un objet (modèle : `delegations` d'un droit). Elle n'est
+ * possible que dans les limites du droit du délégant : rôle destinataire, actions, durée maximale ;
+ * une approbation est exigée quand le droit le dit.
+ */
+@Injectable()
+export class RightDelegationsService {
+  constructor(
+    @Inject(DbService) private readonly db: DbService,
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(NotificationsService) private readonly notifications: NotificationsService,
+  ) {}
+
+  async colleagues(userId: string): Promise<{ id: string; display_name: string }[]> {
+    return this.db.query<{ id: string; display_name: string }>(
+      `SELECT id, display_name FROM users WHERE active AND kind = 'internal' AND id <> $1 ORDER BY display_name`,
+      [userId],
+    );
+  }
+
+  async create(
+    auth: AuthContext,
+    input: {
+      entity: EntityKey;
+      delegateId: string;
+      actions: RightAction[];
+      days: number;
+      now: Date;
+    },
+  ): Promise<RightDelegationRow> {
+    const delegate = await this.db.one<{ roles: string[]; active: boolean }>(
+      `SELECT u.active, COALESCE(array_agg(ur.role_key), '{}') AS roles
+       FROM users u LEFT JOIN user_roles ur ON ur.user_id = u.id WHERE u.id = $1 GROUP BY u.id`,
+      [input.delegateId],
+    );
+    if (delegate === undefined || !delegate.active || input.delegateId === auth.userId) {
+      throw badRequest('INVALID_DELEGATE');
+    }
+    const grant = PERMISSIONS.filter(
+      (permission) =>
+        permission.entity === input.entity &&
+        auth.roles.includes(permission.role) &&
+        permission.delegations.some((d) => delegate.roles.includes(d.toRole)),
+    )
+      .flatMap((permission) =>
+        permission.delegations
+          .filter((d) => delegate.roles.includes(d.toRole))
+          .map((d) => ({ permission, d })),
+      )
+      .find(({ d }) => input.actions.every((action) => d.actions.includes(action)));
+    if (grant === undefined) throw forbidden('DELEGATION_NOT_ALLOWED');
+    if (input.days > grant.d.maxDays) throw badRequest('DELEGATION_TOO_LONG');
+    const status = grant.d.requiresApproval ? 'pending' : 'approved';
+    const created = await this.db.one<{ id: string }>(
+      `INSERT INTO right_delegations
+         (entity, permission_code, delegator_id, delegate_id, actions, starts_at, ends_at, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+      [
+        input.entity,
+        grant.permission.code,
+        auth.userId,
+        input.delegateId,
+        input.actions,
+        input.now,
+        new Date(input.now.getTime() + input.days * DAY_MS),
+        status,
+      ],
+    );
+    const id = created?.id as string;
+    await this.audit.record({
+      actorId: auth.userId,
+      action: 'right_delegation.created',
+      entityType: 'right_delegation',
+      entityId: id,
+      details: { entity: input.entity, status, days: input.days },
+    });
+    if (status === 'approved') await this.tell(input.delegateId, id);
+    return this.get(id);
+  }
+
+  private async tell(delegateId: string, id: string): Promise<void> {
+    await this.notifications.notify(
+      delegateId,
+      'business_event',
+      { subject: 'Délégation de droits', body: 'Des droits vous sont délégués temporairement.' },
+      { link: `/delegations-droits#${id}` },
+    );
+  }
+
+  async get(id: string): Promise<RightDelegationRow> {
+    const row = await this.db.one<RightDelegationRow>(
+      `SELECT ${COLUMNS} FROM ${FROM} WHERE d.id = $1`,
+      [id],
+    );
+    if (row === undefined) throw notFound();
+    return row;
+  }
+
+  /** Mes délégations (données ou reçues) ; qui approuve voit aussi celles à approuver. */
+  list(auth: AuthContext, canApprove: boolean): Promise<RightDelegationRow[]> {
+    return this.db.query<RightDelegationRow>(
+      `SELECT ${COLUMNS} FROM ${FROM}
+       WHERE d.delegator_id = $1 OR d.delegate_id = $1 OR ($2::boolean AND d.status = 'pending')
+       ORDER BY d.created_at DESC`,
+      [auth.userId, canApprove],
+    );
+  }
+
+  async approve(auth: AuthContext, id: string, approve: boolean): Promise<RightDelegationRow> {
+    const changed = await this.db.one<{ delegate_id: string }>(
+      `UPDATE right_delegations SET status = $2, approved_by = $3
+       WHERE id = $1 AND status = 'pending' RETURNING delegate_id`,
+      [id, approve ? 'approved' : 'rejected', auth.userId],
+    );
+    if (changed === undefined) throw notFound();
+    await this.audit.record({
+      actorId: auth.userId,
+      action: approve ? 'right_delegation.approved' : 'right_delegation.rejected',
+      entityType: 'right_delegation',
+      entityId: id,
+    });
+    if (approve) await this.tell(changed.delegate_id, id);
+    return this.get(id);
+  }
+
+  async revoke(auth: AuthContext, id: string): Promise<RightDelegationRow> {
+    const changed = await this.db.one<{ id: string }>(
+      `UPDATE right_delegations SET status = 'revoked'
+       WHERE id = $1 AND delegator_id = $2 AND status IN ('pending', 'approved') RETURNING id`,
+      [id, auth.userId],
+    );
+    if (changed === undefined) throw notFound();
+    await this.audit.record({
+      actorId: auth.userId,
+      action: 'right_delegation.revoked',
+      entityType: 'right_delegation',
+      entityId: id,
+    });
+    return this.get(id);
+  }
+}

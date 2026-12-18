@@ -1,0 +1,82 @@
+/**
+ * Notifications du modèle : événement déclencheur, destinataires, canaux et gabarit. Le gabarit
+ * contient des valeurs de l'objet écrites `{{cle_du_champ}}`. L'envoi est fait par `EventsService`.
+ */
+export type NotificationEvent =
+  | { kind: 'transition'; workflow: string; transition: string }
+  | { kind: 'reminder' | 'escalation'; workflow: string; state: string };
+
+export type Recipient = { kind: 'role'; role: string } | { kind: 'field'; field: string };
+
+export interface NotificationDef {
+  key: string;
+  event: NotificationEvent;
+  recipients: readonly Recipient[];
+  channels: readonly ('in_app' | 'email')[];
+  subject: string;
+  body: string;
+}
+
+export const NOTIFICATIONS: readonly NotificationDef[] = [
+  // @model app_notification:relance_client
+  {
+    key: 'relance_client',
+    event: { kind: 'transition', workflow: 'cycle_relance', transition: 'envoyer' },
+    recipients: [{ kind: 'field', field: 'destinataire_courriel' }],
+    channels: ['email'],
+    subject: 'Pièces manquantes pour votre dossier',
+    body: 'Bonjour, il nous manque des pièces pour votre dossier : {{motif}}. Merci de les déposer avant le {{date_limite_reponse}}.',
+  },
+  // @model app_notification:dossier_affecte
+  {
+    key: 'dossier_affecte',
+    event: { kind: 'transition', workflow: 'cycle_dossier', transition: 'affecter' },
+    recipients: [
+      { kind: 'role', role: 'assistant_administratif' },
+      { kind: 'role', role: 'collaborateur_comptable' },
+    ],
+    channels: ['in_app', 'email'],
+    subject: 'Un dossier vous est affecté',
+    body: 'Le dossier de l’exercice {{exercice}} vous est affecté. Échéance : {{date_echeance}}.',
+  },
+  // @model app_notification:rappel_collecte
+  {
+    key: 'rappel_collecte',
+    event: { kind: 'reminder', workflow: 'cycle_dossier', state: 'collecte' },
+    recipients: [{ kind: 'role', role: 'assistant_administratif' }],
+    channels: ['in_app'],
+    subject: 'Collecte en attente',
+    body: 'Des pièces manquent encore pour le dossier de l’exercice {{exercice}}.',
+  },
+  // @model app_notification:escalade_collecte
+  {
+    key: 'escalade_collecte',
+    event: { kind: 'escalation', workflow: 'cycle_dossier', state: 'collecte' },
+    recipients: [{ kind: 'role', role: 'chef_de_mission' }],
+    channels: ['in_app', 'email'],
+    subject: 'Collecte sans réponse du client',
+    body: 'Le dossier de l’exercice {{exercice}} reste en collecte au-delà du délai prévu.',
+  },
+  // @model app_notification:escalade_relance
+  {
+    key: 'escalade_relance',
+    event: { kind: 'escalation', workflow: 'cycle_relance', state: 'envoyee' },
+    recipients: [{ kind: 'role', role: 'chef_de_mission' }],
+    channels: ['in_app', 'email'],
+    subject: 'Relance sans réponse',
+    body: 'La relance numéro {{numero}} reste sans réponse du client.',
+  },
+];
+
+/** Remplace `{{cle}}` par la valeur de l'objet ; une clé inconnue reste telle quelle. */
+export function renderTemplate(
+  template: string,
+  values: Readonly<Record<string, unknown>>,
+): string {
+  return template.replace(/\{\{(\w+)\}\}/g, (match, key: string) => {
+    const value = values[key];
+    if (value === undefined || value === null) return match;
+    if (value instanceof Date) return value.toISOString().slice(0, 10);
+    return String(value);
+  });
+}

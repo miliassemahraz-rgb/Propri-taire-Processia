@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest';
+import {
+  assertTransition,
+  initialState,
+  transitionsFrom,
+  WorkflowError,
+  type WorkflowDef,
+} from './engine.js';
+
+const def: WorkflowDef = {
+  key: 'test',
+  entity: 'dossier',
+  states: [{ key: 'a', initial: true }, { key: 'b' }, { key: 'z', final: true }],
+  transitions: [
+    { key: 'a_b', from: 'a', to: 'b', roles: ['chef'] },
+    { key: 'b_z', from: 'b', to: 'z', roles: ['chef', 'expert'] },
+  ],
+};
+
+describe('moteur de circuits', () => {
+  it('trouve l’état initial', () => {
+    expect(initialState(def).key).toBe('a');
+  });
+
+  it('ne propose que les transitions du rôle', () => {
+    expect(transitionsFrom(def, 'a', ['chef']).map((t) => t.key)).toEqual(['a_b']);
+    expect(transitionsFrom(def, 'a', ['expert'])).toEqual([]);
+  });
+
+  it('refuse une transition inconnue, interdite ou depuis un état final', () => {
+    expect(() => assertTransition(def, 'a', 'b_z', ['chef'])).toThrow(WorkflowError);
+    expect(() => assertTransition(def, 'a', 'a_b', ['expert'])).toThrow('TRANSITION_NOT_ALLOWED');
+    expect(() => assertTransition(def, 'z', 'a_b', ['chef'])).toThrow('WORKFLOW_FINAL');
+    expect(assertTransition(def, 'b', 'b_z', ['expert']).to).toBe('z');
+  });
+});

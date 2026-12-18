@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest';
+import { evaluateRule, RuleError, type RuleDef } from './decision-table.js';
+
+const first: RuleDef = {
+  key: 'premiere',
+  hitPolicy: 'first',
+  inputs: ['a', 'b'],
+  outputs: ['ok'],
+  rows: [
+    { when: { a: 0 }, then: { ok: true } },
+    { when: { b: true }, then: { ok: true } },
+    { when: {}, then: { ok: false } },
+  ],
+};
+
+describe('tables de décision', () => {
+  it('première ligne qui correspond, ligne vide en dernier recours', () => {
+    expect(evaluateRule(first, { a: 0, b: false })).toEqual({ ok: true });
+    expect(evaluateRule(first, { a: 2, b: true })).toEqual({ ok: true });
+    expect(evaluateRule(first, { a: 2, b: false })).toEqual({ ok: false });
+  });
+
+  it('refuse une entrée manquante', () => {
+    expect(() => evaluateRule(first, { a: 0 })).toThrow(RuleError);
+  });
+
+  it('politique unique : aucune ou plusieurs lignes sont des erreurs', () => {
+    const unique: RuleDef = {
+      key: 'unique',
+      hitPolicy: 'unique',
+      inputs: ['n'],
+      outputs: ['x'],
+      rows: [
+        { when: { n: 1 }, then: { x: 'un' } },
+        { when: { n: 1 }, then: { x: 'bis' } },
+      ],
+    };
+    expect(() => evaluateRule(unique, { n: 1 })).toThrow('RULE_AMBIGUOUS');
+    expect(() => evaluateRule(unique, { n: 3 })).toThrow('RULE_NO_MATCH');
+  });
+});

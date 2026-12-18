@@ -1,0 +1,63 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Inject,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Req,
+} from '@nestjs/common';
+import { authOf, type AuthedRequest } from '../auth/auth-context.js';
+import { parse } from '../common/validate.js';
+import { Can } from '../policy/decorators.js';
+import { createClientSchema, updateClientSchema } from './client-cabinet.schema.js';
+import { ClientsService } from './clients.service.js';
+
+@Controller('clients')
+export class ClientsController {
+  constructor(@Inject(ClientsService) private readonly clients: ClientsService) {}
+
+  @Get()
+  @Can('client_cabinet.read')
+  async list(@Req() request: AuthedRequest) {
+    return { clients: await this.clients.list(authOf(request)) };
+  }
+
+  @Get('portal-users')
+  @Can('client_cabinet.update')
+  async portalUsers() {
+    return { users: await this.clients.portalUsers() };
+  }
+
+  @Get('export')
+  @Can('client_cabinet.export')
+  @Header('content-type', 'text/csv; charset=utf-8')
+  exportCsv(@Req() request: AuthedRequest) {
+    return this.clients.exportCsv(authOf(request));
+  }
+
+  @Post()
+  @Can('client_cabinet.create')
+  create(@Req() request: AuthedRequest, @Body() body: unknown) {
+    return this.clients.create(authOf(request), parse(createClientSchema, body));
+  }
+
+  @Get(':id')
+  @Can('client_cabinet.read')
+  get(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.clients.get(authOf(request), id);
+  }
+
+  @Patch(':id')
+  @Can('client_cabinet.update')
+  update(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    return this.clients.update(authOf(request), id, parse(updateClientSchema, body));
+  }
+}

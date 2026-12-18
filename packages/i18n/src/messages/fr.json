@@ -2276,7 +2276,13 @@
       "PUBLIC_ROUTE_UNLISTED": "La route {route} est publique sans décision tracée (routes publiques admises : {allowed}).",
       "UNKNOWN_ACTION": "La route {route} utilise l’action « {action} », absente de la politique de permissions.",
       "ELEMENT_MISSING": "L’élément {element} ({kind}:{key}) n’est porté par aucun fichier : le marqueur @model {kind}:{key} est absent.",
-      "STATE_MISSING": "L’état « {state} » du circuit {circuit} (élément {element}) n’apparaît dans aucun fichier du circuit."
+      "STATE_MISSING": "L’état « {state} » du circuit {circuit} (élément {element}) n’apparaît dans aucun fichier du circuit.",
+      "TRANSITION_MISSING": "La transition « {name} » du circuit {key} (élément {element}) n’apparaît dans aucun fichier du circuit.",
+      "RULE_COLUMN_MISSING": "La colonne « {name} » de la règle {key} (élément {element}) n’apparaît dans aucun fichier de la règle.",
+      "FIELD_RESTRICTION_MISSING": "Le champ restreint « {name} » du droit {key} (élément {element}) n’apparaît dans aucun fichier du droit : la restriction n’est pas réalisée.",
+      "DELEGATION_MISSING": "La délégation vers le rôle « {name} » du droit {key} (élément {element}) n’apparaît dans aucun fichier du droit.",
+      "EXCEPTION_STEP_MISSING": "L’étape du rôle « {name} » du circuit d’exception {key} (élément {element}) n’apparaît dans aucun fichier de l’exception.",
+      "SCENARIO_MISSING": "Le scénario « {scenario} » n’est couvert par aucun test de bout en bout : le marqueur @scenario {scenario} est absent de e2e/tests."
     },
     "missingDependencies": "Dépendances hors liste blanche demandées par le code : {list}. La liste blanche n’est modifiée que sur décision de Processia.",
     "review": {

@@ -1,0 +1,41 @@
+import type { WorkflowDef } from './engine.js';
+
+/** Circuit d'une relance client : envoi, suivi de la réponse, escalade au chef de mission. */
+// @model app_workflow:cycle_relance
+export const CYCLE_RELANCE: WorkflowDef = {
+  key: 'cycle_relance',
+  entity: 'relance',
+  states: [
+    { key: 'a_envoyer', initial: true, task: { roles: ['assistant_administratif'], dueDays: 1 } },
+    {
+      key: 'envoyee',
+      task: {
+        roles: ['assistant_administratif'],
+        dueDays: 7,
+        reminderAfterDays: [3, 5],
+        escalation: { afterDays: 10, toRole: 'chef_de_mission' },
+      },
+    },
+    { key: 'escaladee', task: { roles: ['chef_de_mission'], dueDays: 3 } },
+    { key: 'repondue', final: true },
+    { key: 'abandonnee', final: true },
+  ],
+  transitions: [
+    { key: 'envoyer', from: 'a_envoyer', to: 'envoyee', roles: ['assistant_administratif'] },
+    {
+      key: 'recevoir_reponse',
+      from: 'envoyee',
+      to: 'repondue',
+      roles: ['assistant_administratif', 'client'],
+    },
+    {
+      key: 'escalader',
+      from: 'envoyee',
+      to: 'escaladee',
+      roles: ['assistant_administratif'],
+      rule: { key: 'regle_escalade_relance', allowKey: 'escalade' },
+    },
+    { key: 'reprendre', from: 'escaladee', to: 'repondue', roles: ['chef_de_mission'] },
+    { key: 'abandonner', from: 'escaladee', to: 'abandonnee', roles: ['chef_de_mission'] },
+  ],
+};

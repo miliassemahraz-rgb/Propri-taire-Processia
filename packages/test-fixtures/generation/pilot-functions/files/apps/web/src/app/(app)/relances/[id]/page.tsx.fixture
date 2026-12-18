@@ -1,0 +1,103 @@
+'use client';
+
+// @model app_screen:relance_fiche
+import { useParams } from 'next/navigation';
+import { useState } from 'react';
+import { Badge, Button, Loading, Message, PageHeading } from '../../../../components/ui';
+import { t, tDynamic } from '../../../../i18n';
+import { api, errorText } from '../../../../lib/api';
+import { formatDate, formatDateTime } from '../../../../lib/format';
+import { useApiData } from '../../../../lib/use-api-data';
+
+interface Detail {
+  reminder: {
+    dossier_label?: string;
+    canal?: string;
+    numero?: number;
+    destinataire_courriel?: string;
+    motif?: string;
+    date_envoi?: string | null;
+    date_limite_reponse?: string | null;
+    state: string;
+  };
+  transitions: { key: string; to: string }[];
+  history: { transition_key: string; at: string; actor_name: string | null }[];
+}
+
+export default function ReminderPage() {
+  const id = String(useParams<{ id: string }>().id);
+  const detail = useApiData<Detail>(`/reminders/${id}`);
+  const [message, setMessage] = useState<{ kind: 'error' | 'success'; text: string } | undefined>();
+
+  async function run(key: string): Promise<void> {
+    setMessage(undefined);
+    try {
+      await api(`/reminders/${id}/transitions/${key}`, { method: 'POST', body: {} });
+      setMessage({ kind: 'success', text: t('business.transitions.done') });
+      detail.reload();
+    } catch (caught) {
+      setMessage({ kind: 'error', text: errorText(caught) });
+    }
+  }
+
+  if (detail.error !== undefined) return <Message kind="error">{errorText(detail.error)}</Message>;
+  if (detail.data === undefined) return <Loading />;
+  const { reminder, transitions, history } = detail.data;
+  const title = `${reminder.dossier_label ?? ''} (${reminder.numero ?? ''})`;
+
+  return (
+    <>
+      <title>{title}</title>
+      <PageHeading>{title}</PageHeading>
+      <p>
+        <Badge tone={reminder.state === 'escaladee' ? 'warn' : 'ok'}>
+          {tDynamic('business.states', reminder.state, 'common.none')}
+        </Badge>
+      </p>
+      <dl className="facts">
+        <dt>{t('business.reminders.destinataire')}</dt>
+        <dd>{reminder.destinataire_courriel ?? t('common.none')}</dd>
+        <dt>{t('business.reminders.motif')}</dt>
+        <dd>{reminder.motif ?? t('common.none')}</dd>
+        <dt>{t('business.reminders.dateEnvoi')}</dt>
+        <dd>
+          {reminder.date_envoi === null || reminder.date_envoi === undefined
+            ? t('common.none')
+            : formatDate(reminder.date_envoi)}
+        </dd>
+        <dt>{t('business.reminders.dateLimite')}</dt>
+        <dd>
+          {reminder.date_limite_reponse === null || reminder.date_limite_reponse === undefined
+            ? t('common.none')
+            : formatDate(reminder.date_limite_reponse)}
+        </dd>
+      </dl>
+      {message === undefined ? null : <Message kind={message.kind}>{message.text}</Message>}
+      <section className="panel" aria-labelledby="transitions">
+        <h2 id="transitions">{t('business.transitions.title')}</h2>
+        {transitions.length === 0 ? <p>{t('business.transitions.none')}</p> : null}
+        <ul className="actions">
+          {transitions.map((row) => (
+            <li key={row.key}>
+              <Button type="button" onClick={() => void run(row.key)}>
+                {tDynamic('business.transitions', row.key, 'common.none')}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section aria-labelledby="history">
+        <h2 id="history">{t('business.history.title')}</h2>
+        <ul>
+          {history.map((row) => (
+            <li key={`${row.at}-${row.transition_key}`}>
+              {formatDateTime(row.at)} :{' '}
+              {tDynamic('business.transitions', row.transition_key, 'common.none')} (
+              {row.actor_name ?? t('common.none')})
+            </li>
+          ))}
+        </ul>
+      </section>
+    </>
+  );
+}

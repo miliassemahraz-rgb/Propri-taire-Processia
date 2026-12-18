@@ -1,0 +1,118 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { AuditService } from '../audit/audit.service.js';
+import type { AuthContext } from '../auth/auth-context.js';
+import { badRequest, conflict, forbidden, notFound } from '../common/errors.js';
+import { DbService } from '../db/db.service.js';
+import { EventsService } from '../events/events.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { exceptionOf } from './registry.js';
+
+export interface ExceptionRow {
+  id: string;
+  exception_key: string;
+  file_id: string;
+  state_key: string;
+  status: 'open' | 'resolved';
+  note: string | null;
+  opened_at: Date;
+  resolved_at: Date | null;
+}
+
+const COLUMNS = 'id, exception_key, file_id, state_key, status, note, opened_at, resolved_at';
+
+/**
+ * Circuits d'exception : ouverture (au délai dépassé ou à la main), notification de chaque étape
+ * du circuit, puis levée par le dernier rôle du circuit, qui remet le dossier dans l'état de reprise.
+ */
+@Injectable()
+export class ExceptionsService {
+  constructor(
+    @Inject(DbService) private readonly db: DbService,
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(EventsService) private readonly events: EventsService,
+    @Inject(NotificationsService) private readonly notifications: NotificationsService,
+  ) {}
+
+  /** Ouvre l'exception ; renvoie `null` quand elle l'est déjà pour cette entrée dans l'état. */
+  async open(input: {
+    key: string;
+    fileId: string;
+    state: string;
+    enteredAt: Date | null;
+    actorId: string | null;
+    note?: string | undefined;
+  }): Promise<ExceptionRow | null> {
+    const def = exceptionOf(input.key);
+    if (def === undefined) throw badRequest('UNKNOWN_EXCEPTION');
+    const created = await this.db.one<ExceptionRow>(
+      `INSERT INTO business_exceptions (exception_key, file_id, state_key, trigger_entered_at, note, opened_by)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (file_id, exception_key, trigger_entered_at) DO NOTHING
+       RETURNING ${COLUMNS}`,
+      [input.key, input.fileId, input.state, input.enteredAt, input.note ?? null, input.actorId],
+    );
+    if (created === undefined) return null;
+    await this.audit.record({
+      actorId: input.actorId,
+      action: 'exception.opened',
+      entityType: 'exception',
+      entityId: created.id,
+      details: { exception: input.key, state: input.state },
+    });
+    for (const step of def.steps) {
+      for (const userId of await this.events.usersOfRole(step.role, input.fileId)) {
+        await this.notifications.notify(
+          userId,
+          'business_event',
+          {
+            subject: step.action === 'escalate' ? 'Exception escaladée' : 'Exception à traiter',
+            body: `Exception « ${def.key} » sur un dossier.`,
+          },
+          { link: `/dossiers-clients/${input.fileId}` },
+        );
+      }
+    }
+    return created;
+  }
+
+  list(fileId: string): Promise<ExceptionRow[]> {
+    return this.db.query<ExceptionRow>(
+      `SELECT ${COLUMNS} FROM business_exceptions WHERE file_id = $1 ORDER BY opened_at DESC`,
+      [fileId],
+    );
+  }
+
+  /** Levée par le dernier rôle du circuit (ou l'administrateur) ; le dossier reprend dans l'état prévu. */
+  async resolve(auth: AuthContext, id: string, now: Date): Promise<ExceptionRow> {
+    const row = await this.db.one<ExceptionRow>(
+      `SELECT ${COLUMNS} FROM business_exceptions WHERE id = $1`,
+      [id],
+    );
+    if (row === undefined) throw notFound();
+    const def = exceptionOf(row.exception_key);
+    const last = def?.steps.at(-1);
+    if (def === undefined || last === undefined) throw notFound();
+    if (!auth.roles.includes(last.role) && !auth.roles.includes('admin')) throw forbidden();
+    if (row.status === 'resolved') throw conflict('EXCEPTION_ALREADY_RESOLVED');
+    await this.db.transaction(async (client) => {
+      await client.query(
+        `UPDATE business_exceptions SET status = 'resolved', resolved_by = $2, resolved_at = $3 WHERE id = $1`,
+        [id, auth.userId, now],
+      );
+      // Reprise : l'état de reprise du modèle, ou l'état courant ; l'horloge de l'état repart.
+      await client.query(
+        `UPDATE client_files SET state = COALESCE($2, state), state_entered_at = $3 WHERE id = $1`,
+        [row.file_id, def.resumeState ?? null, now],
+      );
+    });
+    await this.audit.record({
+      actorId: auth.userId,
+      action: 'exception.resolved',
+      entityType: 'exception',
+      entityId: id,
+      details: { exception: row.exception_key },
+    });
+    const found = await this.list(row.file_id);
+    return found.find((candidate) => candidate.id === id) ?? row;
+  }
+}

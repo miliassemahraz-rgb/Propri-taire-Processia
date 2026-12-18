@@ -28,12 +28,24 @@ function toFileChange(change: PilotFileChange): FileChange {
 function resolveCovers(covers: string[], elements: { kind: string; key?: string; code: string }[]) {
   return covers.map((cover) => {
     const [kind, key] = cover.split(':');
-    return elements.find((e) => e.kind === kind && e.key === key)?.code ?? cover;
+    // Un élément se désigne par sa clé (`app_entity:dossier`) ou, sans clé, par son code (`app_permission:PRM-08`).
+    return (
+      elements.find((e) => e.kind === kind && (e.key === key || e.code === key))?.code ?? cover
+    );
   });
 }
 
+/** Le plan des fonctions métier (WP-35) s'applique dès que le modèle porte le circuit des relances. */
+const FUNCTIONS_MARKER = 'cycle_relance';
+const isFunctionsPlan = (elements: { kind: string; key?: string }[]): boolean =>
+  elements.some((e) => e.kind === 'app_workflow' && e.key === FUNCTIONS_MARKER);
+
 export function pilotCodeScenarios(): Record<string, FakeScenario> {
-  const recording = loadPilotGeneration();
+  const base = loadPilotGeneration();
+  const functions = loadPilotGeneration('pilot-functions');
+  // Les tâches T01.. des deux enregistrements portent les mêmes clés : le plan reçu décide du jeu,
+  // la tâche d'écriture se reconnaît à sa clé et à son titre.
+  const recording = base;
   const content = (req: RequestLike): string => req.messages.at(-1)?.content ?? '';
   return {
     'code.plan': (req) => {
@@ -42,17 +54,22 @@ export function pilotCodeScenarios(): Record<string, FakeScenario> {
         key?: string;
         code: string;
       }[];
-      const tasks: PlanTask[] = recording.plan.tasks.map((task) => ({
+      const chosen = isFunctionsPlan(elements) ? functions : base;
+      const tasks: PlanTask[] = chosen.plan.tasks.map((task) => ({
         ...task,
         covers: resolveCovers(task.covers, elements),
       }));
-      return { summary: recording.plan.summary, tasks };
+      return { summary: chosen.plan.summary, tasks };
     },
     'code.write': (req) => {
       const task = JSON.parse(tag(content(req as RequestLike), 'tache') ?? '{}') as {
         key?: string;
+        title?: string;
       };
-      const recorded = task.key === undefined ? undefined : recording.tasks[task.key];
+      const chosen = functions.plan.tasks.some((t) => t.key === task.key && t.title === task.title)
+        ? functions
+        : base;
+      const recorded = task.key === undefined ? undefined : chosen.tasks[task.key];
       if (recorded === undefined)
         throw new Error(`Tâche absente de la génération enregistrée : ${task.key}`);
       return {
@@ -62,6 +79,14 @@ export function pilotCodeScenarios(): Record<string, FakeScenario> {
       };
     },
     'code.review': (req) => {
+      if (content(req as RequestLike).includes('apps/api/src/workflows/')) {
+        return {
+          summary:
+            'Les fonctions métier suivent le modèle : droits par objet, par champ et par enregistrement évalués côté serveur, circuits sous verrou, requêtes paramétrées, journal sans contenu. Aucune remarque bloquante.',
+          verdict: 'ok' as const,
+          findings: [],
+        };
+      }
       // La relecture séparée ne voit que la différence : le constat désigne un fichier réellement relu.
       const text = content(req as RequestLike);
       const controller = /<diff chemin="([^"]*dossier-clients\.controller\.ts)"/.exec(text)?.[1];

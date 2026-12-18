@@ -4,6 +4,7 @@ export * from './ops/coherence.js';
 export * from './ops/diff.js';
 export * from './ops/rebase.js';
 export * from './ops/rollback.js';
+export * from './ops/scenarios.js';
 export * from './ops/refs.js';
 export * from './ops/sort.js';
 export * from './parse.js';

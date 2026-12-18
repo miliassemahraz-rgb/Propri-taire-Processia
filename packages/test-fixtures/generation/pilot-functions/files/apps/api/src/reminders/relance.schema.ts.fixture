@@ -1,0 +1,19 @@
+import { z } from 'zod';
+
+export const CHANNELS = ['courriel', 'telephone'] as const;
+
+/** Objet « Relance client » : le numéro est calculé (rang de la relance du dossier), jamais saisi. */
+export const createRelanceSchema = z.object({
+  dossier: z.string().uuid(),
+  canal: z.enum(CHANNELS),
+  destinataire_courriel: z.string().email().max(254),
+  motif: z.string().trim().min(1).max(1000),
+  date_limite_reponse: z.string().date(),
+});
+export type CreateRelanceInput = z.infer<typeof createRelanceSchema>;
+
+/** `date_envoi` n'est pas modifiable : elle est posée par l'envoi. */
+export const updateRelanceSchema = createRelanceSchema.omit({ dossier: true }).partial();
+export type UpdateRelanceInput = z.infer<typeof updateRelanceSchema>;
+
+export const relanceTransitionSchema = z.object({ asOf: z.string().optional() });

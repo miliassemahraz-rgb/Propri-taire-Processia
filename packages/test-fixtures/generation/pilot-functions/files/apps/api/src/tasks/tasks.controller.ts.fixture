@@ -1,0 +1,16 @@
+import { Controller, Get, Inject, Req } from '@nestjs/common';
+import { authOf, type AuthedRequest } from '../auth/auth-context.js';
+import { Can } from '../policy/decorators.js';
+import { TasksService } from './tasks.service.js';
+
+@Controller('tasks')
+export class TasksController {
+  constructor(@Inject(TasksService) private readonly tasks: TasksService) {}
+
+  /** Mes tâches : chaque personne ne voit que ce que ses rôles et sa portée lui confient. */
+  @Get()
+  @Can('dossier.read')
+  async list(@Req() request: AuthedRequest) {
+    return { tasks: await this.tasks.list(authOf(request)) };
+  }
+}

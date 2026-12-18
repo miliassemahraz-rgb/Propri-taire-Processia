@@ -1,0 +1,12 @@
+import { Module } from '@nestjs/common';
+import { EventsModule } from '../events/events.module.js';
+import { ExceptionsController } from './exceptions.controller.js';
+import { ExceptionsService } from './exceptions.service.js';
+
+@Module({
+  imports: [EventsModule],
+  controllers: [ExceptionsController],
+  providers: [ExceptionsService],
+  exports: [ExceptionsService],
+})
+export class ExceptionsModule {}

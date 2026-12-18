@@ -1,0 +1,80 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  Req,
+} from '@nestjs/common';
+import { z } from 'zod';
+import { authOf, type AuthedRequest } from '../auth/auth-context.js';
+import { resolveNow } from '../common/clock.js';
+import { parse } from '../common/validate.js';
+import { Can } from '../policy/decorators.js';
+import {
+  createRelanceSchema,
+  relanceTransitionSchema,
+  updateRelanceSchema,
+} from './relance.schema.js';
+import { RemindersService } from './reminders.service.js';
+
+const keySchema = z.string().regex(/^[a-z][a-z0-9_]*$/);
+const fileSchema = z.string().uuid().optional();
+
+@Controller('reminders')
+export class RemindersController {
+  constructor(@Inject(RemindersService) private readonly reminders: RemindersService) {}
+
+  @Get()
+  @Can('relance.read')
+  async list(@Req() request: AuthedRequest, @Query('dossier') dossier?: string) {
+    return {
+      reminders: await this.reminders.list(authOf(request), parse(fileSchema, dossier) ?? null),
+    };
+  }
+
+  @Post()
+  @Can('relance.create')
+  create(@Req() request: AuthedRequest, @Body() body: unknown) {
+    return this.reminders.create(authOf(request), parse(createRelanceSchema, body));
+  }
+
+  @Get(':id')
+  @Can('relance.read')
+  get(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.reminders.get(authOf(request), id);
+  }
+
+  @Patch(':id')
+  @Can('relance.update')
+  update(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    return this.reminders.update(authOf(request), id, parse(updateRelanceSchema, body));
+  }
+
+  @Post(':id/transitions/:key')
+  @Can('relance.read')
+  @HttpCode(200)
+  transition(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('key') key: string,
+    @Body() body: unknown,
+  ) {
+    const input = parse(relanceTransitionSchema, body ?? {});
+    return this.reminders.transition(
+      authOf(request),
+      id,
+      parse(keySchema, key),
+      resolveNow(input.asOf),
+    );
+  }
+}

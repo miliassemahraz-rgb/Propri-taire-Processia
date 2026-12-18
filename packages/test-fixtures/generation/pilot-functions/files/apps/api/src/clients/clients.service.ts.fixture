@@ -1,0 +1,186 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { AccessService } from '../access/access.service.js';
+import { hideFields, lockedFields } from '../access/field-access.js';
+import { flagsOf, listVisible, type Flagged } from '../access/records.js';
+import { canSee, permits } from '../access/rights.js';
+import { AuditService } from '../audit/audit.service.js';
+import type { AuthContext } from '../auth/auth-context.js';
+import { badRequest, conflict, forbidden, notFound } from '../common/errors.js';
+import { DbService } from '../db/db.service.js';
+import type { CreateClientInput, UpdateClientInput } from './client-cabinet.schema.js';
+import { toCsv } from './csv.js';
+
+export interface ClientRow {
+  id: string;
+  raison_sociale: string;
+  siren: string;
+  contact_nom: string;
+  contact_courriel: string;
+  telephone: string | null;
+  statut: string;
+  cloture_exercice: Date | null;
+  portal_user_id: string | null;
+  created_at: Date;
+}
+
+export const CLIENT_FIELDS = [
+  'raison_sociale',
+  'siren',
+  'contact_nom',
+  'contact_courriel',
+  'telephone',
+  'statut',
+  'cloture_exercice',
+] as const;
+
+const COLUMNS = `t.id, t.raison_sociale, t.siren, t.contact_nom, t.contact_courriel, t.telephone,
+  t.statut, t.cloture_exercice::text AS cloture_exercice, t.portal_user_id, t.created_at`;
+
+const FLAG_KEYS = ['_assigned', '_owned'] as const;
+const strip = (row: Flagged<ClientRow>): ClientRow => {
+  const copy: Record<string, unknown> = { ...row };
+  for (const key of FLAG_KEYS) delete copy[key];
+  return copy as unknown as ClientRow;
+};
+
+/** Objet « Client du cabinet » : portée par droit, champs masqués selon le rôle. */
+// @model app_entity:client_cabinet
+@Injectable()
+export class ClientsService {
+  constructor(
+    @Inject(DbService) private readonly db: DbService,
+    @Inject(AccessService) private readonly access: AccessService,
+    @Inject(AuditService) private readonly audit: AuditService,
+  ) {}
+
+  async list(auth: AuthContext): Promise<Partial<ClientRow>[]> {
+    const rights = await this.access.rights(auth, 'client_cabinet');
+    const rows = await listVisible<ClientRow>(
+      this.db.pool,
+      {
+        entity: 'client_cabinet',
+        from: 'client_accounts t',
+        columns: COLUMNS,
+        orderBy: 't.raison_sociale',
+      },
+      rights,
+      auth.userId,
+    );
+    return rows
+      .filter((row) => canSee(rights, flagsOf(row)))
+      .map((row) => hideFields(strip(row), rights.restrictions));
+  }
+
+  async get(
+    auth: AuthContext,
+    id: string,
+  ): Promise<{ client: Partial<ClientRow>; readonlyFields: string[]; editable: boolean }> {
+    const rights = await this.access.rights(auth, 'client_cabinet');
+    const rows = await listVisible<ClientRow>(
+      this.db.pool,
+      {
+        entity: 'client_cabinet',
+        from: 'client_accounts t',
+        columns: COLUMNS,
+        orderBy: 't.id',
+        where: 't.id = $2',
+        params: [id],
+      },
+      rights,
+      auth.userId,
+    );
+    const row = rows[0];
+    if (row === undefined || !canSee(rights, flagsOf(row))) throw notFound();
+    return {
+      client: hideFields(strip(row), rights.restrictions),
+      readonlyFields: rights.restrictions.map((r) => r.field),
+      editable: permits(rights, 'update', flagsOf(row)),
+    };
+  }
+
+  async create(auth: AuthContext, input: CreateClientInput): Promise<Partial<ClientRow>> {
+    const rights = await this.access.rights(auth, 'client_cabinet');
+    if (!permits(rights, 'create', { assigned: false, owned: false })) throw forbidden();
+    try {
+      const created = await this.db.one<{ id: string }>(
+        `INSERT INTO client_accounts (raison_sociale, siren, contact_nom, contact_courriel, telephone, statut, cloture_exercice, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+        [
+          input.raison_sociale,
+          input.siren,
+          input.contact_nom,
+          input.contact_courriel,
+          input.telephone ?? null,
+          input.statut,
+          input.cloture_exercice ?? null,
+          auth.userId,
+        ],
+      );
+      const id = created?.id as string;
+      await this.audit.record({
+        actorId: auth.userId,
+        action: 'client.created',
+        entityType: 'client_cabinet',
+        entityId: id,
+      });
+      return (await this.get(auth, id)).client;
+    } catch (error) {
+      if ((error as { code?: string }).code === '23505') throw conflict('CLIENT_DUPLICATE');
+      throw error;
+    }
+  }
+
+  async update(
+    auth: AuthContext,
+    id: string,
+    input: UpdateClientInput,
+  ): Promise<Partial<ClientRow>> {
+    const rights = await this.access.rights(auth, 'client_cabinet');
+    const current = await this.get(auth, id);
+    if (!current.editable) throw forbidden();
+    if (lockedFields(input, rights.restrictions).length > 0) throw forbidden('FIELD_READONLY');
+    const entries = Object.entries(input).filter(([, value]) => value !== undefined);
+    if (entries.length === 0) throw badRequest('INVALID_INPUT', { fields: [] });
+    // Colonnes issues de la liste fermée du schéma de validation : jamais d'une clé libre.
+    const allowed = new Set<string>([...CLIENT_FIELDS, 'portal_user_id']);
+    const safe = entries.filter(([key]) => allowed.has(key));
+    const sets = safe.map(([key], index) => `${key} = $${String(index + 2)}`);
+    try {
+      await this.db.query(`UPDATE client_accounts SET ${sets.join(', ')} WHERE id = $1`, [
+        id,
+        ...safe.map(([, value]) => value),
+      ]);
+    } catch (error) {
+      if ((error as { code?: string }).code === '23505') throw conflict('CLIENT_DUPLICATE');
+      throw error;
+    }
+    await this.audit.record({
+      actorId: auth.userId,
+      action: 'client.updated',
+      entityType: 'client_cabinet',
+      entityId: id,
+      details: { fields: safe.map(([key]) => key) },
+    });
+    return (await this.get(auth, id)).client;
+  }
+
+  /** Comptes de clients externes proposables pour l'accès d'un client à ses dossiers. */
+  portalUsers(): Promise<{ id: string; display_name: string }[]> {
+    return this.db.query(
+      `SELECT id, display_name FROM users WHERE active AND kind = 'external' ORDER BY display_name`,
+    );
+  }
+
+  async exportCsv(auth: AuthContext): Promise<string> {
+    const rights = await this.access.rights(auth, 'client_cabinet');
+    const rows = await this.list(auth);
+    if (!rights.grants.some((grant) => grant.action === 'export')) throw forbidden();
+    const hidden = new Set(
+      rights.restrictions.filter((r) => r.access === 'hidden').map((r) => r.field),
+    );
+    return toCsv(
+      CLIENT_FIELDS.filter((field) => !hidden.has(field)),
+      rows,
+    );
+  }
+}

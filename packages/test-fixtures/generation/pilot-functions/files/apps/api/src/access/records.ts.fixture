@@ -1,0 +1,69 @@
+import type pg from 'pg';
+import { visibleScopes, type RecordFlags, type Rights } from './rights.js';
+import type { EntityKey } from './table.js';
+
+/** Expressions SQL (table `t`, utilisateur `user`) : l'enregistrement est-il affecté à la personne, est-il le sien ? */
+export function flagSql(entity: EntityKey, user: string): { assigned: string; owned: string } {
+  switch (entity) {
+    case 'dossier':
+      return {
+        assigned: `EXISTS (SELECT 1 FROM file_assignments fa WHERE fa.file_id = t.id AND fa.user_id = ${user})`,
+        owned: `EXISTS (SELECT 1 FROM client_accounts ca WHERE ca.id = t.client_id AND ca.portal_user_id = ${user})`,
+      };
+    case 'relance':
+      return {
+        assigned: `EXISTS (SELECT 1 FROM file_assignments fa WHERE fa.file_id = t.file_id AND fa.user_id = ${user})`,
+        owned: `EXISTS (SELECT 1 FROM client_files cf JOIN client_accounts ca ON ca.id = cf.client_id WHERE cf.id = t.file_id AND ca.portal_user_id = ${user})`,
+      };
+    case 'client_cabinet':
+      return {
+        assigned: `EXISTS (SELECT 1 FROM client_files cf JOIN file_assignments fa ON fa.file_id = cf.id WHERE cf.client_id = t.id AND fa.user_id = ${user})`,
+        owned: `t.portal_user_id = ${user}`,
+      };
+  }
+}
+
+export interface RecordQuery {
+  entity: EntityKey;
+  /** Clause FROM : la table de l'objet porte l'alias `t`. */
+  from: string;
+  columns: string;
+  orderBy: string;
+  /** Condition supplémentaire ; les paramètres commencent à `$2` (`$1` est la personne). */
+  where?: string;
+  params?: readonly unknown[];
+}
+
+export type Flagged<T> = T & { _assigned: boolean; _owned: boolean };
+
+export const flagsOf = (row: { _assigned: boolean; _owned: boolean }): RecordFlags => ({
+  assigned: row._assigned,
+  owned: row._owned,
+});
+
+/** Enregistrements que les droits de lecture ou de modification rendent visibles à `userId`. */
+export async function listVisible<T extends pg.QueryResultRow>(
+  db: Pick<pg.Pool, 'query'>,
+  query: RecordQuery,
+  rights: Rights,
+  userId: string,
+): Promise<Flagged<T>[]> {
+  const scopes = visibleScopes(rights);
+  if (scopes.size === 0) return [];
+  const flags = flagSql(query.entity, '$1');
+  const visible = scopes.has('all')
+    ? 'TRUE'
+    : [
+        scopes.has('assigned') ? flags.assigned : 'FALSE',
+        scopes.has('owned') ? flags.owned : 'FALSE',
+      ]
+        .map((expression) => `(${expression})`)
+        .join(' OR ');
+  const result = await db.query<Flagged<T>>(
+    `SELECT ${query.columns}, (${flags.assigned}) AS _assigned, (${flags.owned}) AS _owned
+     FROM ${query.from} WHERE (${visible})${query.where === undefined ? '' : ` AND (${query.where})`}
+     ORDER BY ${query.orderBy}`,
+    [userId, ...(query.params ?? [])],
+  );
+  return result.rows;
+}

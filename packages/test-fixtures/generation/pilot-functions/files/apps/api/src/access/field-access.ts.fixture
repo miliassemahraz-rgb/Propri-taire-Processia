@@ -1,0 +1,42 @@
+export type FieldAccess = 'hidden' | 'readonly';
+export interface FieldRestriction {
+  field: string;
+  access: FieldAccess;
+}
+
+/** Retire les champs masqués d'un enregistrement (jamais renvoyés au client de l'API). */
+export function hideFields<T extends object>(
+  row: T,
+  restrictions: readonly FieldRestriction[],
+): Partial<T> {
+  const hidden = new Set(restrictions.filter((r) => r.access === 'hidden').map((r) => r.field));
+  return Object.fromEntries(Object.entries(row).filter(([key]) => !hidden.has(key))) as Partial<T>;
+}
+
+/** Champs d'une saisie que les restrictions interdisent de modifier (masqués ou en lecture seule). */
+export function lockedFields(
+  input: Readonly<Record<string, unknown>>,
+  restrictions: readonly FieldRestriction[],
+): string[] {
+  const locked = new Set(restrictions.map((r) => r.field));
+  return Object.keys(input).filter((key) => locked.has(key));
+}
+
+/**
+ * Restrictions applicables à une personne qui cumule plusieurs droits : un champ n'est restreint que
+ * si chaque droit le restreint ; `hidden` l'emporte sur `readonly` seulement si tous masquent.
+ */
+export function mergeRestrictions(
+  perPermission: readonly (readonly FieldRestriction[])[],
+): FieldRestriction[] {
+  const first = perPermission[0];
+  if (first === undefined) return [];
+  const merged: FieldRestriction[] = [];
+  for (const { field } of first) {
+    const all = perPermission.map((list) => list.find((r) => r.field === field));
+    if (all.some((r) => r === undefined)) continue;
+    const hiddenEverywhere = all.every((r) => r?.access === 'hidden');
+    merged.push({ field, access: hiddenEverywhere ? 'hidden' : 'readonly' });
+  }
+  return merged;
+}

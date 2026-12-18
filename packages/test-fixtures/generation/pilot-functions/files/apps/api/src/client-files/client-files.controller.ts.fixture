@@ -1,0 +1,115 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  HttpCode,
+  Inject,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Req,
+} from '@nestjs/common';
+import { z } from 'zod';
+import { authOf, type AuthedRequest } from '../auth/auth-context.js';
+import { resolveNow } from '../common/clock.js';
+import { parse } from '../common/validate.js';
+import { Can } from '../policy/decorators.js';
+import { ClientFilesService } from './client-files.service.js';
+import { createDossierSchema, transitionSchema, updateDossierSchema } from './dossier.schema.js';
+
+const assignSchema = z.object({ userId: z.string().uuid() });
+const signalSchema = z.object({
+  note: z.string().trim().max(500).optional(),
+  asOf: z.string().optional(),
+});
+const keySchema = z.string().regex(/^[a-z][a-z0-9_]*$/);
+
+@Controller('client-files')
+export class ClientFilesController {
+  constructor(@Inject(ClientFilesService) private readonly files: ClientFilesService) {}
+
+  @Get()
+  @Can('dossier.read')
+  async list(@Req() request: AuthedRequest) {
+    return { files: await this.files.list(authOf(request)) };
+  }
+
+  /** Personnes proposables à l'affectation (chefs de mission, collaborateurs, assistants). */
+  @Get('candidates')
+  @Can('dossier.update')
+  candidates() {
+    return this.files.candidates();
+  }
+
+  @Get('export')
+  @Can('dossier.export')
+  @Header('content-type', 'text/csv; charset=utf-8')
+  exportCsv(@Req() request: AuthedRequest) {
+    return this.files.exportCsv(authOf(request));
+  }
+
+  @Post()
+  @Can('dossier.create')
+  create(@Req() request: AuthedRequest, @Body() body: unknown) {
+    return this.files.create(authOf(request), parse(createDossierSchema, body));
+  }
+
+  @Get(':id')
+  @Can('dossier.read')
+  get(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.files.get(authOf(request), id);
+  }
+
+  @Patch(':id')
+  @Can('dossier.update')
+  update(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    return this.files.update(authOf(request), id, parse(updateDossierSchema, body));
+  }
+
+  @Post(':id/assignments')
+  @Can('dossier.update')
+  @HttpCode(200)
+  assign(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    return this.files.assign(authOf(request), id, parse(assignSchema, body).userId);
+  }
+
+  @Post(':id/transitions/:key')
+  @Can('dossier.read')
+  @HttpCode(200)
+  transition(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('key') key: string,
+    @Body() body: unknown,
+  ) {
+    const input = parse(transitionSchema, body ?? {});
+    return this.files.transition(
+      authOf(request),
+      id,
+      parse(keySchema, key),
+      input,
+      resolveNow(input.asOf),
+    );
+  }
+
+  @Post(':id/exceptions')
+  @Can('dossier.read')
+  signal(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    const input = parse(signalSchema, body ?? {});
+    return this.files.signal(authOf(request), id, input.note, resolveNow(input.asOf));
+  }
+}

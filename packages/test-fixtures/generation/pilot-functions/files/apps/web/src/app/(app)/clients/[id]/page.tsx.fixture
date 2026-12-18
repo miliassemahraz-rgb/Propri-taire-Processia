@@ -1,0 +1,131 @@
+'use client';
+
+// @model app_screen:client_cabinet_fiche
+import { useParams } from 'next/navigation';
+import { useState, type FormEvent } from 'react';
+import {
+  Button,
+  Loading,
+  Message,
+  PageHeading,
+  SelectField,
+  TextField,
+} from '../../../../components/ui';
+import { t } from '../../../../i18n';
+import { api, errorText } from '../../../../lib/api';
+import { useApiData } from '../../../../lib/use-api-data';
+
+interface ClientDetail {
+  client: {
+    id: string;
+    raison_sociale?: string;
+    siren?: string;
+    contact_nom?: string;
+    contact_courriel?: string;
+    telephone?: string | null;
+    statut?: string;
+    portal_user_id?: string | null;
+  };
+  editable: boolean;
+  readonlyFields: string[];
+}
+
+const STATUTS = ['actif', 'suspendu', 'archive'] as const;
+const F_STATUT = 'statut';
+const F_COURRIEL = 'contact_courriel';
+const F_PORTAL = 'portal_user_id';
+
+export default function ClientPage() {
+  const id = String(useParams<{ id: string }>().id);
+  const detail = useApiData<ClientDetail>(`/clients/${id}`);
+  const portal = useApiData<{ users: { id: string; display_name: string }[] }>(
+    detail.data?.editable === true ? '/clients/portal-users' : null,
+  );
+  const [statut, setStatut] = useState<string | undefined>();
+  const [courriel, setCourriel] = useState<string | undefined>();
+  const [portalUser, setPortalUser] = useState<string | undefined>();
+  const [message, setMessage] = useState<{ kind: 'error' | 'success'; text: string } | undefined>();
+  const [busy, setBusy] = useState(false);
+
+  async function save(event: FormEvent): Promise<void> {
+    event.preventDefault();
+    setBusy(true);
+    setMessage(undefined);
+    const body: Record<string, unknown> = {};
+    if (statut !== undefined) body['statut'] = statut;
+    if (courriel !== undefined) body['contact_courriel'] = courriel;
+    if (portalUser !== undefined) body['portal_user_id'] = portalUser === '' ? null : portalUser;
+    try {
+      await api(`/clients/${id}`, { method: 'PATCH', body });
+      setMessage({ kind: 'success', text: t('common.saved') });
+      detail.reload();
+    } catch (caught) {
+      setMessage({ kind: 'error', text: errorText(caught) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (detail.error !== undefined) return <Message kind="error">{errorText(detail.error)}</Message>;
+  if (detail.data === undefined) return <Loading />;
+  const { client, editable, readonlyFields } = detail.data;
+  const locked = (name: string): boolean => !editable || readonlyFields.includes(name);
+
+  return (
+    <>
+      <title>{client.raison_sociale ?? t('business.clients.title')}</title>
+      <PageHeading>{client.raison_sociale ?? t('business.clients.title')}</PageHeading>
+      <dl className="facts">
+        <dt>{t('business.clients.siren')}</dt>
+        <dd>{client.siren ?? t('common.none')}</dd>
+        <dt>{t('business.clients.contactNom')}</dt>
+        <dd>{client.contact_nom ?? t('common.none')}</dd>
+        <dt>{t('business.clients.telephone')}</dt>
+        <dd>{client.telephone ?? t('common.none')}</dd>
+      </dl>
+      {message === undefined ? null : <Message kind={message.kind}>{message.text}</Message>}
+      {editable ? (
+        <section className="panel" aria-labelledby="edit-client">
+          <h2 id="edit-client">{t('common.edit')}</h2>
+          <form onSubmit={(event) => void save(event)} noValidate>
+            <SelectField
+              label={t('common.status')}
+              value={statut ?? client.statut ?? 'actif'}
+              disabled={locked(F_STATUT)}
+              onChange={(event) => setStatut(event.target.value)}
+            >
+              {STATUTS.map((value) => (
+                <option key={value} value={value}>
+                  {t(`business.clients.statuts.${value}` as 'business.clients.statuts.actif')}
+                </option>
+              ))}
+            </SelectField>
+            <TextField
+              label={t('business.clients.contactCourriel')}
+              type="email"
+              value={courriel ?? client.contact_courriel ?? ''}
+              disabled={locked(F_COURRIEL)}
+              onChange={(event) => setCourriel(event.target.value)}
+            />
+            <SelectField
+              label={t('business.clients.portalUser')}
+              value={portalUser ?? client.portal_user_id ?? ''}
+              disabled={locked(F_PORTAL)}
+              onChange={(event) => setPortalUser(event.target.value)}
+            >
+              <option value="">{t('common.none')}</option>
+              {(portal.data?.users ?? []).map((user) => (
+                <option key={user.id} value={user.id}>
+                  {user.display_name}
+                </option>
+              ))}
+            </SelectField>
+            <Button type="submit" busy={busy}>
+              {t('common.save')}
+            </Button>
+          </form>
+        </section>
+      ) : null}
+    </>
+  );
+}

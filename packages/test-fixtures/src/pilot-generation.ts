@@ -40,15 +40,19 @@ interface RawChange {
   replacement?: string;
 }
 
-const DIR = fileURLToPath(new URL('../generation/pilot/', import.meta.url));
+/** Enregistrements : `pilot` (WP-33, petit modèle), `pilot-functions` (WP-35, fonctions métier du pilote). */
+export type PilotGenerationProfile = 'pilot' | 'pilot-functions';
 
-function resolveChange(raw: RawChange): PilotFileChange {
+const dirOf = (profile: PilotGenerationProfile): string =>
+  fileURLToPath(new URL(`../generation/${profile}/`, import.meta.url));
+
+function resolveChange(raw: RawChange, dir: string): PilotFileChange {
   if (raw.op === 'write') {
     if (raw.contentFile === undefined) throw new Error(`contentFile manquant : ${raw.path}`);
     return {
       op: 'write',
       path: raw.path,
-      content: readFileSync(`${DIR}${raw.contentFile}`, 'utf8'),
+      content: readFileSync(`${dir}${raw.contentFile}`, 'utf8'),
     };
   }
   if (raw.op === 'replace') {
@@ -62,8 +66,9 @@ function resolveChange(raw: RawChange): PilotFileChange {
   return { op: 'delete', path: raw.path };
 }
 
-export function loadPilotGeneration(): PilotGeneration {
-  const raw = JSON.parse(readFileSync(`${DIR}recording.json`, 'utf8')) as {
+export function loadPilotGeneration(profile: PilotGenerationProfile = 'pilot'): PilotGeneration {
+  const dir = dirOf(profile);
+  const raw = JSON.parse(readFileSync(`${dir}recording.json`, 'utf8')) as {
     description: string;
     plan: PilotGeneration['plan'];
     tasks: Record<string, { summary: string; changes: RawChange[] }>;
@@ -75,10 +80,16 @@ export function loadPilotGeneration(): PilotGeneration {
     tasks: Object.fromEntries(
       Object.entries(raw.tasks).map(([key, task]) => [
         key,
-        { summary: task.summary, changes: task.changes.map(resolveChange) },
+        {
+          summary: task.summary,
+          changes: task.changes.map((change) => resolveChange(change, dir)),
+        },
       ]),
     ),
-    fixes: raw.fixes.map((fix) => ({ ...fix, changes: fix.changes.map(resolveChange) })),
+    fixes: raw.fixes.map((fix) => ({
+      ...fix,
+      changes: fix.changes.map((change) => resolveChange(change, dir)),
+    })),
   };
 }
 

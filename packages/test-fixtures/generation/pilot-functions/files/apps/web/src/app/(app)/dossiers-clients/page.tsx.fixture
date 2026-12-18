@@ -1,0 +1,195 @@
+'use client';
+
+// @model app_screen:dossier_liste
+// @model app_screen:dossier_formulaire
+import Link from 'next/link';
+import { useState, type FormEvent } from 'react';
+import {
+  Badge,
+  Button,
+  DataTable,
+  Loading,
+  Message,
+  PageHeading,
+  SelectField,
+  TextField,
+} from '../../../components/ui';
+import { t, tDynamic } from '../../../i18n';
+import { api, errorText } from '../../../lib/api';
+import { formatDate } from '../../../lib/format';
+import { useSession } from '../../../lib/session';
+import { useApiData } from '../../../lib/use-api-data';
+
+interface FileRow {
+  id: string;
+  client_name?: string;
+  exercice?: number;
+  periodicite?: string;
+  chef_mission_name?: string | null;
+  date_echeance?: string;
+  state: string;
+  late: boolean;
+}
+
+interface Person {
+  id: string;
+  display_name: string;
+}
+
+const PERIODICITIES = ['mensuelle', 'trimestrielle', 'annuelle'] as const;
+
+export default function ClientFilesPage() {
+  const { can } = useSession();
+  const list = useApiData<{ files: FileRow[] }>('/client-files');
+  const clients = useApiData<{ clients: { id: string; raison_sociale: string }[] }>(
+    can('dossier.create') ? '/clients' : null,
+  );
+  const candidates = useApiData<{ chefs: Person[] }>(
+    can('dossier.create') ? '/client-files/candidates' : null,
+  );
+  const [client, setClient] = useState('');
+  const [exercice, setExercice] = useState(String(new Date().getFullYear()));
+  const [periodicite, setPeriodicite] = useState('annuelle');
+  const [chef, setChef] = useState('');
+  const [echeance, setEcheance] = useState('');
+  const [error, setError] = useState<string | undefined>();
+  const [created, setCreated] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  async function create(event: FormEvent): Promise<void> {
+    event.preventDefault();
+    setBusy(true);
+    setError(undefined);
+    setCreated(false);
+    try {
+      await api('/client-files', {
+        method: 'POST',
+        body: {
+          client,
+          exercice: Number(exercice),
+          periodicite,
+          chef_mission: chef,
+          date_echeance: echeance,
+        },
+      });
+      setCreated(true);
+      list.reload();
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <title>{t('business.files.title')}</title>
+      <PageHeading>{t('business.files.title')}</PageHeading>
+      {list.error === undefined ? null : <Message kind="error">{errorText(list.error)}</Message>}
+      {list.loading && list.data === undefined ? <Loading /> : null}
+      {list.data === undefined ? null : list.data.files.length === 0 ? (
+        <p>{t('common.empty')}</p>
+      ) : (
+        <DataTable
+          caption={t('business.files.caption')}
+          head={[
+            t('business.files.client'),
+            t('business.files.exercice'),
+            t('business.files.chefMission'),
+            t('business.files.dateEcheance'),
+            t('common.status'),
+          ]}
+        >
+          {list.data.files.map((row) => (
+            <tr key={row.id}>
+              <td>
+                <Link href={`/dossiers-clients/${row.id}`}>{row.client_name ?? row.id}</Link>
+              </td>
+              <td>{row.exercice}</td>
+              <td>{row.chef_mission_name ?? t('common.none')}</td>
+              <td>{row.date_echeance === undefined ? '' : formatDate(row.date_echeance)}</td>
+              <td>
+                <Badge tone={row.late ? 'warn' : row.state === 'clos' ? 'neutral' : 'ok'}>
+                  {tDynamic('business.states', row.state, 'common.none')}
+                </Badge>{' '}
+                {row.late ? <Badge tone="warn">{t('business.files.late')}</Badge> : null}
+              </td>
+            </tr>
+          ))}
+        </DataTable>
+      )}
+      {can('dossier.export') ? (
+        <p>
+          <a href="/api/client-files/export" download>
+            {t('business.exportCsv')}
+          </a>
+        </p>
+      ) : null}
+      {can('dossier.create') ? (
+        <section className="panel" aria-labelledby="new-file">
+          <h2 id="new-file">{t('business.files.newTitle')}</h2>
+          {error === undefined ? null : <Message kind="error">{error}</Message>}
+          {created ? <Message kind="success">{t('business.files.created')}</Message> : null}
+          <form onSubmit={(event) => void create(event)} noValidate>
+            <SelectField
+              label={t('business.files.client')}
+              value={client}
+              onChange={(event) => setClient(event.target.value)}
+              required
+            >
+              <option value="">{t('business.choose')}</option>
+              {(clients.data?.clients ?? []).map((row) => (
+                <option key={row.id} value={row.id}>
+                  {row.raison_sociale}
+                </option>
+              ))}
+            </SelectField>
+            <TextField
+              label={t('business.files.exercice')}
+              inputMode="numeric"
+              value={exercice}
+              onChange={(event) => setExercice(event.target.value)}
+              required
+            />
+            <SelectField
+              label={t('business.files.periodicite')}
+              value={periodicite}
+              onChange={(event) => setPeriodicite(event.target.value)}
+            >
+              {PERIODICITIES.map((value) => (
+                <option key={value} value={value}>
+                  {t(
+                    `business.files.periodicites.${value}` as 'business.files.periodicites.annuelle',
+                  )}
+                </option>
+              ))}
+            </SelectField>
+            <SelectField
+              label={t('business.files.chefMission')}
+              value={chef}
+              onChange={(event) => setChef(event.target.value)}
+              required
+            >
+              <option value="">{t('business.choose')}</option>
+              {(candidates.data?.chefs ?? []).map((row) => (
+                <option key={row.id} value={row.id}>
+                  {row.display_name}
+                </option>
+              ))}
+            </SelectField>
+            <TextField
+              label={t('business.files.dateEcheance')}
+              type="date"
+              value={echeance}
+              onChange={(event) => setEcheance(event.target.value)}
+              required
+            />
+            <Button type="submit" busy={busy}>
+              {t('common.create')}
+            </Button>
+          </form>
+        </section>
+      ) : null}
+    </>
+  );
+}

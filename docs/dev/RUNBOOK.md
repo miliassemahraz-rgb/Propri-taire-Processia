@@ -235,6 +235,15 @@ Après l'écriture, la génération passe les contrôles de Processia (`packages
 - **Tests** : `pnpm exec vitest run packages/checks packages/appgen` ; `pnpm exec vitest run --config vitest.int.config.ts apps/api/src/generation` ; E2E `e2e/tests/z-generation-review.spec.ts` (capture : `E2E_SCREENSHOT=1`) ; vrai runner : `pnpm turbo run build --filter=@processia/runner` puis `APPGEN_RUNNER_INT=1 pnpm exec vitest run --config vitest.int.config.ts apps/api/src/generation/generation-runner.int.test.ts` (environ 8 minutes, image `processia-runner-build:1` à construire une fois).
 - **Migration** : `0010_app_generation_review` (la 0009 est réservée à WP-30).
 
+## Fonctions métier générées (WP-35)
+
+L'enregistrement `packages/test-fixtures/generation/pilot-functions` (12 tâches, fichiers `.fixture`) est rejoué par le fournisseur factice dès que le modèle contient le circuit des relances (modèle du pilote complet). Les consignes de réalisation sont les fragments `packages/ai/prompts/code.feature.*.fr.md`.
+
+- **Rejeu et conformité** (sans service) : `pnpm exec vitest run packages/appgen/src/acceptance-functions.test.ts`.
+- **Application réelle** : `APPGEN_FUNCTIONS_INT=1 pnpm exec vitest run packages/appgen/src/acceptance-functions.test.ts` écrit l'arbre généré dans un dossier temporaire, l'installe (hors ligne) puis lance lint, typecheck et tests du projet généré.
+- **Scénarios Playwright P03 et P04** sur l'application générée : écrire l'arbre dans un dossier, copier `.env.example` en `.env` avec `DATABASE_URL` (base dédiée, à créer), S3 (`http://localhost:9000`, bucket à créer), SMTP (`1025`), puis `pnpm build`, `MAILPIT_URL=http://localhost:8025 PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/opt/pw-browsers/chromium flock /tmp/processia-e2e.lock pnpm --filter @app/e2e exec playwright test --trace off`. Ports : web 53000, API 53001, worker 53002. `parcours.spec.ts` enrôle l'administrateur et retient son secret ; les `scenario-*.spec.ts` s'exécutent après lui.
+- **Horloge** : `asOf` (corps des transitions et de `POST /deadlines/scan`) rejoue les délais ; refusé en production.
+
 ## Squelette des applications générées (WP-31)
 
 Projet autonome dans `templates/app-skeleton/` (ADR 0040 et 0041), hors du workspace, du lint et des tests de Processia. Il a son `pnpm install`, son lockfile et ses commandes :

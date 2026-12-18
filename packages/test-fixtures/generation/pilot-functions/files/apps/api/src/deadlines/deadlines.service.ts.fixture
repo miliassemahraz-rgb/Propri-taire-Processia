@@ -1,0 +1,128 @@
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { DbService } from '../db/db.service.js';
+import { EventsService, type EventSubject } from '../events/events.service.js';
+import { EXCEPTIONS } from '../exceptions/registry.js';
+import { ExceptionsService } from '../exceptions/exceptions.service.js';
+import { CYCLE_DOSSIER } from '../workflows/cycle-dossier.js';
+import { CYCLE_RELANCE } from '../workflows/cycle-relance.js';
+import { dueSteps } from '../workflows/deadlines.js';
+import { stateOf, type WorkflowDef } from '../workflows/engine.js';
+
+export interface ScanSummary {
+  reminders: number;
+  escalations: number;
+  exceptions: number;
+}
+
+interface Pending {
+  id: string;
+  file_id: string;
+  state: string;
+  state_entered_at: Date;
+  values: Record<string, unknown>;
+}
+
+/**
+ * Relances, escalades et exceptions au délai : parcourt les objets dont l'état porte une tâche,
+ * envoie ce qui est échu (rappels après N jours, escalade, circuit d'exception au délai dépassé) et
+ * l'inscrit dans `workflow_alerts` pour ne jamais le renvoyer deux fois pour la même entrée dans l'état.
+ */
+@Injectable()
+export class DeadlinesService {
+  private readonly logger = new Logger(DeadlinesService.name);
+
+  constructor(
+    @Inject(DbService) private readonly db: DbService,
+    @Inject(EventsService) private readonly events: EventsService,
+    @Inject(ExceptionsService) private readonly exceptions: ExceptionsService,
+  ) {}
+
+  private pendingFiles(): Promise<Pending[]> {
+    return this.db.query<Pending>(
+      `SELECT id, id AS file_id, state, state_entered_at,
+              jsonb_build_object('exercice', exercice, 'date_echeance', date_echeance::text) AS values
+       FROM client_files WHERE state <> 'clos'`,
+    );
+  }
+
+  private pendingReminders(): Promise<Pending[]> {
+    return this.db.query<Pending>(
+      `SELECT id, file_id, state, state_entered_at,
+              jsonb_build_object('numero', numero, 'motif', motif) AS values
+       FROM reminders WHERE state NOT IN ('repondue', 'abandonnee')`,
+    );
+  }
+
+  /** Inscrit l'alerte ; vrai si elle est nouvelle (donc à envoyer). */
+  private async claim(
+    def: WorkflowDef,
+    row: Pending,
+    kind: 'reminder' | 'escalation',
+    afterDays: number,
+  ): Promise<boolean> {
+    const inserted = await this.db.query(
+      `INSERT INTO workflow_alerts (workflow_key, entity_id, state_key, kind, after_days, state_entered_at)
+       VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING RETURNING id`,
+      [def.key, row.id, row.state, kind, afterDays, row.state_entered_at],
+    );
+    return inserted.length > 0;
+  }
+
+  async scan(now: Date = new Date()): Promise<ScanSummary> {
+    const summary: ScanSummary = { reminders: 0, escalations: 0, exceptions: 0 };
+    const sets: { def: WorkflowDef; rows: Pending[]; link: string }[] = [
+      { def: CYCLE_DOSSIER, rows: await this.pendingFiles(), link: '/dossiers-clients' },
+      { def: CYCLE_RELANCE, rows: await this.pendingReminders(), link: '/relances' },
+    ];
+    for (const { def, rows, link } of sets) {
+      for (const row of rows) {
+        const task = stateOf(def, row.state)?.task;
+        const steps = dueSteps(task, row.state_entered_at, now);
+        const subject: EventSubject = {
+          fileId: row.file_id,
+          values: row.values,
+          link: `${link}/${row.id}`,
+        };
+        for (const days of steps.reminders) {
+          if (await this.claim(def, row, 'reminder', days)) {
+            summary.reminders += await this.events.onTimer('reminder', def.key, row.state, subject);
+          }
+        }
+        if (steps.escalation && task?.escalation !== undefined) {
+          if (await this.claim(def, row, 'escalation', task.escalation.afterDays)) {
+            summary.escalations += await this.events.onTimer(
+              'escalation',
+              def.key,
+              row.state,
+              subject,
+            );
+          }
+        }
+        for (const exception of EXCEPTIONS) {
+          const trigger = exception.trigger;
+          if (
+            def.entity !== 'dossier' ||
+            exception.workflow !== def.key ||
+            trigger.kind !== 'state_overdue' ||
+            trigger.state !== row.state ||
+            steps.elapsedDays < trigger.afterDays
+          ) {
+            continue;
+          }
+          const opened = await this.exceptions.open({
+            key: exception.key,
+            fileId: row.id,
+            state: row.state,
+            enteredAt: row.state_entered_at,
+            actorId: null,
+          });
+          if (opened !== null) summary.exceptions += 1;
+        }
+      }
+    }
+    this.logger.log(
+      `Échéances : ${String(summary.reminders)} rappel(s), ${String(summary.escalations)} escalade(s), ${String(summary.exceptions)} exception(s)`,
+    );
+    return summary;
+  }
+}

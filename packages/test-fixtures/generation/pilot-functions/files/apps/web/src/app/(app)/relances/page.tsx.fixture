@@ -1,0 +1,179 @@
+'use client';
+
+// @model app_screen:relance_liste
+// @model app_screen:relance_formulaire
+import Link from 'next/link';
+import { useState, type FormEvent } from 'react';
+import {
+  Badge,
+  Button,
+  DataTable,
+  Loading,
+  Message,
+  PageHeading,
+  SelectField,
+  TextField,
+} from '../../../components/ui';
+import { t, tDynamic } from '../../../i18n';
+import { api, errorText } from '../../../lib/api';
+import { formatDate } from '../../../lib/format';
+import { useSession } from '../../../lib/session';
+import { useApiData } from '../../../lib/use-api-data';
+
+interface Row {
+  id: string;
+  dossier_label?: string;
+  canal?: string;
+  numero?: number;
+  date_envoi?: string | null;
+  date_limite_reponse?: string | null;
+  state: string;
+}
+
+const CANAUX = ['courriel', 'telephone'] as const;
+
+export default function RemindersPage() {
+  const { can } = useSession();
+  const list = useApiData<{ reminders: Row[] }>('/reminders');
+  const files = useApiData<{
+    files: { id: string; client_name?: string; exercice?: number; state: string }[];
+  }>(can('relance.create') ? '/client-files' : null);
+  const [dossier, setDossier] = useState('');
+  const [canal, setCanal] = useState('courriel');
+  const [courriel, setCourriel] = useState('');
+  const [motif, setMotif] = useState('');
+  const [limite, setLimite] = useState('');
+  const [error, setError] = useState<string | undefined>();
+  const [created, setCreated] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  async function create(event: FormEvent): Promise<void> {
+    event.preventDefault();
+    setBusy(true);
+    setError(undefined);
+    setCreated(false);
+    try {
+      await api('/reminders', {
+        method: 'POST',
+        body: {
+          dossier,
+          canal,
+          destinataire_courriel: courriel,
+          motif,
+          date_limite_reponse: limite,
+        },
+      });
+      setCreated(true);
+      list.reload();
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <title>{t('business.reminders.title')}</title>
+      <PageHeading>{t('business.reminders.title')}</PageHeading>
+      {list.error === undefined ? null : <Message kind="error">{errorText(list.error)}</Message>}
+      {list.loading && list.data === undefined ? <Loading /> : null}
+      {list.data === undefined ? null : list.data.reminders.length === 0 ? (
+        <p>{t('common.empty')}</p>
+      ) : (
+        <DataTable
+          caption={t('business.reminders.caption')}
+          head={[
+            t('business.reminders.dossier'),
+            t('business.reminders.numero'),
+            t('business.reminders.canal'),
+            t('business.reminders.dateLimite'),
+            t('common.status'),
+          ]}
+        >
+          {list.data.reminders.map((row) => (
+            <tr key={row.id}>
+              <td>
+                <Link href={`/relances/${row.id}`}>{row.dossier_label ?? row.id}</Link>
+              </td>
+              <td>{row.numero}</td>
+              <td>
+                {row.canal === undefined
+                  ? ''
+                  : tDynamic('business.reminders.canaux', row.canal, 'common.none')}
+              </td>
+              <td>
+                {row.date_limite_reponse === null || row.date_limite_reponse === undefined
+                  ? ''
+                  : formatDate(row.date_limite_reponse)}
+              </td>
+              <td>
+                <Badge tone={row.state === 'escaladee' ? 'warn' : 'ok'}>
+                  {tDynamic('business.states', row.state, 'common.none')}
+                </Badge>
+              </td>
+            </tr>
+          ))}
+        </DataTable>
+      )}
+      {can('relance.create') ? (
+        <section className="panel" aria-labelledby="new-reminder">
+          <h2 id="new-reminder">{t('business.reminders.newTitle')}</h2>
+          {error === undefined ? null : <Message kind="error">{error}</Message>}
+          {created ? <Message kind="success">{t('business.reminders.created')}</Message> : null}
+          <form onSubmit={(event) => void create(event)} noValidate>
+            <SelectField
+              label={t('business.reminders.dossier')}
+              value={dossier}
+              onChange={(event) => setDossier(event.target.value)}
+              required
+            >
+              <option value="">{t('business.choose')}</option>
+              {(files.data?.files ?? [])
+                .filter((row) => row.state === 'collecte')
+                .map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {`${row.client_name ?? ''} ${row.exercice ?? ''}`.trim()}
+                  </option>
+                ))}
+            </SelectField>
+            <SelectField
+              label={t('business.reminders.canal')}
+              value={canal}
+              onChange={(event) => setCanal(event.target.value)}
+            >
+              {CANAUX.map((value) => (
+                <option key={value} value={value}>
+                  {t(`business.reminders.canaux.${value}` as 'business.reminders.canaux.courriel')}
+                </option>
+              ))}
+            </SelectField>
+            <TextField
+              label={t('business.reminders.destinataire')}
+              type="email"
+              value={courriel}
+              onChange={(event) => setCourriel(event.target.value)}
+              required
+            />
+            <TextField
+              label={t('business.reminders.motif')}
+              value={motif}
+              onChange={(event) => setMotif(event.target.value)}
+              required
+            />
+            <TextField
+              label={t('business.reminders.dateLimite')}
+              type="date"
+              value={limite}
+              onChange={(event) => setLimite(event.target.value)}
+              required
+            />
+            <Button type="submit" busy={busy}>
+              {t('common.create')}
+            </Button>
+          </form>
+        </section>
+      ) : null}
+    </>
+  );
+}

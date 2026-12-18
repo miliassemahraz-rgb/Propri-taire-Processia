@@ -1,0 +1,14 @@
+import { badRequest } from './errors.js';
+import { loadEnv } from '../config/env.js';
+
+/**
+ * Horloge des routes qui dépendent du temps (délais, rappels, escalades). `asOf` simule une autre
+ * date pour les tests et la recette ; il est refusé en production (jamais d'heure imposée par le client).
+ */
+export function resolveNow(asOf: string | undefined): Date {
+  if (asOf === undefined) return new Date();
+  if (loadEnv().NODE_ENV === 'production') throw badRequest('AS_OF_FORBIDDEN');
+  const date = new Date(asOf);
+  if (Number.isNaN(date.getTime())) throw badRequest('INVALID_INPUT', { fields: ['asOf'] });
+  return date;
+}

@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest';
+import { dueDate, dueSteps, DAY_MS } from './deadlines.js';
+
+const task = {
+  roles: ['assistant'],
+  dueDays: 10,
+  reminderAfterDays: [5, 8],
+  escalation: { afterDays: 12, toRole: 'chef' },
+} as const;
+const entered = new Date('2026-03-02T09:00:00.000Z');
+const at = (days: number): Date => new Date(entered.getTime() + days * DAY_MS);
+
+describe('échéances', () => {
+  it('rien avant le premier délai', () => {
+    expect(dueSteps(task, entered, at(4))).toEqual({
+      elapsedDays: 4,
+      reminders: [],
+      escalation: false,
+      overdue: false,
+    });
+  });
+
+  it('rappels, retard puis escalade au fil des jours', () => {
+    expect(dueSteps(task, entered, at(5)).reminders).toEqual([5]);
+    expect(dueSteps(task, entered, at(9)).reminders).toEqual([5, 8]);
+    expect(dueSteps(task, entered, at(10)).overdue).toBe(true);
+    expect(dueSteps(task, entered, at(11)).escalation).toBe(false);
+    expect(dueSteps(task, entered, at(12)).escalation).toBe(true);
+  });
+
+  it('sans tâche ou sans délai : aucune échéance', () => {
+    expect(dueSteps(undefined, entered, at(30)).overdue).toBe(false);
+    expect(dueDate({ roles: [] }, entered)).toBeNull();
+    expect(dueDate(task, entered)?.toISOString()).toBe('2026-03-12T09:00:00.000Z');
+  });
+});

@@ -1,0 +1,23 @@
+import { z } from 'zod';
+
+/** Objet « Client du cabinet » : champs du modèle, validés à l'entrée de l'API. */
+export const CLIENT_STATUSES = ['actif', 'suspendu', 'archive'] as const;
+
+export const createClientSchema = z.object({
+  raison_sociale: z.string().trim().min(1).max(200),
+  siren: z.string().regex(/^\d{9}$/),
+  contact_nom: z.string().trim().min(1).max(200),
+  contact_courriel: z.string().email().max(254),
+  telephone: z.string().trim().max(20).optional(),
+  statut: z.enum(CLIENT_STATUSES).default('actif'),
+  cloture_exercice: z.string().date().optional(),
+});
+export type CreateClientInput = z.infer<typeof createClientSchema>;
+
+/** Pas de valeur par défaut à la modification : seuls les champs envoyés comptent (droits par champ). */
+export const updateClientSchema = createClientSchema.partial().extend({
+  statut: z.enum(CLIENT_STATUSES).optional(),
+  /** Compte du client externe qui accède à ses dossiers. */
+  portal_user_id: z.string().uuid().nullable().optional(),
+});
+export type UpdateClientInput = z.infer<typeof updateClientSchema>;

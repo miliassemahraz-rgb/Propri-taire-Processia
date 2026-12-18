@@ -1,0 +1,12 @@
+import { Global, Module } from '@nestjs/common';
+import { AccessService } from './access.service.js';
+import { RightDelegationsController } from './right-delegations.controller.js';
+import { RightDelegationsService } from './right-delegations.service.js';
+
+@Global()
+@Module({
+  controllers: [RightDelegationsController],
+  providers: [AccessService, RightDelegationsService],
+  exports: [AccessService],
+})
+export class AccessModule {}
