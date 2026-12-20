@@ -1,0 +1,66 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Req,
+} from '@nestjs/common';
+import { authOf, type AuthedRequest } from '../auth/auth-context.js';
+import { resolveNow } from '../common/clock.js';
+import { parse } from '../common/validate.js';
+import { Can } from '../policy/decorators.js';
+import { anomalyTransitionSchema, createAnomalySchema } from './anomaly.schema.js';
+import { AnomaliesService } from './anomalies.service.js';
+import { z } from 'zod';
+
+const keySchema = z.string().regex(/^[a-z][a-z0-9_]*$/);
+const dossierSchema = z.string().uuid();
+
+@Controller('anomalies')
+export class AnomaliesController {
+  constructor(@Inject(AnomaliesService) private readonly anomalies: AnomaliesService) {}
+
+  @Get()
+  @Can('anomalie.read')
+  async list(@Req() request: AuthedRequest, @Query('dossier') dossier?: string) {
+    const fileId = dossier === undefined ? undefined : parse(dossierSchema, dossier);
+    return { anomalies: await this.anomalies.list(authOf(request), fileId) };
+  }
+
+  @Post()
+  @Can('anomalie.create')
+  create(@Req() request: AuthedRequest, @Body() body: unknown) {
+    const input = parse(createAnomalySchema, body);
+    return this.anomalies.create(authOf(request), input, resolveNow(input.asOf));
+  }
+
+  @Get(':id')
+  @Can('anomalie.read')
+  get(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.anomalies.get(authOf(request), id);
+  }
+
+  @Post(':id/transitions/:key')
+  @Can('anomalie.update')
+  @HttpCode(200)
+  transition(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('key') key: string,
+    @Body() body: unknown,
+  ) {
+    const input = parse(anomalyTransitionSchema, body ?? {});
+    return this.anomalies.transition(
+      authOf(request),
+      id,
+      parse(keySchema, key),
+      input,
+      resolveNow(input.asOf),
+    );
+  }
+}

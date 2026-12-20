@@ -1,0 +1,11 @@
+import { Module } from '@nestjs/common';
+import { GedModule } from '../ged/ged.module.js';
+import { ControlesController } from './controles.controller.js';
+import { ControlesService } from './controles.service.js';
+
+@Module({
+  imports: [GedModule],
+  controllers: [ControlesController],
+  providers: [ControlesService],
+})
+export class ControlesModule {}

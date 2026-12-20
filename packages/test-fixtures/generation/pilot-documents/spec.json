@@ -1,0 +1,461 @@
+{
+  "extends": "pilot-functions",
+  "description": "Application pilote, documents et conformité : GED, OCR, génération de documents, tableaux de bord, conservation et droits des personnes, aide contextuelle et assistant.",
+  "summary": "Étend l’application pilote des fonctions (WP-35) avec les pièces, la GED, les écritures, les anomalies, les contrôles, les indicateurs, la conservation et l’aide.",
+  "tasks": [
+    {
+      "key": "T13",
+      "title": "Droits, migration et configuration de l’IA",
+      "description": "Tables des pièces, de la GED, des écritures, des anomalies, des contrôles et des demandes de droits ; actions de la matrice ; variables de configuration du fournisseur d’IA ; extension du moteur de circuits aux anomalies.",
+      "ops": [
+        {
+          "op": "write",
+          "path": ".env.example",
+          "action": "modify"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/access/records.ts",
+          "action": "modify"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/access/scoped.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/access/table.ts",
+          "action": "modify"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/app.module.ts",
+          "action": "modify"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/config/env.ts",
+          "action": "modify"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/db/migrations.ts",
+          "action": "modify"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/policy/permissions.test.ts",
+          "action": "modify"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/policy/permissions.ts",
+          "action": "modify"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/worker.ts",
+          "action": "modify"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/workflows/engine.ts",
+          "action": "modify"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/workflows/workflow.service.ts",
+          "action": "modify"
+        }
+      ],
+      "covers": [
+        "app_permission:prm_01",
+        "app_permission:prm_02",
+        "app_permission:prm_03",
+        "app_permission:prm_04",
+        "app_permission:prm_05",
+        "app_permission:prm_06",
+        "app_permission:prm_07",
+        "app_permission:prm_08",
+        "app_permission:prm_09",
+        "app_permission:prm_10",
+        "app_permission:prm_11",
+        "app_permission:prm_12",
+        "app_permission:prm_13",
+        "app_permission:prm_14",
+        "app_permission:prm_15",
+        "app_permission:prm_16",
+        "app_permission:prm_17",
+        "app_permission:prm_18",
+        "app_permission:prm_19",
+        "app_permission:prm_20",
+        "app_permission:prm_21",
+        "app_permission:prm_22",
+        "app_permission:prm_23",
+        "app_permission:prm_24",
+        "app_permission:prm_25",
+        "app_permission:prm_26",
+        "app_permission:prm_27"
+      ]
+    },
+    {
+      "key": "T14",
+      "title": "Fournisseur d’IA du client (OCR et assistant)",
+      "description": "Port d’IA, fournisseur factice par défaut, adaptateur HTTP compatible « chat completions » dont la clé, le modèle et l’adresse viennent de la configuration.",
+      "ops": [
+        {
+          "op": "write",
+          "path": "apps/api/src/ai/ai.module.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ai/ai.port.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ai/ai.service.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ai/ai.test.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ai/fake-ai.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ai/http-ai.ts"
+        }
+      ],
+      "covers": []
+    },
+    {
+      "key": "T15",
+      "title": "GED et pièces comptables",
+      "description": "Documents versionnés, recherche plein texte, OCR par l’IA configurée, génération des PDF (lettre de relance, compte rendu), pièces et décompte des pièces manquantes lu dans la GED.",
+      "ops": [
+        {
+          "op": "write",
+          "path": "apps/api/src/client-files/client-files.module.ts",
+          "action": "modify"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/client-files/client-files.service.ts",
+          "action": "modify"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/client-files/dossier.schema.test.ts",
+          "action": "modify"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/client-files/dossier.schema.ts",
+          "action": "modify"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ged/ged.controller.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ged/ged.module.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ged/ged.service.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ged/generate.service.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ged/letters.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ged/pdf.test.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ged/pdf.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ged/registry.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/pieces/piece.schema.test.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/pieces/piece.schema.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/pieces/pieces.controller.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/pieces/pieces.module.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/pieces/pieces.service.ts"
+        }
+      ],
+      "covers": [
+        "app_entity:dossier",
+        "app_document_type:piece_comptable",
+        "app_document_type:lettre_relance",
+        "app_document_type:compte_rendu_controle",
+        "app_entity:piece"
+      ]
+    },
+    {
+      "key": "T16",
+      "title": "Écritures à contrôler et règle de contrôle",
+      "description": "Objet écriture, import CSV tout ou rien et règle regle_controle_ecriture qui crée les anomalies.",
+      "ops": [
+        {
+          "op": "write",
+          "path": "apps/api/src/ecritures/ecriture.schema.test.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ecritures/ecriture.schema.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ecritures/ecritures.controller.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ecritures/ecritures.module.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ecritures/ecritures.service.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/rules/registry.test.ts",
+          "action": "modify"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/rules/registry.ts",
+          "action": "modify"
+        }
+      ],
+      "covers": [
+        "app_entity:ecriture",
+        "app_rule:regle_pieces_completes",
+        "app_rule:regle_escalade_relance",
+        "app_rule:regle_separation_taches",
+        "app_rule:regle_controle_ecriture"
+      ]
+    },
+    {
+      "key": "T17",
+      "title": "Anomalies, exception « anomalie majeure » et séparation des tâches",
+      "description": "Circuit cycle_anomalie, exception anomalie_majeure qui bloque la validation de la révision, règle regle_separation_taches.",
+      "ops": [
+        {
+          "op": "write",
+          "path": "apps/api/src/anomalies/anomalies.controller.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/anomalies/anomalies.module.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/anomalies/anomalies.service.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/anomalies/anomaly.schema.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/exceptions/exceptions.service.ts",
+          "action": "modify"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/exceptions/registry.ts",
+          "action": "modify"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/workflows/cycle-anomalie.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/workflows/cycle-dossier.ts",
+          "action": "modify"
+        }
+      ],
+      "covers": [
+        "app_entity:anomalie",
+        "app_exception:anomalie_majeure",
+        "app_exception:pieces_non_fournies",
+        "app_exception:situation_imprevue",
+        "app_workflow:cycle_anomalie",
+        "app_workflow:cycle_dossier"
+      ]
+    },
+    {
+      "key": "T18",
+      "title": "Contrôles qualité",
+      "description": "Objet contrôle qualité et son compte rendu PDF dans la GED.",
+      "ops": [
+        {
+          "op": "write",
+          "path": "apps/api/src/controles/controle.schema.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/controles/controles.controller.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/controles/controles.module.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/controles/controles.service.ts"
+        }
+      ],
+      "covers": [
+        "app_entity:controle_qualite"
+      ]
+    },
+    {
+      "key": "T19",
+      "title": "Indicateurs, tableaux de bord et notifications",
+      "description": "Six indicateurs calculés depuis l’historique des circuits, seuils d’alerte, notifications de retard, de corrections, de validation et de pièce reçue.",
+      "ops": [
+        {
+          "op": "write",
+          "path": "apps/api/src/deadlines/deadlines.service.ts",
+          "action": "modify"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/events/events.service.ts",
+          "action": "modify"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/events/registry.ts",
+          "action": "modify"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/indicators/indicators.controller.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/indicators/indicators.module.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/indicators/indicators.service.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/indicators/registry.test.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/indicators/registry.ts"
+        }
+      ],
+      "covers": [
+        "app_notification:relance_client",
+        "app_notification:dossier_affecte",
+        "app_notification:rappel_collecte",
+        "app_notification:escalade_collecte",
+        "app_notification:escalade_relance",
+        "app_notification:retard_production",
+        "app_notification:corrections_demandees",
+        "app_notification:validation_requise",
+        "app_notification:piece_recue",
+        "app_indicator:delai_collecte",
+        "app_indicator:dossiers_en_retard",
+        "app_indicator:taux_rejet_validation",
+        "app_indicator:charge_collaborateur",
+        "app_indicator:delai_reponse_client",
+        "app_indicator:relances_escaladees"
+      ]
+    },
+    {
+      "key": "T20",
+      "title": "Conservation et droits des personnes",
+      "description": "Durées de conservation du modèle, tâche de conservation, export et effacement des données d’une personne, fiche de registre.",
+      "ops": [
+        {
+          "op": "write",
+          "path": "apps/api/src/gdpr/gdpr.controller.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/gdpr/gdpr.module.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/gdpr/gdpr.service.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/gdpr/registry.test.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/gdpr/registry.ts"
+        }
+      ],
+      "covers": [
+        "app_retention:ret_01",
+        "app_retention:ret_02",
+        "app_retention:ret_03",
+        "app_retention:ret_04"
+      ]
+    },
+    {
+      "key": "T21",
+      "title": "Aide contextuelle et assistant",
+      "description": "Sujets d’aide par écran et assistant interrogeant l’IA configurée.",
+      "ops": [
+        {
+          "op": "write",
+          "path": "apps/api/src/help/help.controller.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/help/help.module.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/help/help.service.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/help/topics.test.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/help/topics.ts"
+        }
+      ],
+      "covers": []
+    }
+  ],
+  "fixes": []
+}

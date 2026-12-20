@@ -1,0 +1,36 @@
+import { Controller, Get, Inject, Query, Req } from '@nestjs/common';
+import { z } from 'zod';
+import { authOf, type AuthedRequest } from '../auth/auth-context.js';
+import { resolveNow } from '../common/clock.js';
+import { parse } from '../common/validate.js';
+import { Can } from '../policy/decorators.js';
+import { IndicatorsService } from './indicators.service.js';
+
+const asOfSchema = z.string().optional();
+
+@Controller('indicators')
+export class IndicatorsController {
+  constructor(@Inject(IndicatorsService) private readonly indicators: IndicatorsService) {}
+
+  /** Tableau de bord du cabinet (SCR-25). */
+  @Get('cabinet')
+  @Can('indicator.read')
+  cabinet(@Req() request: AuthedRequest, @Query('asOf') asOf?: string) {
+    return this.indicators.dashboard(
+      authOf(request),
+      'cabinet',
+      resolveNow(parse(asOfSchema, asOf)),
+    );
+  }
+
+  /** Tableau de bord des relances (SCR-26). */
+  @Get('relances')
+  @Can('indicator.read')
+  relances(@Req() request: AuthedRequest, @Query('asOf') asOf?: string) {
+    return this.indicators.dashboard(
+      authOf(request),
+      'relances',
+      resolveNow(parse(asOfSchema, asOf)),
+    );
+  }
+}

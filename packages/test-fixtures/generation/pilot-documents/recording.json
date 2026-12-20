@@ -1,0 +1,869 @@
+{
+  "description": "Application pilote, documents et conformité : GED, OCR, génération de documents, tableaux de bord, conservation et droits des personnes, aide contextuelle et assistant.",
+  "plan": {
+    "summary": "Étend l’application pilote des fonctions (WP-35) avec les pièces, la GED, les écritures, les anomalies, les contrôles, les indicateurs, la conservation et l’aide.",
+    "tasks": [
+      {
+        "key": "T13",
+        "title": "Droits, migration et configuration de l’IA",
+        "description": "Tables des pièces, de la GED, des écritures, des anomalies, des contrôles et des demandes de droits ; actions de la matrice ; variables de configuration du fournisseur d’IA ; extension du moteur de circuits aux anomalies.",
+        "covers": [
+          "app_permission:prm_01",
+          "app_permission:prm_02",
+          "app_permission:prm_03",
+          "app_permission:prm_04",
+          "app_permission:prm_05",
+          "app_permission:prm_06",
+          "app_permission:prm_07",
+          "app_permission:prm_08",
+          "app_permission:prm_09",
+          "app_permission:prm_10",
+          "app_permission:prm_11",
+          "app_permission:prm_12",
+          "app_permission:prm_13",
+          "app_permission:prm_14",
+          "app_permission:prm_15",
+          "app_permission:prm_16",
+          "app_permission:prm_17",
+          "app_permission:prm_18",
+          "app_permission:prm_19",
+          "app_permission:prm_20",
+          "app_permission:prm_21",
+          "app_permission:prm_22",
+          "app_permission:prm_23",
+          "app_permission:prm_24",
+          "app_permission:prm_25",
+          "app_permission:prm_26",
+          "app_permission:prm_27"
+        ],
+        "files": [
+          {
+            "path": ".env.example",
+            "action": "modify"
+          },
+          {
+            "path": "apps/api/src/access/records.ts",
+            "action": "modify"
+          },
+          {
+            "path": "apps/api/src/access/scoped.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/access/table.ts",
+            "action": "modify"
+          },
+          {
+            "path": "apps/api/src/app.module.ts",
+            "action": "modify"
+          },
+          {
+            "path": "apps/api/src/config/env.ts",
+            "action": "modify"
+          },
+          {
+            "path": "apps/api/src/db/migrations.ts",
+            "action": "modify"
+          },
+          {
+            "path": "apps/api/src/policy/permissions.test.ts",
+            "action": "modify"
+          },
+          {
+            "path": "apps/api/src/policy/permissions.ts",
+            "action": "modify"
+          },
+          {
+            "path": "apps/api/src/worker.ts",
+            "action": "modify"
+          },
+          {
+            "path": "apps/api/src/workflows/engine.ts",
+            "action": "modify"
+          },
+          {
+            "path": "apps/api/src/workflows/workflow.service.ts",
+            "action": "modify"
+          }
+        ],
+        "readFiles": ["CONVENTIONS.md"],
+        "tests": ["apps/api/src/policy/permissions.test.ts"]
+      },
+      {
+        "key": "T14",
+        "title": "Fournisseur d’IA du client (OCR et assistant)",
+        "description": "Port d’IA, fournisseur factice par défaut, adaptateur HTTP compatible « chat completions » dont la clé, le modèle et l’adresse viennent de la configuration.",
+        "covers": [],
+        "files": [
+          {
+            "path": "apps/api/src/ai/ai.module.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/ai/ai.port.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/ai/ai.service.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/ai/ai.test.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/ai/fake-ai.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/ai/http-ai.ts",
+            "action": "create"
+          }
+        ],
+        "readFiles": ["CONVENTIONS.md"],
+        "tests": ["apps/api/src/ai/ai.test.ts"]
+      },
+      {
+        "key": "T15",
+        "title": "GED et pièces comptables",
+        "description": "Documents versionnés, recherche plein texte, OCR par l’IA configurée, génération des PDF (lettre de relance, compte rendu), pièces et décompte des pièces manquantes lu dans la GED.",
+        "covers": [
+          "app_entity:dossier",
+          "app_document_type:piece_comptable",
+          "app_document_type:lettre_relance",
+          "app_document_type:compte_rendu_controle",
+          "app_entity:piece"
+        ],
+        "files": [
+          {
+            "path": "apps/api/src/client-files/client-files.module.ts",
+            "action": "modify"
+          },
+          {
+            "path": "apps/api/src/client-files/client-files.service.ts",
+            "action": "modify"
+          },
+          {
+            "path": "apps/api/src/client-files/dossier.schema.test.ts",
+            "action": "modify"
+          },
+          {
+            "path": "apps/api/src/client-files/dossier.schema.ts",
+            "action": "modify"
+          },
+          {
+            "path": "apps/api/src/ged/ged.controller.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/ged/ged.module.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/ged/ged.service.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/ged/generate.service.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/ged/letters.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/ged/pdf.test.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/ged/pdf.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/ged/registry.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/pieces/piece.schema.test.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/pieces/piece.schema.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/pieces/pieces.controller.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/pieces/pieces.module.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/pieces/pieces.service.ts",
+            "action": "create"
+          }
+        ],
+        "readFiles": ["CONVENTIONS.md"],
+        "tests": [
+          "apps/api/src/client-files/dossier.schema.test.ts",
+          "apps/api/src/ged/pdf.test.ts",
+          "apps/api/src/pieces/piece.schema.test.ts"
+        ]
+      },
+      {
+        "key": "T16",
+        "title": "Écritures à contrôler et règle de contrôle",
+        "description": "Objet écriture, import CSV tout ou rien et règle regle_controle_ecriture qui crée les anomalies.",
+        "covers": [
+          "app_entity:ecriture",
+          "app_rule:regle_pieces_completes",
+          "app_rule:regle_escalade_relance",
+          "app_rule:regle_separation_taches",
+          "app_rule:regle_controle_ecriture"
+        ],
+        "files": [
+          {
+            "path": "apps/api/src/ecritures/ecriture.schema.test.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/ecritures/ecriture.schema.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/ecritures/ecritures.controller.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/ecritures/ecritures.module.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/ecritures/ecritures.service.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/rules/registry.test.ts",
+            "action": "modify"
+          },
+          {
+            "path": "apps/api/src/rules/registry.ts",
+            "action": "modify"
+          }
+        ],
+        "readFiles": ["CONVENTIONS.md"],
+        "tests": [
+          "apps/api/src/ecritures/ecriture.schema.test.ts",
+          "apps/api/src/rules/registry.test.ts"
+        ]
+      },
+      {
+        "key": "T17",
+        "title": "Anomalies, exception « anomalie majeure » et séparation des tâches",
+        "description": "Circuit cycle_anomalie, exception anomalie_majeure qui bloque la validation de la révision, règle regle_separation_taches.",
+        "covers": [
+          "app_entity:anomalie",
+          "app_exception:anomalie_majeure",
+          "app_exception:pieces_non_fournies",
+          "app_exception:situation_imprevue",
+          "app_workflow:cycle_anomalie",
+          "app_workflow:cycle_dossier"
+        ],
+        "files": [
+          {
+            "path": "apps/api/src/anomalies/anomalies.controller.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/anomalies/anomalies.module.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/anomalies/anomalies.service.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/anomalies/anomaly.schema.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/exceptions/exceptions.service.ts",
+            "action": "modify"
+          },
+          {
+            "path": "apps/api/src/exceptions/registry.ts",
+            "action": "modify"
+          },
+          {
+            "path": "apps/api/src/workflows/cycle-anomalie.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/workflows/cycle-dossier.ts",
+            "action": "modify"
+          }
+        ],
+        "readFiles": ["CONVENTIONS.md"],
+        "tests": []
+      },
+      {
+        "key": "T18",
+        "title": "Contrôles qualité",
+        "description": "Objet contrôle qualité et son compte rendu PDF dans la GED.",
+        "covers": ["app_entity:controle_qualite"],
+        "files": [
+          {
+            "path": "apps/api/src/controles/controle.schema.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/controles/controles.controller.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/controles/controles.module.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/controles/controles.service.ts",
+            "action": "create"
+          }
+        ],
+        "readFiles": ["CONVENTIONS.md"],
+        "tests": []
+      },
+      {
+        "key": "T19",
+        "title": "Indicateurs, tableaux de bord et notifications",
+        "description": "Six indicateurs calculés depuis l’historique des circuits, seuils d’alerte, notifications de retard, de corrections, de validation et de pièce reçue.",
+        "covers": [
+          "app_notification:relance_client",
+          "app_notification:dossier_affecte",
+          "app_notification:rappel_collecte",
+          "app_notification:escalade_collecte",
+          "app_notification:escalade_relance",
+          "app_notification:retard_production",
+          "app_notification:corrections_demandees",
+          "app_notification:validation_requise",
+          "app_notification:piece_recue",
+          "app_indicator:delai_collecte",
+          "app_indicator:dossiers_en_retard",
+          "app_indicator:taux_rejet_validation",
+          "app_indicator:charge_collaborateur",
+          "app_indicator:delai_reponse_client",
+          "app_indicator:relances_escaladees"
+        ],
+        "files": [
+          {
+            "path": "apps/api/src/deadlines/deadlines.service.ts",
+            "action": "modify"
+          },
+          {
+            "path": "apps/api/src/events/events.service.ts",
+            "action": "modify"
+          },
+          {
+            "path": "apps/api/src/events/registry.ts",
+            "action": "modify"
+          },
+          {
+            "path": "apps/api/src/indicators/indicators.controller.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/indicators/indicators.module.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/indicators/indicators.service.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/indicators/registry.test.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/indicators/registry.ts",
+            "action": "create"
+          }
+        ],
+        "readFiles": ["CONVENTIONS.md"],
+        "tests": ["apps/api/src/indicators/registry.test.ts"]
+      },
+      {
+        "key": "T20",
+        "title": "Conservation et droits des personnes",
+        "description": "Durées de conservation du modèle, tâche de conservation, export et effacement des données d’une personne, fiche de registre.",
+        "covers": [
+          "app_retention:ret_01",
+          "app_retention:ret_02",
+          "app_retention:ret_03",
+          "app_retention:ret_04"
+        ],
+        "files": [
+          {
+            "path": "apps/api/src/gdpr/gdpr.controller.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/gdpr/gdpr.module.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/gdpr/gdpr.service.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/gdpr/registry.test.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/gdpr/registry.ts",
+            "action": "create"
+          }
+        ],
+        "readFiles": ["CONVENTIONS.md"],
+        "tests": ["apps/api/src/gdpr/registry.test.ts"]
+      },
+      {
+        "key": "T21",
+        "title": "Aide contextuelle et assistant",
+        "description": "Sujets d’aide par écran et assistant interrogeant l’IA configurée.",
+        "covers": [],
+        "files": [
+          {
+            "path": "apps/api/src/help/help.controller.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/help/help.module.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/help/help.service.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/help/topics.test.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/help/topics.ts",
+            "action": "create"
+          }
+        ],
+        "readFiles": ["CONVENTIONS.md"],
+        "tests": ["apps/api/src/help/topics.test.ts"]
+      }
+    ]
+  },
+  "tasks": {
+    "T13": {
+      "summary": "Droits, migration et configuration de l’IA.",
+      "changes": [
+        {
+          "op": "write",
+          "path": ".env.example",
+          "contentFile": "files/.env.example.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/access/records.ts",
+          "contentFile": "files/apps/api/src/access/records.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/access/scoped.ts",
+          "contentFile": "files/apps/api/src/access/scoped.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/access/table.ts",
+          "contentFile": "files/apps/api/src/access/table.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/app.module.ts",
+          "contentFile": "files/apps/api/src/app.module.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/config/env.ts",
+          "contentFile": "files/apps/api/src/config/env.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/db/migrations.ts",
+          "contentFile": "files/apps/api/src/db/migrations.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/policy/permissions.test.ts",
+          "contentFile": "files/apps/api/src/policy/permissions.test.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/policy/permissions.ts",
+          "contentFile": "files/apps/api/src/policy/permissions.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/worker.ts",
+          "contentFile": "files/apps/api/src/worker.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/workflows/engine.ts",
+          "contentFile": "files/apps/api/src/workflows/engine.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/workflows/workflow.service.ts",
+          "contentFile": "files/apps/api/src/workflows/workflow.service.ts.fixture"
+        }
+      ]
+    },
+    "T14": {
+      "summary": "Fournisseur d’IA du client (OCR et assistant).",
+      "changes": [
+        {
+          "op": "write",
+          "path": "apps/api/src/ai/ai.module.ts",
+          "contentFile": "files/apps/api/src/ai/ai.module.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ai/ai.port.ts",
+          "contentFile": "files/apps/api/src/ai/ai.port.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ai/ai.service.ts",
+          "contentFile": "files/apps/api/src/ai/ai.service.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ai/ai.test.ts",
+          "contentFile": "files/apps/api/src/ai/ai.test.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ai/fake-ai.ts",
+          "contentFile": "files/apps/api/src/ai/fake-ai.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ai/http-ai.ts",
+          "contentFile": "files/apps/api/src/ai/http-ai.ts.fixture"
+        }
+      ]
+    },
+    "T15": {
+      "summary": "GED et pièces comptables.",
+      "changes": [
+        {
+          "op": "write",
+          "path": "apps/api/src/client-files/client-files.module.ts",
+          "contentFile": "files/apps/api/src/client-files/client-files.module.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/client-files/client-files.service.ts",
+          "contentFile": "files/apps/api/src/client-files/client-files.service.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/client-files/dossier.schema.test.ts",
+          "contentFile": "files/apps/api/src/client-files/dossier.schema.test.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/client-files/dossier.schema.ts",
+          "contentFile": "files/apps/api/src/client-files/dossier.schema.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ged/ged.controller.ts",
+          "contentFile": "files/apps/api/src/ged/ged.controller.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ged/ged.module.ts",
+          "contentFile": "files/apps/api/src/ged/ged.module.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ged/ged.service.ts",
+          "contentFile": "files/apps/api/src/ged/ged.service.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ged/generate.service.ts",
+          "contentFile": "files/apps/api/src/ged/generate.service.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ged/letters.ts",
+          "contentFile": "files/apps/api/src/ged/letters.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ged/pdf.test.ts",
+          "contentFile": "files/apps/api/src/ged/pdf.test.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ged/pdf.ts",
+          "contentFile": "files/apps/api/src/ged/pdf.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ged/registry.ts",
+          "contentFile": "files/apps/api/src/ged/registry.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/pieces/piece.schema.test.ts",
+          "contentFile": "files/apps/api/src/pieces/piece.schema.test.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/pieces/piece.schema.ts",
+          "contentFile": "files/apps/api/src/pieces/piece.schema.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/pieces/pieces.controller.ts",
+          "contentFile": "files/apps/api/src/pieces/pieces.controller.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/pieces/pieces.module.ts",
+          "contentFile": "files/apps/api/src/pieces/pieces.module.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/pieces/pieces.service.ts",
+          "contentFile": "files/apps/api/src/pieces/pieces.service.ts.fixture"
+        }
+      ]
+    },
+    "T16": {
+      "summary": "Écritures à contrôler et règle de contrôle.",
+      "changes": [
+        {
+          "op": "write",
+          "path": "apps/api/src/ecritures/ecriture.schema.test.ts",
+          "contentFile": "files/apps/api/src/ecritures/ecriture.schema.test.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ecritures/ecriture.schema.ts",
+          "contentFile": "files/apps/api/src/ecritures/ecriture.schema.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ecritures/ecritures.controller.ts",
+          "contentFile": "files/apps/api/src/ecritures/ecritures.controller.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ecritures/ecritures.module.ts",
+          "contentFile": "files/apps/api/src/ecritures/ecritures.module.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ecritures/ecritures.service.ts",
+          "contentFile": "files/apps/api/src/ecritures/ecritures.service.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/rules/registry.test.ts",
+          "contentFile": "files/apps/api/src/rules/registry.test.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/rules/registry.ts",
+          "contentFile": "files/apps/api/src/rules/registry.ts.fixture"
+        }
+      ]
+    },
+    "T17": {
+      "summary": "Anomalies, exception « anomalie majeure » et séparation des tâches.",
+      "changes": [
+        {
+          "op": "write",
+          "path": "apps/api/src/anomalies/anomalies.controller.ts",
+          "contentFile": "files/apps/api/src/anomalies/anomalies.controller.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/anomalies/anomalies.module.ts",
+          "contentFile": "files/apps/api/src/anomalies/anomalies.module.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/anomalies/anomalies.service.ts",
+          "contentFile": "files/apps/api/src/anomalies/anomalies.service.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/anomalies/anomaly.schema.ts",
+          "contentFile": "files/apps/api/src/anomalies/anomaly.schema.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/exceptions/exceptions.service.ts",
+          "contentFile": "files/apps/api/src/exceptions/exceptions.service.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/exceptions/registry.ts",
+          "contentFile": "files/apps/api/src/exceptions/registry.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/workflows/cycle-anomalie.ts",
+          "contentFile": "files/apps/api/src/workflows/cycle-anomalie.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/workflows/cycle-dossier.ts",
+          "contentFile": "files/apps/api/src/workflows/cycle-dossier.ts.fixture"
+        }
+      ]
+    },
+    "T18": {
+      "summary": "Contrôles qualité.",
+      "changes": [
+        {
+          "op": "write",
+          "path": "apps/api/src/controles/controle.schema.ts",
+          "contentFile": "files/apps/api/src/controles/controle.schema.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/controles/controles.controller.ts",
+          "contentFile": "files/apps/api/src/controles/controles.controller.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/controles/controles.module.ts",
+          "contentFile": "files/apps/api/src/controles/controles.module.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/controles/controles.service.ts",
+          "contentFile": "files/apps/api/src/controles/controles.service.ts.fixture"
+        }
+      ]
+    },
+    "T19": {
+      "summary": "Indicateurs, tableaux de bord et notifications.",
+      "changes": [
+        {
+          "op": "write",
+          "path": "apps/api/src/deadlines/deadlines.service.ts",
+          "contentFile": "files/apps/api/src/deadlines/deadlines.service.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/events/events.service.ts",
+          "contentFile": "files/apps/api/src/events/events.service.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/events/registry.ts",
+          "contentFile": "files/apps/api/src/events/registry.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/indicators/indicators.controller.ts",
+          "contentFile": "files/apps/api/src/indicators/indicators.controller.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/indicators/indicators.module.ts",
+          "contentFile": "files/apps/api/src/indicators/indicators.module.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/indicators/indicators.service.ts",
+          "contentFile": "files/apps/api/src/indicators/indicators.service.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/indicators/registry.test.ts",
+          "contentFile": "files/apps/api/src/indicators/registry.test.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/indicators/registry.ts",
+          "contentFile": "files/apps/api/src/indicators/registry.ts.fixture"
+        }
+      ]
+    },
+    "T20": {
+      "summary": "Conservation et droits des personnes.",
+      "changes": [
+        {
+          "op": "write",
+          "path": "apps/api/src/gdpr/gdpr.controller.ts",
+          "contentFile": "files/apps/api/src/gdpr/gdpr.controller.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/gdpr/gdpr.module.ts",
+          "contentFile": "files/apps/api/src/gdpr/gdpr.module.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/gdpr/gdpr.service.ts",
+          "contentFile": "files/apps/api/src/gdpr/gdpr.service.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/gdpr/registry.test.ts",
+          "contentFile": "files/apps/api/src/gdpr/registry.test.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/gdpr/registry.ts",
+          "contentFile": "files/apps/api/src/gdpr/registry.ts.fixture"
+        }
+      ]
+    },
+    "T21": {
+      "summary": "Aide contextuelle et assistant.",
+      "changes": [
+        {
+          "op": "write",
+          "path": "apps/api/src/help/help.controller.ts",
+          "contentFile": "files/apps/api/src/help/help.controller.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/help/help.module.ts",
+          "contentFile": "files/apps/api/src/help/help.module.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/help/help.service.ts",
+          "contentFile": "files/apps/api/src/help/help.service.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/help/topics.test.ts",
+          "contentFile": "files/apps/api/src/help/topics.test.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/help/topics.ts",
+          "contentFile": "files/apps/api/src/help/topics.ts.fixture"
+        }
+      ]
+    }
+  },
+  "fixes": []
+}

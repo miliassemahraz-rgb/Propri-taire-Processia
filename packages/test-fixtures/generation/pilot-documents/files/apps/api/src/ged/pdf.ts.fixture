@@ -1,0 +1,83 @@
+/**
+ * Écriture d'un PDF texte simple (Helvetica, A4), sans dépendance : suffisante pour les lettres et
+ * comptes rendus générés. Le texte est converti en latin-1 (WinAnsi) ; les caractères hors de cette
+ * page de codes sont remplacés par un équivalent proche.
+ */
+const REPLACEMENTS: Record<string, string> = {
+  '’': "'",
+  '‘': "'",
+  '“': '"',
+  '”': '"',
+  '«': '"',
+  '»': '"',
+  '–': '-',
+  '—': '-',
+  '…': '...',
+  '€': 'EUR',
+  œ: 'oe',
+  Œ: 'OE',
+  '\u00a0': ' ',
+  '\u202f': ' ',
+};
+
+/** Texte d'un opérateur `Tj` : parenthèses, barres obliques et caractères non ASCII échappés. */
+export function pdfString(text: string): string {
+  let out = '';
+  for (const char of text) {
+    const mapped = REPLACEMENTS[char] ?? char;
+    for (const part of mapped) {
+      const code = part.charCodeAt(0);
+      if (part === '(' || part === ')' || part === '\\') out += `\\${part}`;
+      else if (code >= 32 && code < 127) out += part;
+      else if (code >= 160 && code < 256) out += `\\${code.toString(8).padStart(3, '0')}`;
+      else out += '?';
+    }
+  }
+  return out;
+}
+
+const LINES_PER_PAGE = 46;
+
+/** Document de plusieurs lignes ; la première est le titre (gras). */
+export function buildPdf(lines: readonly string[]): Buffer {
+  const pages: string[][] = [];
+  for (let index = 0; index < Math.max(lines.length, 1); index += LINES_PER_PAGE) {
+    pages.push(lines.slice(index, index + LINES_PER_PAGE));
+  }
+  const objects: string[] = [];
+  // 1 : catalogue, 2 : pages, 3 et 4 : polices, puis une paire (page, contenu) par page.
+  const pageIds = pages.map((_, index) => 5 + index * 2);
+  objects.push('<< /Type /Catalog /Pages 2 0 R >>');
+  objects.push(
+    `<< /Type /Pages /Kids [${pageIds.map((id) => `${String(id)} 0 R`).join(' ')}] /Count ${String(pages.length)} >>`,
+  );
+  objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+  objects.push(
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>',
+  );
+  pages.forEach((pageLines, pageIndex) => {
+    const content = pageLines
+      .map((line, row) => {
+        const bold = pageIndex === 0 && row === 0;
+        return `BT /${bold ? 'F2' : 'F1'} ${bold ? '14' : '11'} Tf 56 ${String(790 - row * 16)} Td (${pdfString(line)}) Tj ET`;
+      })
+      .join('\n');
+    objects.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${String(6 + pageIndex * 2)} 0 R >>`,
+    );
+    objects.push(
+      `<< /Length ${String(Buffer.byteLength(content, 'latin1'))} >>\nstream\n${content}\nendstream`,
+    );
+  });
+  let body = '%PDF-1.4\n';
+  const offsets: number[] = [];
+  objects.forEach((object, index) => {
+    offsets.push(Buffer.byteLength(body, 'latin1'));
+    body += `${String(index + 1)} 0 obj\n${object}\nendobj\n`;
+  });
+  const xref = Buffer.byteLength(body, 'latin1');
+  body += `xref\n0 ${String(objects.length + 1)}\n0000000000 65535 f \n`;
+  for (const offset of offsets) body += `${String(offset).padStart(10, '0')} 00000 n \n`;
+  body += `trailer\n<< /Size ${String(objects.length + 1)} /Root 1 0 R >>\nstartxref\n${String(xref)}\n%%EOF\n`;
+  return Buffer.from(body, 'latin1');
+}

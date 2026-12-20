@@ -1,0 +1,39 @@
+import { z } from 'zod';
+
+export const PERIODICITIES = ['mensuelle', 'trimestrielle', 'annuelle'] as const;
+export const CONTROL_LEVELS = ['standard', 'renforce'] as const;
+
+/** Objet « Dossier client » : champs du modèle, validés à l'entrée de l'API. */
+const dossierShape = {
+  client: z.string().uuid(),
+  exercice: z.number().int().min(2000).max(2100),
+  periodicite: z.enum(PERIODICITIES),
+  chef_mission: z.string().uuid(),
+  collaborateur: z.string().uuid().nullable().optional(),
+  date_echeance: z.string().date(),
+};
+
+export const createDossierSchema = z.object({
+  ...dossierShape,
+  niveau_controle: z.enum(CONTROL_LEVELS).default('standard'),
+});
+export type CreateDossierInput = z.infer<typeof createDossierSchema>;
+
+/** Le client et l'exercice ne changent plus une fois le dossier créé (clé unique du modèle). */
+export const updateDossierSchema = z
+  .object({ ...dossierShape, niveau_controle: z.enum(CONTROL_LEVELS) })
+  .omit({ client: true, exercice: true })
+  .partial();
+export type UpdateDossierInput = z.infer<typeof updateDossierSchema>;
+
+/** Entrées des transitions : les pièces manquantes se comptent dans la GED, jamais dans la saisie. */
+export const transitionSchema = z.object({
+  assistantId: z.string().uuid().optional(),
+  asOf: z.string().optional(),
+});
+export type TransitionInput = z.infer<typeof transitionSchema>;
+
+/** Dossier en retard : l'échéance est passée et le dossier n'est pas clos (calcul d'écran et de liste). */
+export function isLate(dueDate: string, state: string, now: Date): boolean {
+  return state !== 'clos' && new Date(`${dueDate}T23:59:59.999Z`).getTime() < now.getTime();
+}

@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest';
+import { evaluateRule } from './decision-table.js';
+import { RULES } from './registry.js';
+
+describe('registre des règles', () => {
+  const collecte = RULES['regle_pieces_completes'];
+  const escalade = RULES['regle_escalade_relance'];
+
+  it('la collecte passe en production si les pièces sont reçues ou le délai dépassé', () => {
+    if (collecte === undefined) throw new Error('règle absente');
+    expect(evaluateRule(collecte, { pieces_manquantes: 0, delai_depasse: false })).toMatchObject({
+      passage_autorise: true,
+    });
+    expect(evaluateRule(collecte, { pieces_manquantes: 3, delai_depasse: true })).toMatchObject({
+      passage_autorise: true,
+    });
+    expect(evaluateRule(collecte, { pieces_manquantes: 3, delai_depasse: false })).toEqual({
+      passage_autorise: false,
+      relance_requise: true,
+    });
+  });
+
+  it('l’escalade n’a lieu qu’à la troisième relance', () => {
+    if (escalade === undefined) throw new Error('règle absente');
+    expect(evaluateRule(escalade, { numero_relance: 1 })).toMatchObject({ escalade: false });
+    expect(evaluateRule(escalade, { numero_relance: 2 })).toMatchObject({
+      escalade: false,
+      delai_prochaine_relance_jours: 3,
+    });
+    expect(evaluateRule(escalade, { numero_relance: 3 })).toMatchObject({ escalade: true });
+    expect(() => evaluateRule(escalade, { numero_relance: 4 })).toThrow('RULE_NO_MATCH');
+  });
+
+  it('le réviseur qui a produit les écritures ne valide pas la révision', () => {
+    const rule = RULES['regle_separation_taches'];
+    if (rule === undefined) throw new Error('règle absente');
+    expect(evaluateRule(rule, { reviseur_est_producteur: true })).toEqual({
+      validation_autorisee: false,
+    });
+    expect(evaluateRule(rule, { reviseur_est_producteur: false })).toEqual({
+      validation_autorisee: true,
+    });
+  });
+
+  it('un écart de rapprochement crée une anomalie dont la gravité suit le seuil', () => {
+    const rule = RULES['regle_controle_ecriture'];
+    if (rule === undefined) throw new Error('règle absente');
+    expect(evaluateRule(rule, { statut_rapprochement: 'ecart', ecart_eleve: true })).toEqual({
+      anomalie_a_creer: true,
+      gravite: 'majeure',
+    });
+    expect(evaluateRule(rule, { statut_rapprochement: 'ecart', ecart_eleve: false })).toEqual({
+      anomalie_a_creer: true,
+      gravite: 'mineure',
+    });
+    for (const statut of ['rapprochee', 'a_rapprocher']) {
+      expect(evaluateRule(rule, { statut_rapprochement: statut, ecart_eleve: false })).toEqual({
+        anomalie_a_creer: false,
+        gravite: 'aucune',
+      });
+    }
+  });
+});

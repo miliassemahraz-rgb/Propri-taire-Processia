@@ -1,0 +1,218 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { AccessService } from '../access/access.service.js';
+import { hideFields, lockedFields } from '../access/field-access.js';
+import { flagsOf } from '../access/records.js';
+import { dossierFlags, loadScoped, stripFlags } from '../access/scoped.js';
+import { permits } from '../access/rights.js';
+import { AuditService } from '../audit/audit.service.js';
+import type { AuthContext } from '../auth/auth-context.js';
+import { badRequest, conflict, forbidden, notFound } from '../common/errors.js';
+import { DbService } from '../db/db.service.js';
+import { EventsService } from '../events/events.service.js';
+import { GedService, type GedDocument, type UploadedFile } from '../ged/ged.service.js';
+import { REQUIRED_PIECE_TYPES } from '../ged/registry.js';
+import { missingTypes, type CreatePieceInput, type UpdatePieceInput } from './piece.schema.js';
+
+export interface PieceRow {
+  id: string;
+  dossier: string;
+  dossier_label: string;
+  type_piece: string;
+  date_piece: string;
+  montant: string | null;
+  date_reception: string;
+  commentaire: string | null;
+  created_at: Date;
+  document_name: string | null;
+  document_version: number | null;
+  ocr_status: string | null;
+}
+
+const SPEC = {
+  entity: 'piece' as const,
+  from: `pieces t JOIN client_files f ON f.id = t.file_id JOIN client_accounts c ON c.id = f.client_id
+    LEFT JOIN ged_documents d ON d.entity = 'piece' AND d.entity_id = t.id
+      AND d.version = (SELECT max(version) FROM ged_documents x WHERE x.entity = 'piece' AND x.entity_id = t.id)`,
+  columns: `t.id, t.file_id AS dossier, c.raison_sociale || ' ' || f.exercice::text AS dossier_label,
+    t.type_piece, t.date_piece::text AS date_piece, t.montant::text AS montant,
+    t.date_reception::text AS date_reception, t.commentaire, t.created_at,
+    d.name AS document_name, d.version AS document_version, d.ocr_status`,
+  orderBy: 't.date_reception DESC, t.id',
+};
+
+export interface PieceDetail {
+  piece: Partial<PieceRow>;
+  versions: GedDocument[];
+  readonlyFields: string[];
+  editable: boolean;
+  deletable: boolean;
+}
+
+/**
+ * Objet « Pièce comptable » : une pièce et ses versions dans la GED. Le décompte des pièces
+ * manquantes d'un dossier (règle de passage de la collecte) se lit ici, pas dans une saisie.
+ */
+// @model app_entity:piece
+@Injectable()
+export class PiecesService {
+  constructor(
+    @Inject(DbService) private readonly db: DbService,
+    @Inject(AccessService) private readonly access: AccessService,
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(GedService) private readonly ged: GedService,
+    @Inject(EventsService) private readonly events: EventsService,
+  ) {}
+
+  async list(auth: AuthContext, fileId?: string): Promise<Partial<PieceRow>[]> {
+    const { rights, rows } = await loadScoped<PieceRow>(
+      this.db,
+      this.access,
+      auth,
+      SPEC,
+      fileId === undefined ? {} : { fileId },
+    );
+    return rows.map((row) => hideFields(stripFlags(row), rights.restrictions));
+  }
+
+  async get(auth: AuthContext, id: string): Promise<PieceDetail> {
+    const { rights, rows } = await loadScoped<PieceRow>(this.db, this.access, auth, SPEC, { id });
+    const row = rows[0];
+    if (row === undefined) throw notFound();
+    const flags = flagsOf(row);
+    return {
+      piece: hideFields(stripFlags(row), rights.restrictions),
+      versions: await this.ged.versions(auth, 'piece', id),
+      readonlyFields: rights.restrictions.map((r) => r.field),
+      editable: permits(rights, 'update', flags),
+      deletable: permits(rights, 'delete', flags),
+    };
+  }
+
+  /** Types de pièce attendus d'un dossier visible, ceux qui sont présents et ceux qui manquent. */
+  async missing(
+    auth: AuthContext,
+    fileId: string,
+  ): Promise<{ required: string[]; present: string[]; missing: string[]; count: number }> {
+    const flags = await dossierFlags(this.db, auth, fileId);
+    if (flags === null) throw notFound();
+    const rights = await this.access.rights(auth, 'piece');
+    if (!permits(rights, 'read', flags) && !permits(rights, 'update', flags)) throw notFound();
+    const absent = await this.missingTypes(fileId);
+    return {
+      required: [...REQUIRED_PIECE_TYPES],
+      present: REQUIRED_PIECE_TYPES.filter((type) => !absent.includes(type)),
+      missing: absent,
+      count: absent.length,
+    };
+  }
+
+  /** Usage interne (règle de la collecte) : indépendant de la personne, calculé sur la base. */
+  async missingTypes(fileId: string): Promise<string[]> {
+    const rows = await this.db.query<{ type_piece: string }>(
+      'SELECT DISTINCT type_piece FROM pieces WHERE file_id = $1',
+      [fileId],
+    );
+    return missingTypes(rows.map((row) => row.type_piece));
+  }
+
+  async create(auth: AuthContext, input: CreatePieceInput, file: UploadedFile, now: Date) {
+    const flags = await dossierFlags(this.db, auth, input.dossier);
+    if (flags === null) throw notFound();
+    const rights = await this.access.rights(auth, 'piece');
+    // Un dossier que la personne ne voit pas n'existe pas pour elle ; sans droit de création : refus.
+    if (!permits(rights, 'create', flags) && !permits(rights, 'read', flags)) throw notFound();
+    if (!permits(rights, 'create', flags)) throw forbidden();
+    const dossier = await this.db.one<{ state: string }>(
+      'SELECT state FROM client_files WHERE id = $1',
+      [input.dossier],
+    );
+    if (dossier?.state === 'clos') throw conflict('FILE_CLOSED');
+    const today = now.toISOString().slice(0, 10);
+    const id = await this.db.transaction(async (tx) => {
+      const created = await tx.query<{ id: string }>(
+        `INSERT INTO pieces (file_id, type_piece, date_piece, montant, date_reception, commentaire, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+        [
+          input.dossier,
+          input.type_piece,
+          input.date_piece,
+          input.montant ?? null,
+          input.date_reception ?? today,
+          input.commentaire ?? null,
+          auth.userId,
+        ],
+      );
+      return created.rows[0]?.id as string;
+    });
+    try {
+      await this.ged.addVersion(auth, 'piece', id, file, 'create', { fileId: input.dossier });
+    } catch (error) {
+      await this.db.query('DELETE FROM pieces WHERE id = $1', [id]);
+      throw error;
+    }
+    await this.audit.record({
+      actorId: auth.userId,
+      action: 'piece.created',
+      entityType: 'piece',
+      entityId: id,
+      details: { type: input.type_piece },
+    });
+    await this.events.onDocumentReceived('piece_comptable', {
+      fileId: input.dossier,
+      values: { type_piece: input.type_piece },
+      link: `/pieces/${id}`,
+    });
+    return this.get(auth, id);
+  }
+
+  async update(auth: AuthContext, id: string, input: UpdatePieceInput): Promise<PieceDetail> {
+    const current = await this.get(auth, id);
+    if (!current.editable) throw forbidden();
+    const rights = await this.access.rights(auth, 'piece');
+    if (lockedFields(input, rights.restrictions).length > 0) throw forbidden('FIELD_READONLY');
+    await this.db.query(
+      `UPDATE pieces SET type_piece = COALESCE($2, type_piece), date_piece = COALESCE($3, date_piece),
+         montant = CASE WHEN $4::boolean THEN $5 ELSE montant END,
+         commentaire = COALESCE($6, commentaire), updated_at = now() WHERE id = $1`,
+      [
+        id,
+        input.type_piece ?? null,
+        input.date_piece ?? null,
+        input.montant !== undefined,
+        input.montant ?? null,
+        input.commentaire ?? null,
+      ],
+    );
+    await this.audit.record({
+      actorId: auth.userId,
+      action: 'piece.updated',
+      entityType: 'piece',
+      entityId: id,
+      details: { fields: Object.keys(input) },
+    });
+    return this.get(auth, id);
+  }
+
+  /** Nouvelle version du fichier d'une pièce. */
+  async addVersion(auth: AuthContext, id: string, file: UploadedFile): Promise<PieceDetail> {
+    const current = await this.get(auth, id);
+    if (!current.editable) throw forbidden();
+    await this.ged.addVersion(auth, 'piece', id, file, 'update');
+    return this.get(auth, id);
+  }
+
+  async remove(auth: AuthContext, id: string): Promise<void> {
+    const current = await this.get(auth, id);
+    if (!current.deletable) throw forbidden();
+    const removed = await this.ged.removeAll('piece', id);
+    const deleted = await this.db.query('DELETE FROM pieces WHERE id = $1 RETURNING id', [id]);
+    if (deleted.length === 0) throw badRequest('PIECE_NOT_FOUND');
+    await this.audit.record({
+      actorId: auth.userId,
+      action: 'piece.deleted',
+      entityType: 'piece',
+      entityId: id,
+      details: { versions: removed },
+    });
+  }
+}

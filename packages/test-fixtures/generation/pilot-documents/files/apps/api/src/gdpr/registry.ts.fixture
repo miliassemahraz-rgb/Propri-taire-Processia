@@ -1,0 +1,86 @@
+/**
+ * Durées de conservation du modèle (RET-01 à RET-04) et fiche de registre des traitements. Les
+ * durées sont celles du modèle ; l'échéance est comptée à partir de la dernière activité de l'objet.
+ */
+export type RetentionAction = 'anonymise' | 'archive' | 'delete';
+
+export interface RetentionDef {
+  key: string;
+  subject: 'client' | 'dossier' | 'relance' | 'piece_comptable';
+  months: number;
+  onExpiry: RetentionAction;
+  legalBasis: string;
+}
+
+export const RETENTIONS: readonly RetentionDef[] = [
+  // @model app_retention:ret_01
+  {
+    key: 'ret_01',
+    subject: 'client',
+    months: 60,
+    onExpiry: 'anonymise',
+    legalBasis: 'Prescription civile de 5 ans après la fin de la relation (Code civil, art. 2224)',
+  },
+  // @model app_retention:ret_02
+  {
+    key: 'ret_02',
+    subject: 'dossier',
+    months: 120,
+    onExpiry: 'archive',
+    legalBasis: 'Code de commerce, art. L123-22 : dix ans',
+  },
+  // @model app_retention:ret_03
+  {
+    key: 'ret_03',
+    subject: 'relance',
+    months: 60,
+    onExpiry: 'delete',
+    legalBasis:
+      'Preuve des relances pendant la prescription civile de 5 ans (Code civil, art. 2224)',
+  },
+  // @model app_retention:ret_04
+  {
+    key: 'ret_04',
+    subject: 'piece_comptable',
+    months: 120,
+    onExpiry: 'archive',
+    legalBasis: 'Code de commerce, art. L123-22 : dix ans',
+  },
+];
+
+/** Fiche de registre : un traitement par objet portant des données personnelles. */
+export interface RegisterSheet {
+  treatment: string;
+  purpose: string;
+  dataCategories: string[];
+  persons: string;
+  recipients: string[];
+  retention: string;
+}
+
+export const REGISTER_SHEETS: readonly RegisterSheet[] = [
+  {
+    treatment: 'Gestion des clients du cabinet',
+    purpose: 'Tenue de la relation client et des missions comptables',
+    dataCategories: ['Identité du contact', 'Courriel', 'Téléphone', 'Identifiant de l’entreprise'],
+    persons: 'Contacts des entreprises clientes',
+    recipients: ['Collaborateurs du cabinet affectés'],
+    retention: 'ret_01',
+  },
+  {
+    treatment: 'Suivi des dossiers et relances',
+    purpose: 'Collecte des pièces et relance des clients',
+    dataCategories: ['Courriel du destinataire', 'Motif de la relance'],
+    persons: 'Contacts des entreprises clientes',
+    recipients: ['Assistants administratifs', 'Chefs de mission'],
+    retention: 'ret_03',
+  },
+  {
+    treatment: 'Conservation des pièces comptables',
+    purpose: 'Obligation légale de conservation des pièces',
+    dataCategories: ['Pièces comptables déposées', 'Texte reconnu par l’IA du cabinet'],
+    persons: 'Clients du cabinet et leurs tiers',
+    recipients: ['Collaborateurs du cabinet affectés'],
+    retention: 'ret_04',
+  },
+];

@@ -1,0 +1,123 @@
+/**
+ * Notifications du modèle : événement déclencheur, destinataires, canaux et gabarit. Le gabarit
+ * contient des valeurs de l'objet écrites `{{cle_du_champ}}`. L'envoi est fait par `EventsService`.
+ */
+export type NotificationEvent =
+  | { kind: 'transition'; workflow: string; transition: string }
+  | {
+      kind: 'reminder' | 'escalation' | 'overdue' | 'state_entered';
+      workflow: string;
+      state: string;
+    }
+  | { kind: 'document_received'; documentType: string };
+
+export type Recipient = { kind: 'role'; role: string } | { kind: 'field'; field: string };
+
+export interface NotificationDef {
+  key: string;
+  event: NotificationEvent;
+  recipients: readonly Recipient[];
+  channels: readonly ('in_app' | 'email')[];
+  subject: string;
+  body: string;
+}
+
+export const NOTIFICATIONS: readonly NotificationDef[] = [
+  // @model app_notification:relance_client
+  {
+    key: 'relance_client',
+    event: { kind: 'transition', workflow: 'cycle_relance', transition: 'envoyer' },
+    recipients: [{ kind: 'field', field: 'destinataire_courriel' }],
+    channels: ['email'],
+    subject: 'Pièces manquantes pour votre dossier',
+    body: 'Bonjour, il nous manque des pièces pour votre dossier : {{motif}}. Merci de les déposer avant le {{date_limite_reponse}}.',
+  },
+  // @model app_notification:dossier_affecte
+  {
+    key: 'dossier_affecte',
+    event: { kind: 'transition', workflow: 'cycle_dossier', transition: 'affecter' },
+    recipients: [
+      { kind: 'role', role: 'assistant_administratif' },
+      { kind: 'role', role: 'collaborateur_comptable' },
+    ],
+    channels: ['in_app', 'email'],
+    subject: 'Un dossier vous est affecté',
+    body: 'Le dossier de l’exercice {{exercice}} vous est affecté. Échéance : {{date_echeance}}.',
+  },
+  // @model app_notification:rappel_collecte
+  {
+    key: 'rappel_collecte',
+    event: { kind: 'reminder', workflow: 'cycle_dossier', state: 'collecte' },
+    recipients: [{ kind: 'role', role: 'assistant_administratif' }],
+    channels: ['in_app'],
+    subject: 'Collecte en attente',
+    body: 'Des pièces manquent encore pour le dossier de l’exercice {{exercice}}.',
+  },
+  // @model app_notification:escalade_collecte
+  {
+    key: 'escalade_collecte',
+    event: { kind: 'escalation', workflow: 'cycle_dossier', state: 'collecte' },
+    recipients: [{ kind: 'role', role: 'chef_de_mission' }],
+    channels: ['in_app', 'email'],
+    subject: 'Collecte sans réponse du client',
+    body: 'Le dossier de l’exercice {{exercice}} reste en collecte au-delà du délai prévu.',
+  },
+  // @model app_notification:escalade_relance
+  {
+    key: 'escalade_relance',
+    event: { kind: 'escalation', workflow: 'cycle_relance', state: 'envoyee' },
+    recipients: [{ kind: 'role', role: 'chef_de_mission' }],
+    channels: ['in_app', 'email'],
+    subject: 'Relance sans réponse',
+    body: 'La relance numéro {{numero}} reste sans réponse du client.',
+  },
+  // @model app_notification:retard_production
+  {
+    key: 'retard_production',
+    event: { kind: 'overdue', workflow: 'cycle_dossier', state: 'production' },
+    recipients: [{ kind: 'role', role: 'chef_de_mission' }],
+    channels: ['in_app'],
+    subject: 'Production en retard',
+    body: 'La production du dossier de l’exercice {{exercice}} dépasse le délai prévu.',
+  },
+  // @model app_notification:corrections_demandees
+  {
+    key: 'corrections_demandees',
+    event: { kind: 'transition', workflow: 'cycle_dossier', transition: 'demander_corrections' },
+    recipients: [{ kind: 'role', role: 'collaborateur_comptable' }],
+    channels: ['in_app'],
+    subject: 'Corrections demandées',
+    body: 'Le contrôle qualité du dossier de l’exercice {{exercice}} demande des corrections.',
+  },
+  // @model app_notification:validation_requise
+  {
+    key: 'validation_requise',
+    event: { kind: 'state_entered', workflow: 'cycle_dossier', state: 'validation' },
+    recipients: [{ kind: 'role', role: 'expert_comptable' }],
+    channels: ['in_app', 'email'],
+    subject: 'Dossier à valider',
+    body: 'Le dossier de l’exercice {{exercice}} attend votre validation.',
+  },
+  // @model app_notification:piece_recue
+  {
+    key: 'piece_recue',
+    event: { kind: 'document_received', documentType: 'piece_comptable' },
+    recipients: [{ kind: 'role', role: 'assistant_administratif' }],
+    channels: ['in_app'],
+    subject: 'Nouvelle pièce reçue',
+    body: 'Une pièce a été déposée : {{type_piece}}.',
+  },
+];
+
+/** Remplace `{{cle}}` par la valeur de l'objet ; une clé inconnue reste telle quelle. */
+export function renderTemplate(
+  template: string,
+  values: Readonly<Record<string, unknown>>,
+): string {
+  return template.replace(/\{\{(\w+)\}\}/g, (match, key: string) => {
+    const value = values[key];
+    if (value === undefined || value === null) return match;
+    if (value instanceof Date) return value.toISOString().slice(0, 10);
+    return String(value);
+  });
+}

@@ -1,0 +1,54 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Inject,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  Req,
+} from '@nestjs/common';
+import { z } from 'zod';
+import { authOf, type AuthedRequest } from '../auth/auth-context.js';
+import { parse } from '../common/validate.js';
+import { Can } from '../policy/decorators.js';
+import { createControleSchema, updateControleSchema } from './controle.schema.js';
+import { ControlesService } from './controles.service.js';
+
+const dossierSchema = z.string().uuid();
+
+@Controller('controles')
+export class ControlesController {
+  constructor(@Inject(ControlesService) private readonly controles: ControlesService) {}
+
+  @Get()
+  @Can('controle_qualite.read')
+  async list(@Req() request: AuthedRequest, @Query('dossier') dossier?: string) {
+    const fileId = dossier === undefined ? undefined : parse(dossierSchema, dossier);
+    return { controles: await this.controles.list(authOf(request), fileId) };
+  }
+
+  @Post()
+  @Can('controle_qualite.create')
+  create(@Req() request: AuthedRequest, @Body() body: unknown) {
+    return this.controles.create(authOf(request), parse(createControleSchema, body));
+  }
+
+  @Get(':id')
+  @Can('controle_qualite.read')
+  get(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.controles.get(authOf(request), id);
+  }
+
+  @Patch(':id')
+  @Can('controle_qualite.update')
+  update(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    return this.controles.update(authOf(request), id, parse(updateControleSchema, body));
+  }
+}

@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CsvError,
+  createEcritureSchema,
+  parseEcrituresCsv,
+  updateEcritureSchema,
+} from './ecriture.schema.js';
+
+const DOSSIER = '3f1c3a9e-52a1-4f55-9a52-8d6c6c0b1c11';
+
+describe('objet Écriture à contrôler', () => {
+  it('le rapprochement part de « à rapprocher »', () => {
+    expect(
+      createEcritureSchema.parse({
+        dossier: DOSSIER,
+        journal: 'banque',
+        libelle: 'Virement client',
+        montant: 1250.5,
+        date_ecriture: '2027-01-10',
+      }).statut_rapprochement,
+    ).toBe('a_rapprocher');
+  });
+
+  it('refuse un journal, une date ou un montant invalides', () => {
+    const base = {
+      dossier: DOSSIER,
+      journal: 'banque',
+      libelle: 'x',
+      montant: 1,
+      date_ecriture: '2027-01-10',
+    };
+    expect(createEcritureSchema.safeParse({ ...base, journal: 'caisse' }).success).toBe(false);
+    expect(createEcritureSchema.safeParse({ ...base, date_ecriture: 'hier' }).success).toBe(false);
+    expect(createEcritureSchema.safeParse({ ...base, montant: Number.NaN }).success).toBe(false);
+    expect(Object.keys(updateEcritureSchema.shape)).not.toContain('dossier');
+  });
+});
+
+describe('import CSV des écritures', () => {
+  const header = 'journal;libelle;montant;date_ecriture;statut_rapprochement';
+
+  it('lit les lignes, les guillemets et la virgule décimale', () => {
+    const rows = parseEcrituresCsv(
+      `${header}\nbanque;"Vir ""ACME""; janvier";1250,50;2027-01-10;ecart\nachats;Fournitures;-80;2027-01-12;`,
+    );
+    expect(rows).toEqual([
+      {
+        journal: 'banque',
+        libelle: 'Vir "ACME"; janvier',
+        montant: 1250.5,
+        date_ecriture: '2027-01-10',
+        statut_rapprochement: 'ecart',
+      },
+      {
+        journal: 'achats',
+        libelle: 'Fournitures',
+        montant: -80,
+        date_ecriture: '2027-01-12',
+        statut_rapprochement: 'a_rapprocher',
+      },
+    ]);
+  });
+
+  it('s’arrête à la première ligne invalide avec son numéro et le champ, jamais la valeur', () => {
+    const error = (() => {
+      try {
+        parseEcrituresCsv(`${header}\nbanque;Ok;10;2027-01-10;\ncaisse;Secret;10;2027-01-10;`);
+      } catch (caught) {
+        return caught;
+      }
+      return null;
+    })();
+    expect(error).toBeInstanceOf(CsvError);
+    expect(error).toMatchObject({ line: 3, field: 'journal' });
+    expect(JSON.stringify(error)).not.toContain('Secret');
+  });
+
+  it('exige les colonnes obligatoires', () => {
+    expect(() => parseEcrituresCsv('journal;libelle\nbanque;x')).toThrow(CsvError);
+  });
+});

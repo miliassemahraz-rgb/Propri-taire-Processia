@@ -1,0 +1,11 @@
+import { describe, expect, it } from 'vitest';
+import { HELP_TOPICS, topicOf } from './topics.js';
+
+describe('aide contextuelle', () => {
+  it('chaque sujet a une clé unique et un texte', () => {
+    expect(new Set(HELP_TOPICS.map((topic) => topic.key)).size).toBe(HELP_TOPICS.length);
+    for (const topic of HELP_TOPICS) expect(topic.body.length).toBeGreaterThan(20);
+    expect(topicOf('pieces')?.screen).toBe('pieces');
+    expect(topicOf('inconnu')).toBeUndefined();
+  });
+});

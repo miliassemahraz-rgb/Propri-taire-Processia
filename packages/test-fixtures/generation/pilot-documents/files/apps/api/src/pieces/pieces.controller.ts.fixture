@@ -1,0 +1,97 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  Req,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { authOf, type AuthedRequest } from '../auth/auth-context.js';
+import { resolveNow } from '../common/clock.js';
+import { badRequest } from '../common/errors.js';
+import { parse } from '../common/validate.js';
+import type { UploadedFile as GedUpload } from '../ged/ged.service.js';
+import { Can } from '../policy/decorators.js';
+import { createPieceSchema, updatePieceSchema } from './piece.schema.js';
+import { PiecesService } from './pieces.service.js';
+
+/** Plafond dur de multer (mémoire) ; la limite du type de document est vérifiée par la GED. */
+const HARD_LIMIT_BYTES = 30 * 1024 * 1024;
+const upload = FileInterceptor('file', { limits: { fileSize: HARD_LIMIT_BYTES, files: 1 } });
+
+@Controller('pieces')
+export class PiecesController {
+  constructor(@Inject(PiecesService) private readonly pieces: PiecesService) {}
+
+  @Get()
+  @Can('piece.read')
+  async list(@Req() request: AuthedRequest, @Query('dossier') dossier?: string) {
+    const fileId =
+      dossier === undefined ? undefined : parse(createPieceSchema.shape.dossier, dossier);
+    return { pieces: await this.pieces.list(authOf(request), fileId) };
+  }
+
+  /** Pièces attendues, présentes et manquantes d'un dossier (la règle de la collecte lit ce décompte). */
+  @Get('missing/:dossier')
+  @Can('piece.read')
+  missing(@Req() request: AuthedRequest, @Param('dossier', ParseUUIDPipe) dossier: string) {
+    return this.pieces.missing(authOf(request), dossier);
+  }
+
+  @Post()
+  @Can('piece.create')
+  @UseInterceptors(upload)
+  create(
+    @Req() request: AuthedRequest,
+    @Body() body: unknown,
+    @UploadedFile() file: GedUpload | undefined,
+  ) {
+    if (file === undefined) throw badRequest('FILE_MISSING');
+    const input = parse(createPieceSchema, body);
+    return this.pieces.create(authOf(request), input, file, resolveNow(input.asOf));
+  }
+
+  @Get(':id')
+  @Can('piece.read')
+  get(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.pieces.get(authOf(request), id);
+  }
+
+  @Patch(':id')
+  @Can('piece.update')
+  update(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    return this.pieces.update(authOf(request), id, parse(updatePieceSchema, body));
+  }
+
+  @Post(':id/versions')
+  @Can('piece.update')
+  @UseInterceptors(upload)
+  addVersion(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() file: GedUpload | undefined,
+  ) {
+    if (file === undefined) throw badRequest('FILE_MISSING');
+    return this.pieces.addVersion(authOf(request), id, file);
+  }
+
+  @Delete(':id')
+  @Can('piece.delete')
+  @HttpCode(204)
+  async remove(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
+    await this.pieces.remove(authOf(request), id);
+  }
+}

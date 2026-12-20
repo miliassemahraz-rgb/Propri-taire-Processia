@@ -1,0 +1,43 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { AiService } from '../ai/ai.service.js';
+import type { AuthContext } from '../auth/auth-context.js';
+import { AuditService } from '../audit/audit.service.js';
+import { HELP_TOPICS, topicOf, type HelpTopic } from './topics.js';
+
+const SYSTEM = [
+  'Tu aides les utilisateurs d’une application de gestion de cabinet comptable.',
+  'Réponds en français, brièvement, uniquement à partir des sujets d’aide fournis.',
+  'Ne donne aucun droit ni aucune donnée de dossier : renvoie vers la personne responsable.',
+].join(' ');
+
+/** Aide contextuelle et assistant : l'IA du client reçoit les sujets d'aide, jamais de données de dossier. */
+@Injectable()
+export class HelpService {
+  constructor(
+    @Inject(AiService) private readonly ai: AiService,
+    @Inject(AuditService) private readonly audit: AuditService,
+  ) {}
+
+  topics(): readonly HelpTopic[] {
+    return HELP_TOPICS;
+  }
+
+  /** La question n'est pas écrite dans les journaux : seuls le sujet et le fournisseur le sont. */
+  async ask(auth: AuthContext, question: string, topicKey?: string) {
+    const topic = topicKey === undefined ? undefined : topicOf(topicKey);
+    const context = (topic === undefined ? HELP_TOPICS : [topic])
+      .map((entry) => `${entry.title} : ${entry.body}`)
+      .join('\n');
+    const answer = await this.ai.complete({
+      system: SYSTEM,
+      prompt: `Sujets d’aide :\n${context}\n\nQuestion : ${question}`,
+    });
+    await this.audit.record({
+      actorId: auth.userId,
+      action: 'assistant.asked',
+      entityType: 'assistant',
+      details: { topic: topic?.key ?? null, provider: this.ai.provider },
+    });
+    return { answer, provider: this.ai.provider, topic: topic?.key ?? null };
+  }
+}

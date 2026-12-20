@@ -1,0 +1,87 @@
+import type pg from 'pg';
+import type { AuthContext } from '../auth/auth-context.js';
+import type { DbService } from '../db/db.service.js';
+import type { AccessService } from './access.service.js';
+import { flagSql, flagsOf, listVisible, type Flagged } from './records.js';
+import { canSee, type Rights, type RecordFlags } from './rights.js';
+import type { EntityKey } from './table.js';
+
+/** Objets rattachés à un dossier (table portant `file_id`) : même portée que le dossier. */
+export interface ScopedSpec {
+  entity: EntityKey;
+  /** Clause FROM : la table de l'objet porte l'alias `t`. */
+  from: string;
+  columns: string;
+  orderBy: string;
+}
+
+export interface Filters {
+  id?: string;
+  fileId?: string;
+  /**
+   * Condition supplémentaire (SQL fixé par le code) et ses paramètres, numérotés à la suite de ceux de
+   * `id` et `fileId` ; sans ces deux filtres, le premier paramètre supplémentaire est `$2`.
+   */
+  extra?: { sql: string; params: readonly unknown[] };
+}
+
+/** Enregistrements d'un objet que les droits de la personne rendent visibles. */
+export async function loadScoped<T extends pg.QueryResultRow>(
+  db: DbService,
+  access: AccessService,
+  auth: AuthContext,
+  spec: ScopedSpec,
+  filters: Filters = {},
+): Promise<{ rights: Rights; rows: Flagged<T>[] }> {
+  const rights = await access.rights(auth, spec.entity);
+  const conditions: string[] = [];
+  const params: unknown[] = [];
+  if (filters.id !== undefined) {
+    params.push(filters.id);
+    conditions.push(`t.id = $${String(params.length + 1)}`);
+  }
+  if (filters.fileId !== undefined) {
+    params.push(filters.fileId);
+    conditions.push(`t.file_id = $${String(params.length + 1)}`);
+  }
+  if (filters.extra !== undefined) {
+    conditions.push(filters.extra.sql);
+    params.push(...filters.extra.params);
+  }
+  const rows = await listVisible<T>(
+    db.pool,
+    {
+      entity: spec.entity,
+      from: spec.from,
+      columns: spec.columns,
+      orderBy: spec.orderBy,
+      ...(conditions.length === 0 ? {} : { where: conditions.join(' AND '), params }),
+    },
+    rights,
+    auth.userId,
+  );
+  return { rights, rows: rows.filter((row) => canSee(rights, flagsOf(row))) };
+}
+
+/** Indicateurs d'un dossier pour une personne (affecté, le sien), ou `null` si le dossier n'existe pas. */
+export async function dossierFlags(
+  db: DbService,
+  auth: AuthContext,
+  fileId: string,
+): Promise<RecordFlags | null> {
+  const flags = flagSql('dossier', '$1');
+  const row = await db.one<{ assigned: boolean; owned: boolean }>(
+    `SELECT (${flags.assigned}) AS assigned, (${flags.owned}) AS owned FROM client_files t WHERE t.id = $2`,
+    [auth.userId, fileId],
+  );
+  return row === undefined ? null : { assigned: row.assigned, owned: row.owned };
+}
+
+/** Retire les indicateurs internes d'une ligne chargée par `loadScoped`. */
+export function stripFlags<T extends object>(row: Flagged<T>): T {
+  const copy: Record<string, unknown> = { ...row };
+  delete copy['_assigned'];
+  delete copy['_owned'];
+  delete copy['_delegated'];
+  return copy as T;
+}

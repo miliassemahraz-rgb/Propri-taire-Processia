@@ -1,0 +1,65 @@
+import { buildPdf } from './pdf.js';
+
+/** Données d'une lettre de relance : valeurs de la relance et du dossier, rien d'autre. */
+export interface RelanceLetterData {
+  raisonSociale: string;
+  exercice: number;
+  numero: number;
+  motif: string;
+  dateLimite: string;
+  cabinet: string;
+  date: string;
+}
+
+const frDate = (iso: string): string => iso.split('-').reverse().join('/');
+
+/** Lettre de relance des pièces manquantes (document « lettre_relance »). */
+export function relanceLetter(data: RelanceLetterData): Buffer {
+  return buildPdf([
+    `Relance n° ${String(data.numero)} - Pièces manquantes`,
+    '',
+    `${data.cabinet}, le ${frDate(data.date)}`,
+    '',
+    `À l'attention de ${data.raisonSociale}`,
+    `Dossier de l'exercice ${String(data.exercice)}`,
+    '',
+    'Madame, Monsieur,',
+    '',
+    "Pour poursuivre l'établissement de vos comptes, il nous manque les éléments suivants :",
+    `  ${data.motif}`,
+    '',
+    `Merci de les déposer avant le ${frDate(data.dateLimite)}.`,
+    '',
+    'Cordialement,',
+    data.cabinet,
+  ]);
+}
+
+export interface ControlReportData {
+  raisonSociale: string;
+  exercice: number;
+  resultat: 'conforme' | 'non_conforme';
+  remarques: string;
+  auteur: string;
+  date: string;
+  anomaliesOuvertes: number;
+}
+
+/** Compte rendu de contrôle qualité (document « compte_rendu_controle »). */
+export function controlReport(data: ControlReportData): Buffer {
+  return buildPdf([
+    'Compte rendu de contrôle qualité',
+    '',
+    `Dossier : ${data.raisonSociale} - exercice ${String(data.exercice)}`,
+    `Date : ${frDate(data.date)}`,
+    `Contrôleur : ${data.auteur}`,
+    '',
+    `Résultat : ${data.resultat === 'conforme' ? 'conforme' : 'non conforme'}`,
+    `Anomalies non résolues : ${String(data.anomaliesOuvertes)}`,
+    '',
+    'Remarques :',
+    ...(data.remarques === ''
+      ? ['  (aucune)']
+      : data.remarques.split('\n').map((line) => `  ${line}`)),
+  ]);
+}

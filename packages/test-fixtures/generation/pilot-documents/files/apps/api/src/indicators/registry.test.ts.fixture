@@ -1,0 +1,26 @@
+import { describe, expect, it } from 'vitest';
+import { INDICATORS, levelOf } from './registry.js';
+
+describe('indicateurs du modèle', () => {
+  it('définit six indicateurs répartis sur deux tableaux de bord', () => {
+    expect(INDICATORS.map((indicator) => indicator.key)).toEqual([
+      'delai_collecte',
+      'dossiers_en_retard',
+      'taux_rejet_validation',
+      'charge_collaborateur',
+      'delai_reponse_client',
+      'relances_escaladees',
+    ]);
+    expect(INDICATORS.filter((indicator) => indicator.dashboard === 'relances')).toHaveLength(2);
+  });
+
+  it('applique les seuils d’alerte', () => {
+    const thresholds = { warning: 10, critical: 15 };
+    expect(levelOf(null, thresholds)).toBe('ok');
+    expect(levelOf(9.9, thresholds)).toBe('ok');
+    expect(levelOf(10, thresholds)).toBe('warning');
+    expect(levelOf(15, thresholds)).toBe('critical');
+    expect(levelOf(100, {})).toBe('ok');
+    expect(levelOf(5, { warning: 5 })).toBe('warning');
+  });
+});

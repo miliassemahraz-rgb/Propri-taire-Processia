@@ -1,0 +1,56 @@
+import { Body, Controller, Get, HttpCode, Inject, Post, Req } from '@nestjs/common';
+import { z } from 'zod';
+import { authOf, type AuthedRequest } from '../auth/auth-context.js';
+import { resolveNow } from '../common/clock.js';
+import { badRequest } from '../common/errors.js';
+import { parse } from '../common/validate.js';
+import { Can } from '../policy/decorators.js';
+import { GdprService } from './gdpr.service.js';
+
+const exportSchema = z.object({
+  email: z.string().trim().email().max(200),
+  asOf: z.string().optional(),
+});
+const eraseSchema = exportSchema.extend({ confirm: z.string().trim().max(200) });
+const runSchema = z.object({ asOf: z.string().optional() });
+
+@Controller('gdpr')
+export class GdprController {
+  constructor(@Inject(GdprService) private readonly gdpr: GdprService) {}
+
+  /** Fiche de registre et durées de conservation. */
+  @Get('registry')
+  @Can('gdpr.registry')
+  registry() {
+    return this.gdpr.registry();
+  }
+
+  /** Droit d'accès : export des données d'une personne. */
+  @Post('export')
+  @Can('gdpr.export')
+  @HttpCode(200)
+  export(@Req() request: AuthedRequest, @Body() body: unknown) {
+    const input = parse(exportSchema, body);
+    return this.gdpr.exportPerson(authOf(request), input.email, resolveNow(input.asOf));
+  }
+
+  /** Droit à l'effacement : la confirmation répète le courriel. */
+  @Post('erase')
+  @Can('gdpr.erase')
+  @HttpCode(200)
+  erase(@Req() request: AuthedRequest, @Body() body: unknown) {
+    const input = parse(eraseSchema, body);
+    if (input.confirm.toLowerCase() !== input.email.toLowerCase())
+      throw badRequest('CONFIRMATION_MISMATCH');
+    return this.gdpr.erasePerson(authOf(request), input.email, resolveNow(input.asOf));
+  }
+
+  /** Lance la tâche de conservation (la même que celle du worker). */
+  @Post('retention/run')
+  @Can('gdpr.erase')
+  @HttpCode(200)
+  runRetention(@Req() request: AuthedRequest, @Body() body: unknown) {
+    const input = parse(runSchema, body ?? {});
+    return this.gdpr.runRetention(authOf(request).userId, resolveNow(input.asOf));
+  }
+}

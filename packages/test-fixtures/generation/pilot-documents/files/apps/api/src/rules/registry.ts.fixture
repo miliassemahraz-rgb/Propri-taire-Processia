@@ -1,0 +1,73 @@
+import type { RuleDef } from './decision-table.js';
+
+/** Registre des règles : tables de décision appliquées côté serveur aux transitions. */
+// @model app_rule:regle_pieces_completes
+const REGLE_PIECES_COMPLETES: RuleDef = {
+  key: 'regle_pieces_completes',
+  hitPolicy: 'first',
+  inputs: ['pieces_manquantes', 'delai_depasse'],
+  outputs: ['passage_autorise', 'relance_requise'],
+  rows: [
+    { when: { pieces_manquantes: 0 }, then: { passage_autorise: true, relance_requise: false } },
+    { when: { delai_depasse: true }, then: { passage_autorise: true, relance_requise: false } },
+    { when: {}, then: { passage_autorise: false, relance_requise: true } },
+  ],
+};
+
+// @model app_rule:regle_escalade_relance
+const REGLE_ESCALADE_RELANCE: RuleDef = {
+  key: 'regle_escalade_relance',
+  hitPolicy: 'unique',
+  inputs: ['numero_relance'],
+  outputs: ['escalade', 'delai_prochaine_relance_jours'],
+  rows: [
+    { when: { numero_relance: 1 }, then: { escalade: false, delai_prochaine_relance_jours: 5 } },
+    { when: { numero_relance: 2 }, then: { escalade: false, delai_prochaine_relance_jours: 3 } },
+    { when: { numero_relance: 3 }, then: { escalade: true, delai_prochaine_relance_jours: 0 } },
+  ],
+};
+
+// @model app_rule:regle_separation_taches
+const REGLE_SEPARATION_TACHES: RuleDef = {
+  key: 'regle_separation_taches',
+  hitPolicy: 'unique',
+  inputs: ['reviseur_est_producteur'],
+  outputs: ['validation_autorisee'],
+  rows: [
+    { when: { reviseur_est_producteur: true }, then: { validation_autorisee: false } },
+    { when: { reviseur_est_producteur: false }, then: { validation_autorisee: true } },
+  ],
+};
+
+// @model app_rule:regle_controle_ecriture
+const REGLE_CONTROLE_ECRITURE: RuleDef = {
+  key: 'regle_controle_ecriture',
+  hitPolicy: 'unique',
+  inputs: ['statut_rapprochement', 'ecart_eleve'],
+  outputs: ['anomalie_a_creer', 'gravite'],
+  rows: [
+    {
+      when: { statut_rapprochement: 'ecart', ecart_eleve: true },
+      then: { anomalie_a_creer: true, gravite: 'majeure' },
+    },
+    {
+      when: { statut_rapprochement: 'ecart', ecart_eleve: false },
+      then: { anomalie_a_creer: true, gravite: 'mineure' },
+    },
+    {
+      when: { statut_rapprochement: 'rapprochee' },
+      then: { anomalie_a_creer: false, gravite: 'aucune' },
+    },
+    {
+      when: { statut_rapprochement: 'a_rapprocher' },
+      then: { anomalie_a_creer: false, gravite: 'aucune' },
+    },
+  ],
+};
+
+export const RULES: Readonly<Record<string, RuleDef>> = {
+  regle_separation_taches: REGLE_SEPARATION_TACHES,
+  regle_controle_ecriture: REGLE_CONTROLE_ECRITURE,
+  regle_pieces_completes: REGLE_PIECES_COMPLETES,
+  regle_escalade_relance: REGLE_ESCALADE_RELANCE,
+};

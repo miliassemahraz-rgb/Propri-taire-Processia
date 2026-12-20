@@ -1,0 +1,96 @@
+import { z } from 'zod';
+
+export const JOURNALS = ['achats', 'ventes', 'banque', 'od'] as const;
+export const RAPPROCHEMENTS = ['a_rapprocher', 'rapprochee', 'ecart'] as const;
+
+/** Un écart de rapprochement d'au moins ce montant (en valeur absolue) est « supérieur au seuil ». */
+export const ECART_THRESHOLD_EUR = 1000;
+export const IMPORT_MAX_ROWS = 2000;
+
+const amount = z.number().finite().min(-1e11).max(1e11);
+
+/** Objet « Écriture à contrôler » : champs du modèle ; le rapprochement part de « à rapprocher ». */
+export const createEcritureSchema = z.object({
+  dossier: z.string().uuid(),
+  journal: z.enum(JOURNALS),
+  libelle: z.string().trim().min(1).max(200),
+  montant: amount,
+  date_ecriture: z.string().date(),
+  statut_rapprochement: z.enum(RAPPROCHEMENTS).default('a_rapprocher'),
+});
+export type CreateEcritureInput = z.infer<typeof createEcritureSchema>;
+
+export const updateEcritureSchema = createEcritureSchema.omit({ dossier: true }).partial();
+export type UpdateEcritureInput = z.infer<typeof updateEcritureSchema>;
+
+export const importSchema = z.object({
+  dossier: z.string().uuid(),
+  csv: z.string().min(1).max(2_000_000),
+});
+
+export class CsvError extends Error {
+  constructor(
+    readonly line: number,
+    readonly field: string,
+  ) {
+    super('CSV_INVALID');
+    this.name = 'CsvError';
+  }
+}
+
+export type ImportedRow = Omit<CreateEcritureInput, 'dossier'>;
+
+const HEADER = ['journal', 'libelle', 'montant', 'date_ecriture'];
+
+function splitLine(line: string): string[] {
+  const cells: string[] = [];
+  let current = '';
+  let quoted = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const char = line[i] ?? '';
+    if (quoted) {
+      if (char === '"' && line[i + 1] === '"') {
+        current += '"';
+        i += 1;
+      } else if (char === '"') quoted = false;
+      else current += char;
+    } else if (char === '"') quoted = true;
+    else if (char === ';') {
+      cells.push(current);
+      current = '';
+    } else current += char;
+  }
+  cells.push(current);
+  return cells;
+}
+
+/**
+ * Import CSV (séparateur « ; », première ligne = en-têtes `journal;libelle;montant;date_ecriture`,
+ * colonne facultative `statut_rapprochement`). Tout ou rien : la première ligne invalide arrête
+ * l'import, avec son numéro et le champ en cause (jamais sa valeur).
+ */
+export function parseEcrituresCsv(text: string): ImportedRow[] {
+  const lines = text
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+    .filter((line) => line.trim() !== '');
+  const header = splitLine(lines[0] ?? '').map((cell) => cell.trim());
+  for (const name of HEADER) if (!header.includes(name)) throw new CsvError(1, name);
+  if (lines.length - 1 > IMPORT_MAX_ROWS) throw new CsvError(IMPORT_MAX_ROWS + 2, 'rows');
+  return lines.slice(1).map((line, index) => {
+    const number = index + 2;
+    const cells = splitLine(line);
+    const get = (name: string): string => (cells[header.indexOf(name)] ?? '').trim();
+    const parsed = createEcritureSchema.omit({ dossier: true }).safeParse({
+      journal: get('journal'),
+      libelle: get('libelle'),
+      montant: Number(get('montant').replace(',', '.')),
+      date_ecriture: get('date_ecriture'),
+      ...(header.includes('statut_rapprochement') && get('statut_rapprochement') !== ''
+        ? { statut_rapprochement: get('statut_rapprochement') }
+        : {}),
+    });
+    if (!parsed.success) throw new CsvError(number, String(parsed.error.issues[0]?.path[0] ?? ''));
+    return parsed.data;
+  });
+}

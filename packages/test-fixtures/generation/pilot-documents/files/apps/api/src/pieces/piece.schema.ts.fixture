@@ -1,0 +1,42 @@
+import { z } from 'zod';
+import { REQUIRED_PIECE_TYPES } from '../ged/registry.js';
+
+const optionalAmount = z
+  .union([z.string(), z.number()])
+  .optional()
+  .transform((value, ctx) => {
+    if (value === undefined || value === '') return undefined;
+    const number = typeof value === 'number' ? value : Number(value.replace(',', '.'));
+    if (!Number.isFinite(number) || Math.abs(number) > 1e11) {
+      ctx.addIssue({ code: 'custom', message: 'montant' });
+      return z.NEVER;
+    }
+    return Math.round(number * 100) / 100;
+  });
+
+/** Objet « Pièce comptable » : champs du modèle (le fichier est le document de la GED). */
+export const createPieceSchema = z.object({
+  dossier: z.string().uuid(),
+  type_piece: z.enum(REQUIRED_PIECE_TYPES),
+  date_piece: z.string().date(),
+  montant: optionalAmount,
+  date_reception: z.string().date().optional(),
+  commentaire: z.string().trim().max(1000).optional(),
+  asOf: z.string().optional(),
+});
+export type CreatePieceInput = z.infer<typeof createPieceSchema>;
+
+export const updatePieceSchema = z
+  .object({
+    type_piece: z.enum(REQUIRED_PIECE_TYPES),
+    date_piece: z.string().date(),
+    montant: optionalAmount,
+    commentaire: z.string().trim().max(1000),
+  })
+  .partial();
+export type UpdatePieceInput = z.infer<typeof updatePieceSchema>;
+
+/** Types de pièce attendus qui n'ont encore aucune pièce dans le dossier. */
+export function missingTypes(present: readonly string[]): string[] {
+  return REQUIRED_PIECE_TYPES.filter((type) => !present.includes(type));
+}

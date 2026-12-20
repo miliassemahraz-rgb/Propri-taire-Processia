@@ -1,0 +1,179 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { AccessService } from '../access/access.service.js';
+import { hideFields } from '../access/field-access.js';
+import { flagsOf } from '../access/records.js';
+import { permits } from '../access/rights.js';
+import { dossierFlags, loadScoped, stripFlags } from '../access/scoped.js';
+import { AuditService } from '../audit/audit.service.js';
+import type { AuthContext } from '../auth/auth-context.js';
+import { conflict, forbidden, notFound } from '../common/errors.js';
+import { DbService } from '../db/db.service.js';
+import { ExceptionsService } from '../exceptions/exceptions.service.js';
+import { WorkflowService } from '../workflows/workflow.service.js';
+import { CYCLE_ANOMALIE } from '../workflows/cycle-anomalie.js';
+import type { AnomalyTransitionInput, CreateAnomalyInput } from './anomaly.schema.js';
+
+export interface AnomalyRow {
+  id: string;
+  dossier: string;
+  dossier_label: string;
+  ecriture: string | null;
+  description: string;
+  gravite: 'mineure' | 'majeure';
+  resolution: string | null;
+  state: string;
+  state_entered_at: Date;
+  created_at: Date;
+}
+
+const SPEC = {
+  entity: 'anomalie' as const,
+  from: `anomalies t JOIN client_files f ON f.id = t.file_id JOIN client_accounts c ON c.id = f.client_id`,
+  columns: `t.id, t.file_id AS dossier, c.raison_sociale || ' ' || f.exercice::text AS dossier_label,
+    t.ecriture_id AS ecriture, t.description, t.gravite, t.resolution, t.state, t.state_entered_at, t.created_at`,
+  orderBy: 't.created_at DESC, t.id',
+};
+
+/**
+ * Objet « Anomalie » et son circuit (cycle_anomalie). Une anomalie majeure ouvre l'exception
+ * « anomalie_majeure », qui bloque la validation de la révision du dossier.
+ */
+// @model app_entity:anomalie
+@Injectable()
+export class AnomaliesService {
+  constructor(
+    @Inject(DbService) private readonly db: DbService,
+    @Inject(AccessService) private readonly access: AccessService,
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(WorkflowService) private readonly workflow: WorkflowService,
+    @Inject(ExceptionsService) private readonly exceptions: ExceptionsService,
+  ) {}
+
+  async list(auth: AuthContext, fileId?: string): Promise<Partial<AnomalyRow>[]> {
+    const { rights, rows } = await loadScoped<AnomalyRow>(
+      this.db,
+      this.access,
+      auth,
+      SPEC,
+      fileId === undefined ? {} : { fileId },
+    );
+    return rows.map((row) => hideFields(stripFlags(row), rights.restrictions));
+  }
+
+  async get(auth: AuthContext, id: string) {
+    const { rights, rows } = await loadScoped<AnomalyRow>(this.db, this.access, auth, SPEC, { id });
+    const row = rows[0];
+    if (row === undefined) throw notFound();
+    const flags = flagsOf(row);
+    return {
+      anomaly: hideFields(stripFlags(row), rights.restrictions),
+      editable: permits(rights, 'update', flags),
+      history: await this.workflow.history(CYCLE_ANOMALIE.key, id),
+      transitions: CYCLE_ANOMALIE.transitions
+        .filter((t) => t.from === row.state && t.roles.some((role) => auth.roles.includes(role)))
+        .map((t) => t.key),
+    };
+  }
+
+  /** Création à la main (droit de création) ; le dossier doit être visible. */
+  async create(auth: AuthContext, input: CreateAnomalyInput, now: Date) {
+    const flags = await dossierFlags(this.db, auth, input.dossier);
+    if (flags === null) throw notFound();
+    const rights = await this.access.rights(auth, 'anomalie');
+    if (!permits(rights, 'create', flags) && !permits(rights, 'read', flags)) throw notFound();
+    if (!permits(rights, 'create', flags)) throw forbidden();
+    const id = await this.insert({
+      fileId: input.dossier,
+      ecritureId: input.ecriture ?? null,
+      description: input.description,
+      gravite: input.gravite,
+      actorId: auth.userId,
+      now,
+    });
+    return this.get(auth, id);
+  }
+
+  /** Détection automatique (règle de contrôle des écritures) : une seule anomalie ouverte par écriture. */
+  async detect(input: {
+    fileId: string;
+    ecritureId: string;
+    description: string;
+    gravite: 'mineure' | 'majeure';
+    actorId: string | null;
+    now: Date;
+  }): Promise<string | null> {
+    const open = await this.db.one(
+      `SELECT 1 FROM anomalies WHERE ecriture_id = $1 AND state <> 'resolue'`,
+      [input.ecritureId],
+    );
+    if (open !== undefined) return null;
+    return this.insert(input);
+  }
+
+  private async insert(input: {
+    fileId: string;
+    ecritureId: string | null;
+    description: string;
+    gravite: 'mineure' | 'majeure';
+    actorId: string | null;
+    now: Date;
+  }): Promise<string> {
+    const created = await this.db.one<{ id: string }>(
+      `INSERT INTO anomalies (file_id, ecriture_id, description, gravite, state_entered_at, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+      [input.fileId, input.ecritureId, input.description, input.gravite, input.now, input.actorId],
+    );
+    const id = created?.id as string;
+    await this.audit.record({
+      actorId: input.actorId,
+      action: 'anomalie.created',
+      entityType: 'anomalie',
+      entityId: id,
+      details: { gravite: input.gravite },
+    });
+    if (input.gravite === 'majeure') {
+      const file = await this.db.one<{ state: string }>(
+        'SELECT state FROM client_files WHERE id = $1',
+        [input.fileId],
+      );
+      await this.exceptions.open({
+        key: 'anomalie_majeure',
+        fileId: input.fileId,
+        state: file?.state ?? 'revision',
+        enteredAt: input.now,
+        actorId: input.actorId,
+      });
+    }
+    return id;
+  }
+
+  async transition(
+    auth: AuthContext,
+    id: string,
+    key: string,
+    input: AnomalyTransitionInput,
+    now: Date,
+  ) {
+    const current = await this.get(auth, id);
+    if (!current.editable) throw forbidden();
+    if (key === 'regulariser' && input.resolution === undefined)
+      throw conflict('RESOLUTION_REQUIRED');
+    await this.workflow.apply({
+      def: CYCLE_ANOMALIE,
+      table: 'anomalies',
+      id,
+      key,
+      auth,
+      now,
+      ruleInputs: () => ({}),
+      effects: async (tx) => {
+        if (input.resolution !== undefined)
+          await tx.query('UPDATE anomalies SET resolution = $2 WHERE id = $1', [
+            id,
+            input.resolution,
+          ]);
+      },
+    });
+    return this.get(auth, id);
+  }
+}

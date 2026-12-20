@@ -1,0 +1,58 @@
+/**
+ * Aide contextuelle : un sujet par écran, avec le texte d'aide et les rôles concernés. Les textes
+ * sont servis par l'API (jamais d'invention de l'assistant sur les droits : il reçoit ces sujets).
+ */
+export interface HelpTopic {
+  key: string;
+  screen: string;
+  title: string;
+  body: string;
+}
+
+export const HELP_TOPICS: readonly HelpTopic[] = [
+  {
+    key: 'pieces',
+    screen: 'pieces',
+    title: 'Pièces comptables',
+    body: 'Déposez chaque pièce (facture, relevé bancaire, justificatif) au format PDF, PNG ou JPEG de 20 Mo au plus. Une nouvelle version remplace la précédente sans l’effacer. Le texte est reconnu par l’IA configurée du cabinet.',
+  },
+  {
+    key: 'recherche',
+    screen: 'recherche',
+    title: 'Recherche dans les documents',
+    body: 'La recherche porte sur le nom des documents et sur leur texte reconnu ; seuls les documents des dossiers que vous voyez sont proposés.',
+  },
+  {
+    key: 'ecritures',
+    screen: 'ecritures',
+    title: 'Écritures à contrôler',
+    body: 'Saisissez une écriture ou importez un fichier CSV (séparateur point-virgule : journal, libellé, montant, date). Un écart de rapprochement crée une anomalie, majeure au-delà de 1 000 euros.',
+  },
+  {
+    key: 'anomalies',
+    screen: 'anomalies',
+    title: 'Anomalies',
+    body: 'Prenez en charge une anomalie, puis régularisez-la en indiquant la résolution. Une anomalie majeure bloque la validation de la révision du dossier tant qu’elle reste ouverte.',
+  },
+  {
+    key: 'controles',
+    screen: 'controles',
+    title: 'Contrôles qualité',
+    body: 'Enregistrez le résultat du contrôle d’un dossier puis générez le compte rendu en PDF, déposé dans la GED.',
+  },
+  {
+    key: 'tableaux_de_bord',
+    screen: 'tableaux-de-bord',
+    title: 'Tableaux de bord',
+    body: 'Les indicateurs passent à l’alerte puis au critique selon les seuils du modèle. Les valeurs sont calculées à partir de l’historique des circuits.',
+  },
+  {
+    key: 'rgpd',
+    screen: 'rgpd',
+    title: 'Droits des personnes',
+    body: 'Exportez ou effacez les données d’une personne à partir de son courriel. L’effacement est définitif ; les pièces comptables et le journal sont conservés pour des raisons légales.',
+  },
+];
+
+export const topicOf = (key: string): HelpTopic | undefined =>
+  HELP_TOPICS.find((topic) => topic.key === key);

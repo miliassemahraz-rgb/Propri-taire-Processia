@@ -1,0 +1,352 @@
+import { randomUUID } from 'node:crypto';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import type { Readable } from 'node:stream';
+import { AccessService } from '../access/access.service.js';
+import { flagsOf } from '../access/records.js';
+import { loadScoped, stripFlags, type ScopedSpec } from '../access/scoped.js';
+import { permits } from '../access/rights.js';
+import { AiService } from '../ai/ai.service.js';
+import { AuditService } from '../audit/audit.service.js';
+import type { AuthContext } from '../auth/auth-context.js';
+import { sha256Hex } from '../auth/crypto.js';
+import { badRequest, conflict, forbidden, notFound } from '../common/errors.js';
+import { DbService } from '../db/db.service.js';
+import { StorageService } from '../documents/storage.service.js';
+import { documentTypeOf, type GedEntity } from './registry.js';
+
+export interface GedDocument {
+  id: string;
+  entity: GedEntity;
+  entity_id: string;
+  file_id: string;
+  type_key: string;
+  name: string;
+  version: number;
+  mime_type: string;
+  size_bytes: string;
+  classification: string;
+  ocr_status: 'none' | 'done' | 'failed';
+  ocr_provider: string | null;
+  created_at: Date;
+  uploaded_by_name: string | null;
+}
+
+export interface UploadedFile {
+  originalname: string;
+  mimetype: string;
+  buffer: Buffer;
+}
+
+const COLUMNS = `d.id, d.entity, d.entity_id, d.file_id, d.type_key, d.name, d.version, d.mime_type,
+  d.size_bytes::text, d.classification, d.ocr_status, d.ocr_provider, d.created_at, u.display_name AS uploaded_by_name`;
+
+/** Table du parent de chaque type de document : seul l'accès au parent ouvre l'accès au document. */
+const PARENTS: Record<GedEntity, ScopedSpec> = {
+  piece: { entity: 'piece', from: 'pieces t', columns: 't.id, t.file_id', orderBy: 't.id' },
+  relance: { entity: 'relance', from: 'reminders t', columns: 't.id, t.file_id', orderBy: 't.id' },
+  controle_qualite: {
+    entity: 'controle_qualite',
+    from: 'quality_controls t',
+    columns: 't.id, t.file_id',
+    orderBy: 't.id',
+  },
+};
+
+const TABLES: Record<GedEntity, string> = {
+  piece: 'pieces',
+  relance: 'reminders',
+  controle_qualite: 'quality_controls',
+};
+
+export interface GedHit {
+  id: string;
+  entity: GedEntity;
+  entity_id: string;
+  name: string;
+  version: number;
+  classification: string;
+  dossier_label: string;
+  excerpt: string;
+}
+
+// eslint-disable-next-line no-control-regex
+const FORBIDDEN_NAME_CHARS = /[\u0000-\u001f\u007f"<>|:*?]/g;
+
+/** Nom de fichier assaini : pas de chemin, pas de caractères de contrôle, longueur bornée. */
+export function sanitizeFileName(name: string): string {
+  const base = name.split(/[\\/]/).pop() ?? '';
+  return base.replace(FORBIDDEN_NAME_CHARS, '_').trim().slice(0, 180);
+}
+
+/** Texte reconnu conservé au plus (le reste n'est pas indexé). */
+const OCR_MAX_CHARS = 200_000;
+
+/**
+ * GED : stockage, classement, versions, recherche plein texte et OCR par l'IA configurée du client.
+ * Un document n'est visible que si l'enregistrement parent (pièce, relance, contrôle) l'est.
+ */
+// @model app_document_type:piece_comptable
+@Injectable()
+export class GedService {
+  private readonly logger = new Logger(GedService.name);
+
+  constructor(
+    @Inject(DbService) private readonly db: DbService,
+    @Inject(AccessService) private readonly access: AccessService,
+    @Inject(StorageService) private readonly storage: StorageService,
+    @Inject(AiService) private readonly ai: AiService,
+    @Inject(AuditService) private readonly audit: AuditService,
+  ) {}
+
+  /** Parent visible (sinon 404) ; renvoie son dossier et les droits de la personne sur lui. */
+  async parent(auth: AuthContext, entity: GedEntity, id: string) {
+    const { rights, rows } = await loadScoped<{ id: string; file_id: string }>(
+      this.db,
+      this.access,
+      auth,
+      PARENTS[entity],
+      { id },
+    );
+    const row = rows[0];
+    if (row === undefined) throw notFound();
+    return { fileId: row.file_id, rights, flags: flagsOf(row) };
+  }
+
+  /**
+   * Dépose un document (première version ou nouvelle version). Le type, les formats, la taille et les
+   * rôles déposants viennent du modèle ; la reconnaissance du texte passe par l'IA configurée.
+   */
+  async addVersion(
+    auth: AuthContext,
+    entity: GedEntity,
+    entityId: string,
+    file: UploadedFile,
+    mode: 'create' | 'update',
+    scope?: { fileId: string },
+  ): Promise<GedDocument> {
+    const def = documentTypeOf(entity);
+    if (def === undefined) throw badRequest('UNKNOWN_DOCUMENT_TYPE');
+    if (!def.uploadRoles.some((role) => auth.roles.includes(role))) throw forbidden();
+    const known = scope === undefined ? await this.parent(auth, entity, entityId) : null;
+    if (known !== null && !permits(known.rights, mode, known.flags)) throw forbidden();
+    const fileId = scope?.fileId ?? known?.fileId ?? '';
+    const name = sanitizeFileName(file.originalname);
+    if (name === '') throw badRequest('INVALID_FILE_NAME');
+    if (!def.acceptedMimes.includes(file.mimetype)) throw badRequest('FILE_TYPE_NOT_ALLOWED');
+    if (file.buffer.length === 0) throw badRequest('FILE_EMPTY');
+    if (file.buffer.length > def.maxSizeMb * 1024 * 1024) throw badRequest('FILE_TOO_LARGE');
+    const existing = await this.db.one<{ n: number }>(
+      'SELECT count(*)::int AS n FROM ged_documents WHERE entity = $1 AND entity_id = $2',
+      [entity, entityId],
+    );
+    if ((existing?.n ?? 0) > 0 && !def.versioned) throw conflict('DOCUMENT_NOT_VERSIONED');
+    const key = `ged/${fileId}/${randomUUID()}`;
+    await this.storage.put(key, file.buffer, file.mimetype);
+    let id: string;
+    try {
+      const row = await this.db.one<{ id: string }>(
+        `INSERT INTO ged_documents (entity, entity_id, file_id, type_key, name, version, mime_type, size_bytes,
+           sha256, storage_key, classification, uploaded_by)
+         VALUES ($1, $2, $3, $4, $5,
+           COALESCE((SELECT max(version) FROM ged_documents WHERE entity = $1 AND entity_id = $2), 0) + 1,
+           $6, $7, $8, $9, $10, $11) RETURNING id`,
+        [
+          entity,
+          entityId,
+          fileId,
+          def.key,
+          name,
+          file.mimetype,
+          file.buffer.length,
+          sha256Hex(file.buffer),
+          key,
+          def.classification.join('/'),
+          auth.userId,
+        ],
+      );
+      id = row?.id as string;
+    } catch (error) {
+      await this.storage.deletePrefix(key);
+      if ((error as { code?: string }).code === '23505')
+        throw conflict('DOCUMENT_VERSION_CONFLICT');
+      throw error;
+    }
+    await this.audit.record({
+      actorId: auth.userId,
+      action: 'ged.uploaded',
+      entityType: 'document',
+      entityId: id,
+      details: { type: def.key, size: file.buffer.length },
+    });
+    if (def.ocr) await this.recognize(id, file, auth.userId);
+    return (await this.document(id)) as GedDocument;
+  }
+
+  /**
+   * Reconnaissance du texte par l'IA configurée du client. Un échec n'empêche pas le dépôt : le
+   * document reste sans texte (`failed`) et la reconnaissance se relance. Le texte n'est jamais journalisé.
+   */
+  private async recognize(id: string, file: UploadedFile, actorId: string | null): Promise<void> {
+    try {
+      const text = await this.ai.recognize({
+        fileName: file.originalname,
+        mimeType: file.mimetype,
+        data: file.buffer,
+      });
+      await this.db.query(
+        `UPDATE ged_documents SET ocr_status = 'done', ocr_provider = $2, ocr_text = $3, ocr_at = now() WHERE id = $1`,
+        [id, this.ai.provider, text.slice(0, OCR_MAX_CHARS)],
+      );
+      await this.audit.record({
+        actorId,
+        action: 'ged.ocr',
+        entityType: 'document',
+        entityId: id,
+        details: { provider: this.ai.provider, characters: Math.min(text.length, OCR_MAX_CHARS) },
+      });
+    } catch (error) {
+      const code = (error as { code?: string }).code ?? 'AI_ERROR';
+      this.logger.warn(`OCR en échec (${code}) pour le document ${id}`);
+      await this.db.query(
+        `UPDATE ged_documents SET ocr_status = 'failed', ocr_provider = $2 WHERE id = $1`,
+        [id, this.ai.provider],
+      );
+      await this.audit.record({
+        actorId,
+        action: 'ged.ocr_failed',
+        entityType: 'document',
+        entityId: id,
+        details: { provider: this.ai.provider, code },
+      });
+    }
+  }
+
+  /** Relance la reconnaissance du texte d'un document (OCR en échec ou fournisseur changé). */
+  async retryOcr(auth: AuthContext, id: string): Promise<GedDocument> {
+    const found = await this.access_(auth, id, 'update');
+    const def = documentTypeOf(found.entity);
+    if (def?.ocr !== true) throw badRequest('OCR_NOT_APPLICABLE');
+    const row = await this.db.one<{ storage_key: string; name: string; mime_type: string }>(
+      'SELECT storage_key, name, mime_type FROM ged_documents WHERE id = $1',
+      [id],
+    );
+    if (row === undefined) throw notFound();
+    const chunks: Buffer[] = [];
+    for await (const chunk of await this.storage.get(row.storage_key))
+      chunks.push(Buffer.from(chunk as Buffer));
+    await this.recognize(
+      id,
+      { originalname: row.name, mimetype: row.mime_type, buffer: Buffer.concat(chunks) },
+      auth.userId,
+    );
+    return (await this.document(id)) as GedDocument;
+  }
+
+  async document(id: string): Promise<GedDocument | undefined> {
+    return this.db.one<GedDocument>(
+      `SELECT ${COLUMNS} FROM ged_documents d LEFT JOIN users u ON u.id = d.uploaded_by WHERE d.id = $1`,
+      [id],
+    );
+  }
+
+  /** Versions d'un parent visible, de la plus récente à la plus ancienne. */
+  async versions(auth: AuthContext, entity: GedEntity, entityId: string): Promise<GedDocument[]> {
+    await this.parent(auth, entity, entityId);
+    return this.db.query<GedDocument>(
+      `SELECT ${COLUMNS} FROM ged_documents d LEFT JOIN users u ON u.id = d.uploaded_by
+       WHERE d.entity = $1 AND d.entity_id = $2 ORDER BY d.version DESC`,
+      [entity, entityId],
+    );
+  }
+
+  /** Droit `read` ou `update` sur le parent du document ; sinon 404 (jamais 403 pour un document invisible). */
+  private async access_(auth: AuthContext, id: string, mode: 'read' | 'update') {
+    const found = await this.db.one<{ entity: GedEntity; entity_id: string }>(
+      'SELECT entity, entity_id FROM ged_documents WHERE id = $1',
+      [id],
+    );
+    if (found === undefined) throw notFound();
+    const parent = await this.parent(auth, found.entity, found.entity_id);
+    if (!permits(parent.rights, mode, parent.flags)) {
+      if (mode === 'read' && permits(parent.rights, 'update', parent.flags)) return found;
+      throw forbidden();
+    }
+    return found;
+  }
+
+  async download(
+    auth: AuthContext,
+    id: string,
+  ): Promise<{ stream: Readable; name: string; mimeType: string; size: number }> {
+    await this.access_(auth, id, 'read');
+    const row = await this.db.one<{
+      name: string;
+      mime_type: string;
+      size_bytes: string;
+      storage_key: string;
+    }>('SELECT name, mime_type, size_bytes::text, storage_key FROM ged_documents WHERE id = $1', [
+      id,
+    ]);
+    if (row === undefined) throw notFound();
+    await this.audit.record({
+      actorId: auth.userId,
+      action: 'ged.downloaded',
+      entityType: 'document',
+      entityId: id,
+    });
+    return {
+      stream: await this.storage.get(row.storage_key),
+      name: row.name,
+      mimeType: row.mime_type,
+      size: Number(row.size_bytes),
+    };
+  }
+
+  /** Supprime les documents (lignes et objets S3) d'un parent. */
+  async removeAll(entity: GedEntity, entityId: string): Promise<number> {
+    const rows = await this.db.query<{ storage_key: string }>(
+      'DELETE FROM ged_documents WHERE entity = $1 AND entity_id = $2 RETURNING storage_key',
+      [entity, entityId],
+    );
+    for (const row of rows) await this.storage.deletePrefix(row.storage_key);
+    return rows.length;
+  }
+
+  /**
+   * Recherche plein texte (nom et texte reconnu) dans les documents courants des enregistrements
+   * visibles de la personne. La requête est une chaîne simple (`plainto_tsquery`).
+   */
+  async search(auth: AuthContext, query: string, limit = 50): Promise<GedHit[]> {
+    const text = query.trim();
+    if (text === '') return [];
+    const results: GedHit[] = [];
+    for (const entity of Object.keys(PARENTS) as GedEntity[]) {
+      const spec = PARENTS[entity];
+      const { rows } = await loadScoped<GedHit & { id: string }>(
+        this.db,
+        this.access,
+        auth,
+        {
+          entity: spec.entity,
+          from: `${TABLES[entity]} t
+            JOIN ged_documents d ON d.entity = '${entity}' AND d.entity_id = t.id
+              AND d.version = (SELECT max(version) FROM ged_documents x WHERE x.entity = d.entity AND x.entity_id = d.entity_id)
+            JOIN client_files f ON f.id = t.file_id JOIN client_accounts c ON c.id = f.client_id`,
+          columns: `d.id, d.entity, d.entity_id, d.name, d.version, d.classification,
+            c.raison_sociale || ' ' || f.exercice::text AS dossier_label,
+            ts_headline('french', coalesce(d.ocr_text, d.name), plainto_tsquery('french', $2),
+              'MaxFragments=1, MaxWords=18, MinWords=4') AS excerpt`,
+          orderBy: 'd.created_at DESC, d.id',
+        },
+        {
+          extra: {
+            sql: `to_tsvector('french', d.name || ' ' || coalesce(d.ocr_text, '')) @@ plainto_tsquery('french', $2)`,
+            params: [text],
+          },
+        },
+      );
+      results.push(...rows.map((row) => stripFlags(row)));
+    }
+    return results.slice(0, limit);
+  }
+}

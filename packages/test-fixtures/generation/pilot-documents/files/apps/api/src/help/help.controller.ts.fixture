@@ -1,0 +1,34 @@
+import { Body, Controller, Get, HttpCode, Inject, Post, Req } from '@nestjs/common';
+import { z } from 'zod';
+import { authOf, type AuthedRequest } from '../auth/auth-context.js';
+import { parse } from '../common/validate.js';
+import { Can } from '../policy/decorators.js';
+import { HelpService } from './help.service.js';
+
+const askSchema = z.object({
+  question: z.string().trim().min(1).max(500),
+  topic: z
+    .string()
+    .regex(/^[a-z_]+$/)
+    .max(40)
+    .optional(),
+});
+
+@Controller('help')
+export class HelpController {
+  constructor(@Inject(HelpService) private readonly help: HelpService) {}
+
+  @Get('topics')
+  @Can('help.read')
+  topics() {
+    return { topics: this.help.topics() };
+  }
+
+  @Post('ask')
+  @Can('assistant.ask')
+  @HttpCode(200)
+  ask(@Req() request: AuthedRequest, @Body() body: unknown) {
+    const input = parse(askSchema, body);
+    return this.help.ask(authOf(request), input.question, input.topic);
+  }
+}

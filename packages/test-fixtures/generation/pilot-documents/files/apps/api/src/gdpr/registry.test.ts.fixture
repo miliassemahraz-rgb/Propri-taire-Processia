@@ -1,0 +1,19 @@
+import { describe, expect, it } from 'vitest';
+import { REGISTER_SHEETS, RETENTIONS } from './registry.js';
+
+describe('conservation et registre', () => {
+  it('reprend les quatre durées du modèle', () => {
+    expect(RETENTIONS.map((r) => [r.key, r.months, r.onExpiry])).toEqual([
+      ['ret_01', 60, 'anonymise'],
+      ['ret_02', 120, 'archive'],
+      ['ret_03', 60, 'delete'],
+      ['ret_04', 120, 'archive'],
+    ]);
+  });
+
+  it('chaque fiche de registre renvoie à une durée existante', () => {
+    for (const sheet of REGISTER_SHEETS) {
+      expect(RETENTIONS.some((r) => r.key === sheet.retention)).toBe(true);
+    }
+  });
+});
