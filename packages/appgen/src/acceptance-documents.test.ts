@@ -245,6 +245,23 @@ describe('WP-36 : documents, indicateurs, conservation et aide du pilote', () =>
     );
   }, 180_000);
 
+  it('la conformité détecte un format de document, un état d’indicateur ou une action de conservation absents', async () => {
+    const { workspace } = await generateAll();
+    const files = (await workspace.snapshot()) as Map<string, string>;
+    const without = (path: string, pattern: RegExp) => {
+      const copy = new Map(files);
+      const content = copy.get(path) ?? '';
+      expect(content).toMatch(pattern);
+      copy.set(path, content.replace(pattern, 'x'));
+      return checkConformity(copy, model, { scenarios: true });
+    };
+    const mime = without('apps/api/src/ged/registry.ts', /application\/pdf/g);
+    expect(mime.findings.map((f) => f.code)).toContain('DOCUMENT_MIME_MISSING');
+    const retention = without('apps/api/src/gdpr/registry.ts', /'anonymise'/g);
+    expect(retention.findings.map((f) => f.code)).toContain('RETENTION_ACTION_MISSING');
+    expect(checkConformity(files, model, { scenarios: true }).findings).toEqual([]);
+  }, 120_000);
+
   it('génération incrémentale : seules les tâches de WP-36 sont rejouées sur l’application de WP-35', async () => {
     const workspace = await open();
     // 1. L'application de WP-35 (le modèle antérieur porte déjà les éléments de WP-36).
