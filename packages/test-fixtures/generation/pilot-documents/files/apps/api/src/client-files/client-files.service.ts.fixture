@@ -354,7 +354,7 @@ export class ClientFilesService {
     // Les pièces manquantes se comptent dans la GED (PO-432) ; la saisie du client de l'API est ignorée.
     const missing = key === 'completer_collecte' ? (await this.pieces.missingTypes(id)).length : 0;
     // Une exception « anomalie majeure » ouverte bloque le passage en contrôle (circuit d'exception).
-    if (key === 'valider_revision' && (await this.exceptions.blocking(id, 'revision')))
+    if (key === 'valider_revision' && (await this.exceptions.blocking(id, key)))
       throw conflict('EXCEPTION_OPEN');
     const producer =
       key === 'valider_revision'

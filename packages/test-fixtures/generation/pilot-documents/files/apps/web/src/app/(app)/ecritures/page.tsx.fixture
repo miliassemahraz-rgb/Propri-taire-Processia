@@ -1,0 +1,244 @@
+'use client';
+
+// @model app_screen:ecriture_liste
+// @model app_screen:ecriture_formulaire
+import Link from 'next/link';
+import { useState, type FormEvent } from 'react';
+import {
+  Badge,
+  Button,
+  DataTable,
+  Loading,
+  Message,
+  PageHeading,
+  SelectField,
+  TextAreaField,
+  TextField,
+} from '../../../components/ui';
+import { t, tDynamic } from '../../../i18n';
+import { api, ApiError, errorText } from '../../../lib/api';
+import { formatDate } from '../../../lib/format';
+import { useSession } from '../../../lib/session';
+import { useApiData } from '../../../lib/use-api-data';
+
+interface Row {
+  id: string;
+  dossier_label?: string;
+  journal?: string;
+  libelle?: string;
+  montant?: string;
+  date_ecriture?: string;
+  statut_rapprochement?: string;
+}
+
+const JOURNAUX = ['achats', 'ventes', 'banque', 'od'] as const;
+
+export default function EcrituresPage() {
+  const { can } = useSession();
+  const list = useApiData<{ ecritures: Row[] }>('/ecritures');
+  const files = useApiData<{
+    files: { id: string; client_name?: string; exercice?: number; state: string }[];
+  }>(can('ecriture.create') ? '/client-files' : null);
+  const [dossier, setDossier] = useState('');
+  const [journal, setJournal] = useState('banque');
+  const [libelle, setLibelle] = useState('');
+  const [montant, setMontant] = useState('');
+  const [date, setDate] = useState('');
+  const [csv, setCsv] = useState('');
+  const [error, setError] = useState<string | undefined>();
+  const [info, setInfo] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+
+  const options = (files.data?.files ?? [])
+    .filter((row) => row.state !== 'clos')
+    .map((row) => (
+      <option key={row.id} value={row.id}>
+        {`${row.client_name ?? ''} ${row.exercice ?? ''}`.trim()}
+      </option>
+    ));
+
+  async function submit(event: FormEvent, action: () => Promise<string>): Promise<void> {
+    event.preventDefault();
+    setBusy(true);
+    setError(undefined);
+    setInfo(undefined);
+    try {
+      setInfo(await action());
+      list.reload();
+    } catch (caught) {
+      const details = caught instanceof ApiError ? caught.details : undefined;
+      setError(
+        details?.['line'] === undefined
+          ? errorText(caught)
+          : `${errorText(caught)} ${t('business.ecritures.csvLine', {
+              line: String(details['line']),
+              field: String(details['field']),
+            })}`,
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <title>{t('business.ecritures.title')}</title>
+      <PageHeading>{t('business.ecritures.title')}</PageHeading>
+      {list.error === undefined ? null : <Message kind="error">{errorText(list.error)}</Message>}
+      {list.loading && list.data === undefined ? <Loading /> : null}
+      {list.data === undefined ? null : list.data.ecritures.length === 0 ? (
+        <p>{t('common.empty')}</p>
+      ) : (
+        <DataTable
+          caption={t('business.ecritures.caption')}
+          head={[
+            t('business.ecritures.dossier'),
+            t('business.ecritures.journal'),
+            t('business.ecritures.libelle'),
+            t('business.ecritures.montant'),
+            t('business.ecritures.date'),
+            t('business.ecritures.statut'),
+          ]}
+        >
+          {list.data.ecritures.map((row) => (
+            <tr key={row.id}>
+              <td>
+                <Link href={`/ecritures/${row.id}`}>{row.dossier_label ?? row.id}</Link>
+              </td>
+              <td>{tDynamic('business.ecritures.journaux', row.journal ?? '', 'common.none')}</td>
+              <td>{row.libelle}</td>
+              <td>{row.montant}</td>
+              <td>{row.date_ecriture === undefined ? '' : formatDate(row.date_ecriture)}</td>
+              <td>
+                <Badge tone={row.statut_rapprochement === 'ecart' ? 'warn' : 'ok'}>
+                  {tDynamic(
+                    'business.ecritures.statuts',
+                    row.statut_rapprochement ?? '',
+                    'common.none',
+                  )}
+                </Badge>
+              </td>
+            </tr>
+          ))}
+        </DataTable>
+      )}
+      {error === undefined ? null : <Message kind="error">{error}</Message>}
+      {info === undefined ? null : <Message kind="success">{info}</Message>}
+      {can('ecriture.create') ? (
+        <section className="panel" aria-labelledby="new-ecriture">
+          <h2 id="new-ecriture">{t('business.ecritures.newTitle')}</h2>
+          <form
+            onSubmit={(event) =>
+              void submit(event, async () => {
+                await api('/ecritures', {
+                  method: 'POST',
+                  body: {
+                    dossier,
+                    journal,
+                    libelle,
+                    montant: Number(montant.replace(',', '.')),
+                    date_ecriture: date,
+                  },
+                });
+                return t('business.ecritures.created');
+              })
+            }
+            noValidate
+          >
+            <SelectField
+              label={t('business.ecritures.dossier')}
+              value={dossier}
+              onChange={(event) => setDossier(event.target.value)}
+              required
+            >
+              <option value="">{t('business.choose')}</option>
+              {options}
+            </SelectField>
+            <SelectField
+              label={t('business.ecritures.journal')}
+              value={journal}
+              onChange={(event) => setJournal(event.target.value)}
+            >
+              {JOURNAUX.map((value) => (
+                <option key={value} value={value}>
+                  {t(
+                    `business.ecritures.journaux.${value}` as 'business.ecritures.journaux.achats',
+                  )}
+                </option>
+              ))}
+            </SelectField>
+            <TextField
+              label={t('business.ecritures.libelle')}
+              value={libelle}
+              onChange={(event) => setLibelle(event.target.value)}
+              required
+            />
+            <TextField
+              label={t('business.ecritures.montant')}
+              inputMode="decimal"
+              value={montant}
+              onChange={(event) => setMontant(event.target.value)}
+              required
+            />
+            <TextField
+              label={t('business.ecritures.date')}
+              type="date"
+              value={date}
+              onChange={(event) => setDate(event.target.value)}
+              required
+            />
+            <TextField
+              label={t('business.ecritures.statut')}
+              value={t('business.ecritures.statuts.a_rapprocher')}
+              readOnly
+            />
+            <Button type="submit" busy={busy}>
+              {t('common.create')}
+            </Button>
+          </form>
+        </section>
+      ) : null}
+      {can('ecriture.import') ? (
+        <section className="panel" aria-labelledby="import-ecritures">
+          <h2 id="import-ecritures">{t('business.ecritures.importTitle')}</h2>
+          <form
+            onSubmit={(event) =>
+              void submit(event, async () => {
+                const result = await api<{ imported: number; anomalies: number }>(
+                  '/ecritures/import',
+                  { method: 'POST', body: { dossier, csv } },
+                );
+                return t('business.ecritures.imported', {
+                  imported: result.imported,
+                  anomalies: result.anomalies,
+                });
+              })
+            }
+            noValidate
+          >
+            <SelectField
+              label={t('business.ecritures.dossier')}
+              value={dossier}
+              onChange={(event) => setDossier(event.target.value)}
+              required
+            >
+              <option value="">{t('business.choose')}</option>
+              {options}
+            </SelectField>
+            <TextAreaField
+              label={t('business.ecritures.importCsv')}
+              hint={t('business.ecritures.importHint')}
+              rows={6}
+              value={csv}
+              onChange={(event) => setCsv(event.target.value)}
+              required
+            />
+            <Button type="submit" busy={busy}>
+              {t('business.ecritures.importAction')}
+            </Button>
+          </form>
+        </section>
+      ) : null}
+    </>
+  );
+}

@@ -1,0 +1,85 @@
+'use client';
+
+import { usePathname } from 'next/navigation';
+import { useState, type FormEvent } from 'react';
+import { t, tDynamic } from '../i18n';
+import { api, errorText } from '../lib/api';
+import { useSession } from '../lib/session';
+import { useApiData } from '../lib/use-api-data';
+import { Button, Message, TextField } from './ui';
+
+interface Topic {
+  key: string;
+  screen: string;
+  body: string;
+}
+
+/** Sujet d'aide d'une page : premier segment de l'adresse, sinon aucun. */
+function screenOf(pathname: string): string {
+  const segment = pathname.split('/')[1] ?? '';
+  if (segment === 'indicateurs') return 'tableaux-de-bord';
+  if (segment === 'droits-personnes') return 'rgpd';
+  return segment;
+}
+
+/** Aide contextuelle de la page et assistant (IA configurée du cabinet), repliés par défaut. */
+export function HelpPanel() {
+  const { can } = useSession();
+  const pathname = usePathname();
+  const topics = useApiData<{ topics: Topic[] }>(can('help.read') ? '/help/topics' : null);
+  const [question, setQuestion] = useState('');
+  const [answer, setAnswer] = useState<{ text: string; provider: string } | undefined>();
+  const [error, setError] = useState<string | undefined>();
+  const topic = topics.data?.topics.find((row) => row.screen === screenOf(pathname));
+  if (!can('help.read')) return null;
+
+  async function ask(event: FormEvent): Promise<void> {
+    event.preventDefault();
+    setError(undefined);
+    try {
+      const result = await api<{ answer: string; provider: string }>('/help/ask', {
+        method: 'POST',
+        body: { question, ...(topic === undefined ? {} : { topic: topic.key }) },
+      });
+      setAnswer({ text: result.answer, provider: result.provider });
+    } catch (caught) {
+      setError(errorText(caught));
+    }
+  }
+
+  return (
+    <aside aria-label={t('business.help.title')} className="panel">
+      <details>
+        <summary>{t('business.help.summary')}</summary>
+        {topic === undefined ? (
+          <p>{t('business.help.none')}</p>
+        ) : (
+          <>
+            <h2>{tDynamic('business.help.topics', topic.key, 'business.help.title')}</h2>
+            <p data-testid="help-body">{topic.body}</p>
+          </>
+        )}
+        {can('assistant.ask') ? (
+          <form onSubmit={(event) => void ask(event)} noValidate>
+            <h2>{t('business.help.assistantTitle')}</h2>
+            <TextField
+              label={t('business.help.question')}
+              value={question}
+              onChange={(event) => setQuestion(event.target.value)}
+              required
+            />
+            <Button type="submit">{t('business.help.ask')}</Button>
+          </form>
+        ) : null}
+        {error === undefined ? null : <Message kind="error">{error}</Message>}
+        {answer === undefined ? null : (
+          <div role="status">
+            <h3>{t('business.help.answer')}</h3>
+            <p data-testid="assistant-answer">{answer.text}</p>
+            <p className="hint">{t('business.help.provider', { provider: answer.provider })}</p>
+          </div>
+        )}
+      </details>
+    </aside>
+  );
+}

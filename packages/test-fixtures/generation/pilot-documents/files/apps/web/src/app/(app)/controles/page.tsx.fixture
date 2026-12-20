@@ -1,0 +1,139 @@
+'use client';
+
+// @model app_screen:controle_qualite_liste
+// @model app_screen:controle_qualite_formulaire
+import Link from 'next/link';
+import { useState, type FormEvent } from 'react';
+import {
+  Badge,
+  Button,
+  DataTable,
+  Loading,
+  Message,
+  PageHeading,
+  SelectField,
+  TextField,
+} from '../../../components/ui';
+import { t, tDynamic } from '../../../i18n';
+import { api, errorText } from '../../../lib/api';
+import { formatDateTime } from '../../../lib/format';
+import { useSession } from '../../../lib/session';
+import { useApiData } from '../../../lib/use-api-data';
+
+interface Row {
+  id: string;
+  dossier_label?: string;
+  resultat?: string;
+  auteur?: string | null;
+  created_at?: string;
+}
+
+export default function ControlesPage() {
+  const { can } = useSession();
+  const list = useApiData<{ controles: Row[] }>('/controles');
+  const files = useApiData<{
+    files: { id: string; client_name?: string; exercice?: number; state: string }[];
+  }>(can('controle_qualite.create') ? '/client-files' : null);
+  const [dossier, setDossier] = useState('');
+  const [resultat, setResultat] = useState('conforme');
+  const [remarques, setRemarques] = useState('');
+  const [error, setError] = useState<string | undefined>();
+  const [created, setCreated] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  async function create(event: FormEvent): Promise<void> {
+    event.preventDefault();
+    setBusy(true);
+    setError(undefined);
+    setCreated(false);
+    try {
+      await api('/controles', {
+        method: 'POST',
+        body: { dossier, resultat, ...(remarques === '' ? {} : { remarques }) },
+      });
+      setCreated(true);
+      list.reload();
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <title>{t('business.controles.title')}</title>
+      <PageHeading>{t('business.controles.title')}</PageHeading>
+      {list.error === undefined ? null : <Message kind="error">{errorText(list.error)}</Message>}
+      {list.loading && list.data === undefined ? <Loading /> : null}
+      {list.data === undefined ? null : list.data.controles.length === 0 ? (
+        <p>{t('common.empty')}</p>
+      ) : (
+        <DataTable
+          caption={t('business.controles.caption')}
+          head={[
+            t('business.controles.dossier'),
+            t('business.controles.resultat'),
+            t('business.controles.auteur'),
+            t('common.date'),
+          ]}
+        >
+          {list.data.controles.map((row) => (
+            <tr key={row.id}>
+              <td>
+                <Link href={`/controles/${row.id}`}>{row.dossier_label ?? row.id}</Link>
+              </td>
+              <td>
+                <Badge tone={row.resultat === 'conforme' ? 'ok' : 'warn'}>
+                  {tDynamic('business.controles.resultats', row.resultat ?? '', 'common.none')}
+                </Badge>
+              </td>
+              <td>{row.auteur ?? t('common.none')}</td>
+              <td>{row.created_at === undefined ? '' : formatDateTime(row.created_at)}</td>
+            </tr>
+          ))}
+        </DataTable>
+      )}
+      {can('controle_qualite.create') ? (
+        <section className="panel" aria-labelledby="new-controle">
+          <h2 id="new-controle">{t('business.controles.newTitle')}</h2>
+          {error === undefined ? null : <Message kind="error">{error}</Message>}
+          {created ? <Message kind="success">{t('business.controles.created')}</Message> : null}
+          <form onSubmit={(event) => void create(event)} noValidate>
+            <SelectField
+              label={t('business.controles.dossier')}
+              value={dossier}
+              onChange={(event) => setDossier(event.target.value)}
+              required
+            >
+              <option value="">{t('business.choose')}</option>
+              {(files.data?.files ?? [])
+                .filter((row) => row.state !== 'clos')
+                .map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {`${row.client_name ?? ''} ${row.exercice ?? ''}`.trim()}
+                  </option>
+                ))}
+            </SelectField>
+            <SelectField
+              label={t('business.controles.resultat')}
+              value={resultat}
+              onChange={(event) => setResultat(event.target.value)}
+            >
+              <option value="conforme">{t('business.controles.resultats.conforme')}</option>
+              <option value="non_conforme">{t('business.controles.resultats.non_conforme')}</option>
+            </SelectField>
+            <TextField
+              label={t('business.controles.remarques')}
+              value={remarques}
+              onChange={(event) => setRemarques(event.target.value)}
+            />
+            <Button type="submit" busy={busy}>
+              {t('common.create')}
+            </Button>
+          </form>
+        </section>
+      ) : null}
+    </>
+  );
+}

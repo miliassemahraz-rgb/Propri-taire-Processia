@@ -1,0 +1,11 @@
+'use client';
+
+// @model app_screen:tableau_de_bord_relances
+import { IndicatorDashboard } from '../../../../components/indicator-dashboard';
+import { t } from '../../../../i18n';
+
+const DASHBOARD = 'relances';
+
+export default function RelancesDashboardPage() {
+  return <IndicatorDashboard path={DASHBOARD} title={t('business.indicators.relancesTitle')} />;
+}

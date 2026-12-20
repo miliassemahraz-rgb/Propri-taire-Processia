@@ -118,6 +118,8 @@ export const ROLE_PERMISSIONS: Record<RoleKey, readonly Action[]> = {
     'user.read',
     'right_delegation.manage',
     'deadline.scan',
+    // Dernière étape du circuit « anomalie majeure » : le chef de mission reprend le traitement.
+    'exception.resolve',
     'indicator.read',
     'help.read',
     'assistant.ask',

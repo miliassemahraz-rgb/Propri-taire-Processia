@@ -60,6 +60,12 @@ export class AnomaliesService {
     return rows.map((row) => hideFields(stripFlags(row), rights.restrictions));
   }
 
+  /** Anomalies visibles avec leur état (liste « Mes tâches »). */
+  async visibleRows(auth: AuthContext): Promise<AnomalyRow[]> {
+    const { rows } = await loadScoped<AnomalyRow>(this.db, this.access, auth, SPEC);
+    return rows.map((row) => stripFlags(row));
+  }
+
   async get(auth: AuthContext, id: string) {
     const { rights, rows } = await loadScoped<AnomalyRow>(this.db, this.access, auth, SPEC, { id });
     const row = rows[0];

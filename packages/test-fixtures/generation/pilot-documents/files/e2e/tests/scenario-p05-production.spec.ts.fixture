@@ -1,0 +1,206 @@
+import { expect, test } from '@playwright/test';
+import { expectNoBlockingA11yViolations } from '../../checks/axe';
+import {
+  attempt,
+  DAY_MS,
+  fileInProduction,
+  get,
+  post,
+  createTeam,
+  visit,
+  type Team,
+} from './support/business';
+
+// P05 : production comptable (écritures à contrôler, anomalies, suivi par indicateurs).
+test.describe.configure({ mode: 'serial' });
+
+let team: Team;
+test.beforeAll(async () => {
+  team = await createTeam();
+});
+
+const CSV_HEADER = 'journal;libelle;montant;date_ecriture;statut_rapprochement';
+
+interface Ecritures {
+  ecritures: { id: string; statut_rapprochement: string }[];
+}
+interface Anomalies {
+  anomalies: { id: string; gravite: string; state: string; dossier: string }[];
+}
+
+test('P05 : la règle de contrôle crée une anomalie selon le seuil de l’écart', async () => {
+  const id = await fileInProduction(team);
+  const result = await post<{ imported: number; anomalies: number }>(
+    team.collab,
+    '/ecritures/import',
+    {
+      dossier: id,
+      csv: [
+        CSV_HEADER,
+        'banque;Virement faible;250,00;2027-01-10;ecart',
+        'banque;Virement élevé;2500;2027-01-11;ecart',
+        'achats;Facture rapprochée;80;2027-01-12;rapprochee',
+        'ventes;À rapprocher;120;2027-01-13;',
+      ].join('\n'),
+    },
+  );
+  expect(result).toEqual({ imported: 4, anomalies: 2 });
+  const anomalies = await get<Anomalies>(team.chef, `/anomalies?dossier=${id}`);
+  expect(anomalies.anomalies.map((row) => row.gravite).sort()).toEqual(['majeure', 'mineure']);
+  // L'anomalie majeure ouvre l'exception, qui bloque la validation de la révision (voir P06).
+  const detail = await get<{ exceptions: { exception_key: string; status: string }[] }>(
+    team.chef,
+    `/client-files/${id}`,
+  );
+  expect(
+    detail.exceptions.some(
+      (row) => row.exception_key === 'anomalie_majeure' && row.status === 'open',
+    ),
+  ).toBe(true);
+});
+
+test('P05 : un fichier CSV invalide est refusé en entier, avec la ligne en cause', async () => {
+  const id = await fileInProduction(team);
+  await post(team.collab, '/ecritures', {
+    dossier: id,
+    journal: 'banque',
+    libelle: 'Écriture saisie',
+    montant: 10,
+    date_ecriture: '2027-01-05',
+  });
+  const bad = await team.collab.api.post('/api/ecritures/import', {
+    headers: { 'x-csrf-token': team.collab.csrf },
+    data: {
+      dossier: id,
+      csv: `${CSV_HEADER}\nbanque;Ok;10;2027-01-10;\ncaisse;Secret;10;2027-01-10;`,
+    },
+  });
+  expect(bad.status()).toBe(400);
+  const body = (await bad.json()) as { code: string; details: { line: number; field: string } };
+  expect(body.code).toBe('CSV_INVALID');
+  expect(body.details).toEqual({ line: 3, field: 'journal' });
+  expect(JSON.stringify(body)).not.toContain('Secret');
+  const list = await get<Ecritures>(team.collab, `/ecritures?dossier=${id}`);
+  expect(list.ecritures).toHaveLength(1);
+});
+
+// @scenario cycle_anomalie:prendre_en_charge>regulariser
+test('P05 : le collaborateur prend en charge puis régularise une anomalie', async () => {
+  const id = await fileInProduction(team);
+  await post(team.collab, '/ecritures/import', {
+    dossier: id,
+    csv: `${CSV_HEADER}\nbanque;Écart à régulariser;300;2027-01-10;ecart`,
+  });
+  const found = (await get<Anomalies>(team.collab, `/anomalies?dossier=${id}`)).anomalies[0];
+  expect(found?.state).toBe('detectee');
+  const anomalyId = found?.id ?? '';
+  // La régularisation exige une prise en charge, puis une résolution.
+  expect(
+    (await attempt(team.collab, 'POST', `/anomalies/${anomalyId}/transitions/regulariser`, {}))
+      .status,
+  ).toBeGreaterThanOrEqual(400);
+  await post(team.collab, `/anomalies/${anomalyId}/transitions/prendre_en_charge`);
+  expect(
+    (await attempt(team.collab, 'POST', `/anomalies/${anomalyId}/transitions/regulariser`, {}))
+      .code,
+  ).toBe('RESOLUTION_REQUIRED');
+  await post(team.collab, `/anomalies/${anomalyId}/transitions/regulariser`, {
+    resolution: 'Écriture de régularisation passée',
+  });
+  const detail = await get<{ anomaly: { state: string; resolution: string }; history: unknown[] }>(
+    team.chef,
+    `/anomalies/${anomalyId}`,
+  );
+  expect(detail.anomaly).toMatchObject({
+    state: 'resolue',
+    resolution: 'Écriture de régularisation passée',
+  });
+  expect(detail.history).toHaveLength(2);
+});
+
+// @scenario cycle_anomalie:classer_sans_suite
+test('P05 : le chef de mission classe une anomalie sans suite ; l’assistant ne voit pas les écritures', async () => {
+  const id = await fileInProduction(team);
+  await post(team.collab, '/ecritures/import', {
+    dossier: id,
+    csv: `${CSV_HEADER}\nbanque;Écart toléré;120;2027-01-10;ecart`,
+  });
+  const anomalyId =
+    (await get<Anomalies>(team.chef, `/anomalies?dossier=${id}`)).anomalies[0]?.id ?? '';
+  expect(
+    (await attempt(team.collab, 'POST', `/anomalies/${anomalyId}/transitions/classer_sans_suite`))
+      .status,
+  ).toBe(403);
+  await post(team.chef, `/anomalies/${anomalyId}/transitions/classer_sans_suite`, {
+    resolution: 'Écart toléré par le chef de mission',
+  });
+  expect(
+    (await get<{ anomaly: { state: string } }>(team.chef, `/anomalies/${anomalyId}`)).anomaly.state,
+  ).toBe('resolue');
+  // Droits par objet : l'assistant n'a aucun droit sur les écritures.
+  expect((await attempt(team.assistant, 'GET', '/ecritures')).status).toBe(403);
+});
+
+test('P05 : les indicateurs reflètent le circuit et les seuils (cabinet et relances)', async () => {
+  const id = await fileInProduction(team);
+  const asOf = new Date(Date.now() + 20 * DAY_MS).toISOString();
+  const cabinet = await get<{
+    indicators: { key: string; value: number | null; level: string }[];
+  }>(team.chef, `/indicators/cabinet?asOf=${encodeURIComponent(asOf)}`);
+  expect(cabinet.indicators.map((row) => row.key)).toEqual([
+    'delai_collecte',
+    'dossiers_en_retard',
+    'taux_rejet_validation',
+    'charge_collaborateur',
+  ]);
+  const late = cabinet.indicators.find((row) => row.key === 'dossiers_en_retard');
+  expect(late?.value).toBeGreaterThanOrEqual(1);
+  expect(['ok', 'warning', 'critical']).toContain(late?.level);
+  expect(
+    cabinet.indicators.find((row) => row.key === 'charge_collaborateur')?.value,
+  ).toBeGreaterThanOrEqual(1);
+  expect(id).not.toBe('');
+  const relances = await get<{ indicators: { key: string }[] }>(
+    team.assistant,
+    '/indicators/relances',
+  );
+  expect(relances.indicators.map((row) => row.key)).toEqual([
+    'delai_reponse_client',
+    'relances_escaladees',
+  ]);
+  // Chaque indicateur est réservé à ses rôles.
+  expect((await attempt(team.assistant, 'GET', '/indicators/cabinet')).status).toBe(403);
+  expect((await attempt(team.collab, 'GET', '/indicators/cabinet')).status).toBe(403);
+});
+
+test('P05 : les écrans de production sont accessibles', async ({ page }) => {
+  const id = await fileInProduction(team);
+  await post(team.collab, '/ecritures/import', {
+    dossier: id,
+    csv: `${CSV_HEADER}\nbanque;Écart écran;400;2027-01-10;ecart`,
+  });
+  const ecriture = (await get<Ecritures>(team.collab, `/ecritures?dossier=${id}`)).ecritures[0];
+  const anomaly = (await get<Anomalies>(team.collab, `/anomalies?dossier=${id}`)).anomalies[0];
+  for (const [session, path] of [
+    [team.collab, '/ecritures'],
+    [team.collab, `/ecritures/${ecriture?.id ?? ''}`],
+    [team.collab, '/anomalies'],
+    [team.collab, `/anomalies/${anomaly?.id ?? ''}`],
+    [team.collab, '/taches'],
+    [team.chef, '/indicateurs/cabinet'],
+    [team.assistant, '/indicateurs/relances'],
+    [team.assistant, '/pieces'],
+  ] as const) {
+    await visit(page, session, path);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expectNoBlockingA11yViolations(page, path);
+  }
+  // « Mes tâches » inclut les anomalies à traiter.
+  const tasks = await get<{ tasks: { entityId: string; workflow: string }[] }>(
+    team.collab,
+    '/tasks',
+  );
+  expect(
+    tasks.tasks.some((row) => row.workflow === 'cycle_anomalie' && row.entityId === anomaly?.id),
+  ).toBe(true);
+});

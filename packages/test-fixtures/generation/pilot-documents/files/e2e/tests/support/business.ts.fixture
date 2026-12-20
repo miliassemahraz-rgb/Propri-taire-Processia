@@ -1,0 +1,259 @@
+import { expect, request, type APIRequestContext, type Page } from '@playwright/test';
+import { readAdminSecret, writeAdminSecret } from './admin-secret';
+import { totpNow } from './totp';
+
+const BASE = process.env['E2E_BASE_URL'] ?? 'http://localhost:53000';
+export const ADMIN = { email: 'admin@application.local', password: 'Motdepasse-de-dev-2026' };
+export const PASSWORD = 'Un-mot-de-passe-solide-2026';
+/** Date de référence des scénarios : l'horloge de l'API est pilotée par `asOf` (hors production). */
+export const DAY_MS = 86_400_000;
+
+export interface Session {
+  api: APIRequestContext;
+  csrf: string;
+  secret: string;
+  email: string;
+}
+
+async function json<T>(response: Awaited<ReturnType<APIRequestContext['get']>>): Promise<T> {
+  expect(response.status(), await response.text()).toBeLessThan(300);
+  return (await response.json()) as T;
+}
+
+/** Connexion complète d'une personne interne : mot de passe, puis enrôlement ou code TOTP. */
+export async function login(
+  email: string,
+  password: string,
+  knownSecret?: string,
+): Promise<Session> {
+  const api = await request.newContext({ baseURL: BASE });
+  const first = await json<{ stage: string; csrfToken: string }>(
+    await api.post('/api/auth/login', { data: { email, password } }),
+  );
+  let csrf = first.csrfToken;
+  let secret = knownSecret ?? '';
+  if (first.stage === 'totp_enrol') {
+    const enrol = await json<{ secret: string }>(
+      await api.post('/api/auth/totp/enrol', { headers: { 'x-csrf-token': csrf } }),
+    );
+    secret = enrol.secret;
+    const done = await json<{ csrfToken: string }>(
+      await api.post('/api/auth/totp/enrol/confirm', {
+        headers: { 'x-csrf-token': csrf },
+        data: { code: totpNow(secret) },
+      }),
+    );
+    csrf = done.csrfToken;
+  } else if (first.stage === 'totp_verify') {
+    const done = await json<{ csrfToken: string }>(
+      await api.post('/api/auth/totp/verify', {
+        headers: { 'x-csrf-token': csrf },
+        data: { code: totpNow(secret) },
+      }),
+    );
+    csrf = done.csrfToken;
+  }
+  return { api, csrf, secret, email };
+}
+
+export async function post<T = unknown>(
+  session: Session,
+  path: string,
+  data: unknown = {},
+): Promise<T> {
+  return json<T>(
+    await session.api.post(`/api${path}`, { headers: { 'x-csrf-token': session.csrf }, data }),
+  );
+}
+export async function patch<T = unknown>(
+  session: Session,
+  path: string,
+  data: unknown,
+): Promise<T> {
+  return json<T>(
+    await session.api.patch(`/api${path}`, { headers: { 'x-csrf-token': session.csrf }, data }),
+  );
+}
+export async function get<T = unknown>(session: Session, path: string): Promise<T> {
+  return json<T>(await session.api.get(`/api${path}`));
+}
+/** Réponse brute, pour vérifier un refus (code HTTP et code d'erreur). */
+export async function attempt(
+  session: Session,
+  method: 'GET' | 'POST',
+  path: string,
+  data: unknown = {},
+) {
+  const response =
+    method === 'GET'
+      ? await session.api.get(`/api${path}`)
+      : await session.api.post(`/api${path}`, { headers: { 'x-csrf-token': session.csrf }, data });
+  const body = (await response.json().catch(() => ({}))) as { code?: string };
+  return { status: response.status(), code: body.code };
+}
+
+export interface Team {
+  admin: Session;
+  expert: Session;
+  chef: Session;
+  collab: Session;
+  assistant: Session;
+  ids: { chef: string; collab: string; assistant: string; expert: string; client: string };
+  clientSession: Session | null;
+}
+
+let counter = 0;
+export const unique = (): string => `${Date.now().toString(36)}${(counter += 1).toString()}`;
+
+/**
+ * Connexion de l'administrateur : le secret TOTP est celui que `parcours.spec.ts` a enrôlé (fichier
+ * partagé) ; sur une base neuve, l'enrôlement se fait ici et le secret est retenu pour la suite.
+ */
+export async function adminSession(): Promise<Session> {
+  const known = readAdminSecret();
+  const session = await login(ADMIN.email, ADMIN.password, known);
+  if (known === undefined && session.secret !== '') writeAdminSecret(session.secret);
+  return session;
+}
+
+/** Crée une équipe de cabinet : un compte par rôle métier, créés par l'administrateur. */
+export async function createTeam(): Promise<Team> {
+  const admin = await adminSession();
+  const suffix = unique();
+  const make = async (role: string, label: string) => {
+    const email = `${role}.${suffix}@exemple.fr`;
+    const created = await post<{ id?: string; user?: { id: string } }>(admin, '/users', {
+      email,
+      displayName: label,
+      kind: 'internal',
+      roles: [role],
+      password: PASSWORD,
+    });
+    const id = created.user?.id ?? created.id ?? '';
+    return { id, session: await login(email, PASSWORD) };
+  };
+  const expert = await make('expert_comptable', 'Éva Expert');
+  const chef = await make('chef_de_mission', 'Charles Chef');
+  const collab = await make('collaborateur_comptable', 'Camille Collab');
+  const assistant = await make('assistant_administratif', 'Alix Assistant');
+  return {
+    admin,
+    expert: expert.session,
+    chef: chef.session,
+    collab: collab.session,
+    assistant: assistant.session,
+    ids: {
+      expert: expert.id,
+      chef: chef.id,
+      collab: collab.id,
+      assistant: assistant.id,
+      client: '',
+    },
+    clientSession: null,
+  };
+}
+
+/** SIREN valide en forme et unique par appel. */
+export function uniqueSiren(): string {
+  counter += 1;
+  return (
+    String(Date.now() % 1_000_000_000)
+      .padStart(9, '0')
+      .slice(0, 8) + String(counter % 10)
+  );
+}
+
+export async function createClient(
+  team: Team,
+  name: string,
+): Promise<{ id: string; email: string }> {
+  const email = `contact.${unique()}@exemple.fr`;
+  const client = await post<{ id: string }>(team.chef, '/clients', {
+    raison_sociale: name,
+    siren: uniqueSiren(),
+    contact_nom: 'Contact Client',
+    contact_courriel: email,
+  });
+  return { id: client.id, email };
+}
+
+export async function createFile(team: Team, clientId: string, exercice = 2026): Promise<string> {
+  const detail = await post<{ file: { id: string } }>(team.chef, '/client-files', {
+    client: clientId,
+    exercice,
+    periodicite: 'annuelle',
+    chef_mission: team.ids.chef,
+    date_echeance: '2027-03-31',
+  });
+  return detail.file.id;
+}
+
+export async function stateOfFile(team: Team, id: string): Promise<string> {
+  return (await get<{ file: { state: string } }>(team.chef, `/client-files/${id}`)).file.state;
+}
+
+export async function visit(page: Page, session: Session, path: string): Promise<void> {
+  // La page web partage les cookies de la session API : on les recopie dans le contexte du navigateur.
+  const cookies = (await session.api.storageState()).cookies;
+  await page.context().clearCookies();
+  await page.context().addCookies(cookies);
+  await page.goto(path);
+}
+
+/** PDF d'une page portant `text` (opérateur Tj lisible par le fournisseur d'IA factice). */
+export function pdfWith(text: string): Buffer {
+  const safe = text.replace(/[()\\]/g, ' ');
+  return Buffer.from(
+    `%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R >> endobj\n4 0 obj << /Length 40 >> stream\nBT /F1 12 Tf 72 720 Td (${safe}) Tj ET\nendstream endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n`,
+    'latin1',
+  );
+}
+
+/** Dépose une pièce (multipart) ; renvoie l'identifiant de la pièce. */
+export async function uploadPiece(
+  session: Session,
+  fileId: string,
+  type: string,
+  text = `Pièce ${type}`,
+  datePiece = '2027-01-15',
+): Promise<string> {
+  const response = await session.api.post('/api/pieces', {
+    headers: { 'x-csrf-token': session.csrf },
+    multipart: {
+      dossier: fileId,
+      type_piece: type,
+      date_piece: datePiece,
+      file: { name: `${type}.pdf`, mimeType: 'application/pdf', buffer: pdfWith(text) },
+    },
+  });
+  expect(response.status(), await response.text()).toBeLessThan(300);
+  return ((await response.json()) as { piece: { id?: string } }).piece.id ?? '';
+}
+
+export const PIECE_TYPES = ['facture', 'releve_bancaire', 'justificatif'] as const;
+
+/** Dépose les trois types de pièce attendus d'un dossier : plus aucune pièce ne manque. */
+export async function uploadAllPieces(session: Session, fileId: string): Promise<void> {
+  for (const type of PIECE_TYPES) await uploadPiece(session, fileId, type);
+}
+
+/** Dossier affecté (collaborateur et assistant), pièces déposées, passé en production. */
+export async function fileInProduction(team: Team, clientId?: string): Promise<string> {
+  const client =
+    clientId === undefined ? (await createClient(team, `Société ${unique()}`)).id : clientId;
+  const id = await createFile(team, client);
+  await patch(team.chef, `/client-files/${id}`, { collaborateur: team.ids.collab });
+  await post(team.chef, `/client-files/${id}/transitions/affecter`, {
+    assistantId: team.ids.assistant,
+  });
+  await uploadAllPieces(team.assistant, id);
+  await post(team.assistant, `/client-files/${id}/transitions/completer_collecte`);
+  return id;
+}
+
+/** Dossier en révision (production terminée par le collaborateur). */
+export async function fileInRevision(team: Team): Promise<string> {
+  const id = await fileInProduction(team);
+  await post(team.collab, `/client-files/${id}/transitions/terminer_production`);
+  return id;
+}

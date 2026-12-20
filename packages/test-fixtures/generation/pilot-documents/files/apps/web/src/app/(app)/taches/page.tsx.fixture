@@ -1,0 +1,60 @@
+'use client';
+
+// @model app_screen:taches_dossiers
+// @model app_screen:taches_relances
+// @model app_screen:taches_anomalies
+import Link from 'next/link';
+import { Badge, DataTable, Loading, Message, PageHeading } from '../../../components/ui';
+import { t, tDynamic } from '../../../i18n';
+import { errorText } from '../../../lib/api';
+import { formatDate } from '../../../lib/format';
+import { useApiData } from '../../../lib/use-api-data';
+
+interface Task {
+  workflow: string;
+  state: string;
+  entityId: string;
+  href: string;
+  subject: string;
+  dueAt: string | null;
+  late: boolean;
+}
+
+export default function TasksPage() {
+  const list = useApiData<{ tasks: Task[] }>('/tasks');
+  return (
+    <>
+      <title>{t('business.tasks.title')}</title>
+      <PageHeading>{t('business.tasks.title')}</PageHeading>
+      {list.error === undefined ? null : <Message kind="error">{errorText(list.error)}</Message>}
+      {list.loading && list.data === undefined ? <Loading /> : null}
+      {list.data === undefined ? null : list.data.tasks.length === 0 ? (
+        <p>{t('business.tasks.none')}</p>
+      ) : (
+        <DataTable
+          caption={t('business.tasks.caption')}
+          head={[
+            t('business.tasks.subject'),
+            t('business.tasks.workflow'),
+            t('common.status'),
+            t('business.tasks.due'),
+          ]}
+        >
+          {list.data.tasks.map((row) => (
+            <tr key={`${row.workflow}-${row.entityId}`}>
+              <td>
+                <Link href={row.href}>{row.subject}</Link>
+              </td>
+              <td>{tDynamic('business.workflows', row.workflow, 'common.none')}</td>
+              <td>{tDynamic('business.states', row.state, 'common.none')}</td>
+              <td>
+                {row.dueAt === null ? t('common.none') : formatDate(row.dueAt)}{' '}
+                {row.late ? <Badge tone="warn">{t('business.files.late')}</Badge> : null}
+              </td>
+            </tr>
+          ))}
+        </DataTable>
+      )}
+    </>
+  );
+}

@@ -335,7 +335,7 @@ export class GedService {
           columns: `d.id, d.entity, d.entity_id, d.name, d.version, d.classification,
             c.raison_sociale || ' ' || f.exercice::text AS dossier_label,
             ts_headline('french', coalesce(d.ocr_text, d.name), plainto_tsquery('french', $2),
-              'MaxFragments=1, MaxWords=18, MinWords=4') AS excerpt`,
+              'MaxFragments=1, MaxWords=18, MinWords=4, StartSel=[, StopSel=]') AS excerpt`,
           orderBy: 'd.created_at DESC, d.id',
         },
         {

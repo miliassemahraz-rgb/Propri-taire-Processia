@@ -1,0 +1,283 @@
+'use client';
+
+// @model app_screen:piece_liste
+// @model app_screen:piece_formulaire
+import Link from 'next/link';
+import { useState, type FormEvent } from 'react';
+import {
+  Badge,
+  Button,
+  DataTable,
+  Loading,
+  Message,
+  PageHeading,
+  SelectField,
+  TextField,
+} from '../../../components/ui';
+import { t, tDynamic } from '../../../i18n';
+import { api, errorText } from '../../../lib/api';
+import { formatDate } from '../../../lib/format';
+import { useSession } from '../../../lib/session';
+import { useApiData } from '../../../lib/use-api-data';
+
+interface Row {
+  id: string;
+  dossier_label?: string;
+  type_piece?: string;
+  date_piece?: string;
+  date_reception?: string;
+  document_name?: string | null;
+  document_version?: number | null;
+  ocr_status?: string | null;
+}
+
+interface Hit {
+  id: string;
+  name: string;
+  entity: string;
+  entity_id: string;
+  version: number;
+  dossier_label: string;
+  excerpt: string;
+}
+
+const TYPES = ['facture', 'releve_bancaire', 'justificatif'] as const;
+
+export default function PiecesPage() {
+  const { can } = useSession();
+  const [filter, setFilter] = useState('');
+  const files = useApiData<{
+    files: { id: string; client_name?: string; exercice?: number; state: string }[];
+  }>('/client-files');
+  const list = useApiData<{ pieces: Row[] }>(
+    filter === '' ? '/pieces' : `/pieces?dossier=${filter}`,
+  );
+  const missing = useApiData<{ missing: string[]; count: number }>(
+    filter === '' ? null : `/pieces/missing/${filter}`,
+  );
+  const [dossier, setDossier] = useState('');
+  const [type, setType] = useState('facture');
+  const [datePiece, setDatePiece] = useState('');
+  const [montant, setMontant] = useState('');
+  const [commentaire, setCommentaire] = useState('');
+  const [file, setFile] = useState<File | undefined>();
+  const [error, setError] = useState<string | undefined>();
+  const [created, setCreated] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState('');
+  const [hits, setHits] = useState<Hit[] | undefined>();
+  const [searchError, setSearchError] = useState<string | undefined>();
+
+  async function create(event: FormEvent): Promise<void> {
+    event.preventDefault();
+    setBusy(true);
+    setError(undefined);
+    setCreated(false);
+    try {
+      const body = new FormData();
+      body.set('dossier', dossier);
+      body.set('type_piece', type);
+      body.set('date_piece', datePiece);
+      if (montant !== '') body.set('montant', montant);
+      if (commentaire !== '') body.set('commentaire', commentaire);
+      if (file !== undefined) body.set('file', file);
+      await api('/pieces', { method: 'POST', body });
+      setCreated(true);
+      list.reload();
+      missing.reload();
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function search(event: FormEvent): Promise<void> {
+    event.preventDefault();
+    setSearchError(undefined);
+    try {
+      const result = await api<{ results: Hit[] }>(`/ged/search?q=${encodeURIComponent(query)}`);
+      setHits(result.results);
+    } catch (caught) {
+      setSearchError(errorText(caught));
+    }
+  }
+
+  return (
+    <>
+      <title>{t('business.pieces.title')}</title>
+      <PageHeading>{t('business.pieces.title')}</PageHeading>
+      <SelectField
+        label={t('business.pieces.filterLabel')}
+        value={filter}
+        onChange={(event) => setFilter(event.target.value)}
+      >
+        <option value="">{t('business.pieces.all')}</option>
+        {(files.data?.files ?? []).map((row) => (
+          <option key={row.id} value={row.id}>
+            {`${row.client_name ?? ''} ${row.exercice ?? ''}`.trim()}
+          </option>
+        ))}
+      </SelectField>
+      {filter === '' || missing.data === undefined ? null : (
+        <section className="panel" aria-labelledby="missing-pieces">
+          <h2 id="missing-pieces">{t('business.pieces.missingTitle')}</h2>
+          {missing.data.count === 0 ? (
+            <p>{t('business.pieces.missingNone')}</p>
+          ) : (
+            <>
+              <p>{t('business.pieces.missingCount', { count: missing.data.count })}</p>
+              <ul>
+                {missing.data.missing.map((key) => (
+                  <li key={key}>{tDynamic('business.pieces.types', key, 'common.none')}</li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+      )}
+      {list.error === undefined ? null : <Message kind="error">{errorText(list.error)}</Message>}
+      {list.loading && list.data === undefined ? <Loading /> : null}
+      {list.data === undefined ? null : list.data.pieces.length === 0 ? (
+        <p>{t('common.empty')}</p>
+      ) : (
+        <DataTable
+          caption={t('business.pieces.caption')}
+          head={[
+            t('business.pieces.dossier'),
+            t('business.pieces.type'),
+            t('business.pieces.datePiece'),
+            t('business.pieces.document'),
+            t('business.pieces.ocr'),
+          ]}
+        >
+          {list.data.pieces.map((row) => (
+            <tr key={row.id}>
+              <td>
+                <Link href={`/pieces/${row.id}`}>{row.dossier_label ?? row.id}</Link>
+              </td>
+              <td>{tDynamic('business.pieces.types', row.type_piece ?? '', 'common.none')}</td>
+              <td>{row.date_piece === undefined ? '' : formatDate(row.date_piece)}</td>
+              <td>
+                {row.document_name ?? t('common.none')}
+                {row.document_version === null || row.document_version === undefined
+                  ? ''
+                  : ` (${t('common.version')} ${row.document_version})`}
+              </td>
+              <td>
+                <Badge tone={row.ocr_status === 'failed' ? 'warn' : 'ok'}>
+                  {tDynamic('business.pieces.ocrStatus', row.ocr_status ?? 'none', 'common.none')}
+                </Badge>
+              </td>
+            </tr>
+          ))}
+        </DataTable>
+      )}
+      {can('piece.create') ? (
+        <section className="panel" aria-labelledby="new-piece">
+          <h2 id="new-piece">{t('business.pieces.newTitle')}</h2>
+          {error === undefined ? null : <Message kind="error">{error}</Message>}
+          {created ? <Message kind="success">{t('business.pieces.created')}</Message> : null}
+          <form onSubmit={(event) => void create(event)} noValidate>
+            <SelectField
+              label={t('business.pieces.dossier')}
+              value={dossier}
+              onChange={(event) => setDossier(event.target.value)}
+              required
+            >
+              <option value="">{t('business.choose')}</option>
+              {(files.data?.files ?? [])
+                .filter((row) => row.state !== 'clos')
+                .map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {`${row.client_name ?? ''} ${row.exercice ?? ''}`.trim()}
+                  </option>
+                ))}
+            </SelectField>
+            <SelectField
+              label={t('business.pieces.type')}
+              value={type}
+              onChange={(event) => setType(event.target.value)}
+            >
+              {TYPES.map((value) => (
+                <option key={value} value={value}>
+                  {t(`business.pieces.types.${value}` as 'business.pieces.types.facture')}
+                </option>
+              ))}
+            </SelectField>
+            <TextField
+              label={t('business.pieces.datePiece')}
+              type="date"
+              value={datePiece}
+              onChange={(event) => setDatePiece(event.target.value)}
+              required
+            />
+            <TextField
+              label={t('business.pieces.montant')}
+              inputMode="decimal"
+              value={montant}
+              onChange={(event) => setMontant(event.target.value)}
+            />
+            <TextField
+              label={t('business.pieces.commentaire')}
+              value={commentaire}
+              onChange={(event) => setCommentaire(event.target.value)}
+            />
+            <TextField
+              label={t('business.pieces.file')}
+              type="file"
+              accept="application/pdf,image/png,image/jpeg"
+              onChange={(event) => setFile(event.target.files?.[0])}
+              required
+            />
+            <Button type="submit" busy={busy}>
+              {t('common.create')}
+            </Button>
+          </form>
+        </section>
+      ) : null}
+      <section className="panel" aria-labelledby="ged-search">
+        <h2 id="ged-search">{t('business.pieces.searchTitle')}</h2>
+        {searchError === undefined ? null : <Message kind="error">{searchError}</Message>}
+        <form onSubmit={(event) => void search(event)} noValidate>
+          <TextField
+            label={t('business.pieces.searchLabel')}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          <Button type="submit">{t('business.pieces.searchAction')}</Button>
+        </form>
+        {hits === undefined ? null : hits.length === 0 ? (
+          <p>{t('business.pieces.searchNone')}</p>
+        ) : (
+          <DataTable
+            caption={t('business.pieces.searchCaption')}
+            head={[
+              t('common.name'),
+              t('business.pieces.dossier'),
+              t('business.pieces.document'),
+              t('business.pieces.excerpt'),
+            ]}
+          >
+            {hits.map((hit) => (
+              <tr key={hit.id}>
+                <td>
+                  <Link href={hitHref(hit)}>{hit.name}</Link>
+                </td>
+                <td>{hit.dossier_label}</td>
+                <td>{tDynamic('business.entities', hit.entity, 'common.none')}</td>
+                <td>{hit.excerpt}</td>
+              </tr>
+            ))}
+          </DataTable>
+        )}
+      </section>
+    </>
+  );
+}
+
+function hitHref(hit: Hit): string {
+  if (hit.entity === 'piece') return `/pieces/${hit.entity_id}`;
+  if (hit.entity === 'relance') return `/relances/${hit.entity_id}`;
+  return `/controles/${hit.entity_id}`;
+}

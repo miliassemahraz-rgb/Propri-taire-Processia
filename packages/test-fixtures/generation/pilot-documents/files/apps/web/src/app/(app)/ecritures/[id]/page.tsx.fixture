@@ -1,0 +1,73 @@
+'use client';
+
+// @model app_screen:ecriture_fiche
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
+import { Badge, Loading, Message, PageHeading } from '../../../../components/ui';
+import { t, tDynamic } from '../../../../i18n';
+import { errorText } from '../../../../lib/api';
+import { formatDate } from '../../../../lib/format';
+import { useApiData } from '../../../../lib/use-api-data';
+
+interface Detail {
+  ecriture: {
+    dossier_label?: string;
+    journal?: string;
+    libelle?: string;
+    montant?: string;
+    date_ecriture?: string;
+    statut_rapprochement?: string;
+  };
+  anomalies: { id: string; gravite: string; state: string }[];
+}
+
+export default function EcriturePage() {
+  const id = String(useParams<{ id: string }>().id);
+  const detail = useApiData<Detail>(`/ecritures/${id}`);
+  if (detail.error !== undefined) return <Message kind="error">{errorText(detail.error)}</Message>;
+  if (detail.data === undefined) return <Loading />;
+  const { ecriture, anomalies } = detail.data;
+  const title = `${ecriture.libelle ?? ''} (${ecriture.dossier_label ?? ''})`;
+  return (
+    <>
+      <title>{title}</title>
+      <PageHeading>{title}</PageHeading>
+      <dl className="facts">
+        <dt>{t('business.ecritures.journal')}</dt>
+        <dd>{tDynamic('business.ecritures.journaux', ecriture.journal ?? '', 'common.none')}</dd>
+        <dt>{t('business.ecritures.montant')}</dt>
+        <dd>{ecriture.montant}</dd>
+        <dt>{t('business.ecritures.date')}</dt>
+        <dd>
+          {ecriture.date_ecriture === undefined
+            ? t('common.none')
+            : formatDate(ecriture.date_ecriture)}
+        </dd>
+        <dt>{t('business.ecritures.statut')}</dt>
+        <dd>
+          <Badge tone={ecriture.statut_rapprochement === 'ecart' ? 'warn' : 'ok'}>
+            {tDynamic(
+              'business.ecritures.statuts',
+              ecriture.statut_rapprochement ?? '',
+              'common.none',
+            )}
+          </Badge>
+        </dd>
+      </dl>
+      <section aria-labelledby="linked">
+        <h2 id="linked">{t('business.ecritures.anomalies')}</h2>
+        {anomalies.length === 0 ? <p>{t('business.anomalies.none')}</p> : null}
+        <ul>
+          {anomalies.map((row) => (
+            <li key={row.id}>
+              <Link href={`/anomalies/${row.id}`}>
+                {tDynamic('business.anomalies.gravites', row.gravite, 'common.none')}
+              </Link>{' '}
+              ({tDynamic('business.states', row.state, 'common.none')})
+            </li>
+          ))}
+        </ul>
+      </section>
+    </>
+  );
+}

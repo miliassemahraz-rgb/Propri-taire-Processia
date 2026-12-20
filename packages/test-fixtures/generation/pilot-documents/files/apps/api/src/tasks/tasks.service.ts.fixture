@@ -1,0 +1,90 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type { AuthContext } from '../auth/auth-context.js';
+import { AnomaliesService } from '../anomalies/anomalies.service.js';
+import { ClientFilesService } from '../client-files/client-files.service.js';
+import { RemindersService } from '../reminders/reminders.service.js';
+import { CYCLE_ANOMALIE } from '../workflows/cycle-anomalie.js';
+import { CYCLE_DOSSIER } from '../workflows/cycle-dossier.js';
+import { CYCLE_RELANCE } from '../workflows/cycle-relance.js';
+import { dueDate } from '../workflows/deadlines.js';
+import { stateOf, type WorkflowDef } from '../workflows/engine.js';
+
+export interface TaskItem {
+  workflow: string;
+  state: string;
+  entityId: string;
+  href: string;
+  subject: string;
+  dueAt: Date | null;
+  late: boolean;
+}
+
+/**
+ * Tâches affectées par le circuit : un enregistrement visible dont l'état porte une tâche pour l'un
+ * des rôles effectifs de la personne (liste « Mes tâches » de chaque circuit).
+ */
+@Injectable()
+export class TasksService {
+  constructor(
+    @Inject(ClientFilesService) private readonly files: ClientFilesService,
+    @Inject(RemindersService) private readonly reminders: RemindersService,
+    @Inject(AnomaliesService) private readonly anomalies: AnomaliesService,
+  ) {}
+
+  private pick(
+    auth: AuthContext,
+    def: WorkflowDef,
+    state: string,
+    entered: Date,
+    now: Date,
+  ): { dueAt: Date | null; late: boolean } | null {
+    const task = stateOf(def, state)?.task;
+    if (task === undefined || !task.roles.some((role) => auth.roles.includes(role))) return null;
+    const dueAt = dueDate(task, entered);
+    return { dueAt, late: dueAt !== null && dueAt.getTime() < now.getTime() };
+  }
+
+  async list(auth: AuthContext, now: Date = new Date()): Promise<TaskItem[]> {
+    if (auth.kind === 'external') return [];
+    const items: TaskItem[] = [];
+    for (const row of await this.files.visibleRows(auth, now)) {
+      const found = this.pick(auth, CYCLE_DOSSIER, row.state, row.state_entered_at, now);
+      if (found === null) continue;
+      items.push({
+        workflow: CYCLE_DOSSIER.key,
+        state: row.state,
+        entityId: row.id,
+        href: `/dossiers-clients/${row.id}`,
+        subject: `${row.client_name} ${String(row.exercice)}`,
+        ...found,
+      });
+    }
+    for (const row of await this.reminders.visibleRows(auth)) {
+      const found = this.pick(auth, CYCLE_RELANCE, row.state, row.state_entered_at, now);
+      if (found === null) continue;
+      items.push({
+        workflow: CYCLE_RELANCE.key,
+        state: row.state,
+        entityId: row.id,
+        href: `/relances/${row.id}`,
+        subject: `${row.dossier_label} (${String(row.numero)})`,
+        ...found,
+      });
+    }
+    for (const row of await this.anomalies.visibleRows(auth)) {
+      const found = this.pick(auth, CYCLE_ANOMALIE, row.state, row.state_entered_at, now);
+      if (found === null) continue;
+      items.push({
+        workflow: CYCLE_ANOMALIE.key,
+        state: row.state,
+        entityId: row.id,
+        href: `/anomalies/${row.id}`,
+        subject: row.description,
+        ...found,
+      });
+    }
+    return items.sort(
+      (a, b) => (a.dueAt?.getTime() ?? Infinity) - (b.dueAt?.getTime() ?? Infinity),
+    );
+  }
+}

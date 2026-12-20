@@ -1,0 +1,11 @@
+'use client';
+
+// @model app_screen:tableau_de_bord_cabinet
+import { IndicatorDashboard } from '../../../../components/indicator-dashboard';
+import { t } from '../../../../i18n';
+
+const DASHBOARD = 'cabinet';
+
+export default function CabinetDashboardPage() {
+  return <IndicatorDashboard path={DASHBOARD} title={t('business.indicators.cabinetTitle')} />;
+}

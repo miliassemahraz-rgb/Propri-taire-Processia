@@ -1,0 +1,264 @@
+'use client';
+
+// @model app_screen:dossier_fiche
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
+import { useState } from 'react';
+import {
+  Badge,
+  Button,
+  DataTable,
+  Loading,
+  Message,
+  PageHeading,
+  SelectField,
+} from '../../../../components/ui';
+import { t, tDynamic } from '../../../../i18n';
+import { api, errorText } from '../../../../lib/api';
+import { formatDate, formatDateTime } from '../../../../lib/format';
+import { useSession } from '../../../../lib/session';
+import { useApiData } from '../../../../lib/use-api-data';
+
+interface Detail {
+  file: {
+    client_name?: string;
+    exercice?: number;
+    periodicite?: string;
+    chef_mission_name?: string | null;
+    collaborateur?: string | null;
+    collaborateur_name?: string | null;
+    date_echeance?: string;
+    niveau_controle?: string;
+    state: string;
+    late: boolean;
+  };
+  editable: boolean;
+  transitions: { key: string; to: string }[];
+  history: {
+    transition_key: string;
+    from_state: string;
+    to_state: string;
+    at: string;
+    actor_name: string | null;
+  }[];
+  assignees: { id: string; display_name: string }[];
+  exceptions: {
+    id: string;
+    exception_key: string;
+    status: 'open' | 'resolved';
+    opened_at: string;
+  }[];
+  dueAt: string | null;
+}
+
+interface Candidates {
+  collaborateurs: { id: string; display_name: string }[];
+  assistants: { id: string; display_name: string }[];
+}
+
+export default function ClientFilePage() {
+  const id = String(useParams<{ id: string }>().id);
+  const { can } = useSession();
+  const detail = useApiData<Detail>(`/client-files/${id}`);
+  const missing = useApiData<{ count: number }>(can('piece.read') ? `/pieces/missing/${id}` : null);
+  const candidates = useApiData<Candidates>(
+    can('dossier.update') ? '/client-files/candidates' : null,
+  );
+  const [assistant, setAssistant] = useState('');
+  const [collaborateur, setCollaborateur] = useState('');
+  const [message, setMessage] = useState<{ kind: 'error' | 'success'; text: string } | undefined>();
+
+  async function run(action: () => Promise<unknown>, done: string): Promise<void> {
+    setMessage(undefined);
+    try {
+      await action();
+      setMessage({ kind: 'success', text: done });
+      detail.reload();
+    } catch (caught) {
+      setMessage({ kind: 'error', text: errorText(caught) });
+    }
+  }
+
+  function transitionBody(key: string): Record<string, unknown> {
+    if (key === 'affecter' && assistant !== '') return { assistantId: assistant };
+    return {};
+  }
+
+  if (detail.error !== undefined) return <Message kind="error">{errorText(detail.error)}</Message>;
+  if (detail.data === undefined) return <Loading />;
+  const { file, transitions, history, exceptions, assignees } = detail.data;
+  const title = `${file.client_name ?? ''} ${file.exercice ?? ''}`.trim();
+
+  return (
+    <>
+      <title>{title}</title>
+      <PageHeading>{title}</PageHeading>
+      <p>
+        <Badge tone={file.late ? 'warn' : 'ok'}>
+          {tDynamic('business.states', file.state, 'common.none')}
+        </Badge>{' '}
+        {file.late ? <Badge tone="warn">{t('business.files.late')}</Badge> : null}
+      </p>
+      <dl className="facts">
+        <dt>{t('business.files.chefMission')}</dt>
+        <dd>{file.chef_mission_name ?? t('common.none')}</dd>
+        <dt>{t('business.files.collaborateur')}</dt>
+        <dd>{file.collaborateur_name ?? t('common.none')}</dd>
+        <dt>{t('business.files.dateEcheance')}</dt>
+        <dd>
+          {file.date_echeance === undefined ? t('common.none') : formatDate(file.date_echeance)}
+        </dd>
+        <dt>{t('business.files.assignees')}</dt>
+        <dd>{assignees.map((person) => person.display_name).join(', ') || t('common.none')}</dd>
+      </dl>
+      {message === undefined ? null : <Message kind={message.kind}>{message.text}</Message>}
+
+      {detail.data.editable ? (
+        <section className="panel" aria-labelledby="assign-collab">
+          <h2 id="assign-collab">{t('business.files.assignCollaborateur')}</h2>
+          <SelectField
+            label={t('business.files.collaborateur')}
+            value={collaborateur}
+            onChange={(event) => setCollaborateur(event.target.value)}
+          >
+            <option value="">{t('business.choose')}</option>
+            {(candidates.data?.collaborateurs ?? []).map((row) => (
+              <option key={row.id} value={row.id}>
+                {row.display_name}
+              </option>
+            ))}
+          </SelectField>
+          <Button
+            type="button"
+            disabled={collaborateur === ''}
+            onClick={() =>
+              void run(
+                () => api(`/client-files/${id}`, { method: 'PATCH', body: { collaborateur } }),
+                t('common.saved'),
+              )
+            }
+          >
+            {t('common.save')}
+          </Button>
+        </section>
+      ) : null}
+
+      <section className="panel" aria-labelledby="transitions">
+        <h2 id="transitions">{t('business.transitions.title')}</h2>
+        {transitions.length === 0 ? <p>{t('business.transitions.none')}</p> : null}
+        {transitions.some((row) => row.key === 'completer_collecte') &&
+        missing.data !== undefined ? (
+          <p data-testid="missing-pieces">
+            {missing.data.count === 0
+              ? t('business.pieces.missingNone')
+              : t('business.pieces.missingCount', { count: missing.data.count })}{' '}
+            <Link href={`/pieces`}>{t('business.pieces.title')}</Link>
+          </p>
+        ) : null}
+        {transitions.some((row) => row.key === 'affecter') ? (
+          <SelectField
+            label={t('business.files.assistant')}
+            value={assistant}
+            onChange={(event) => setAssistant(event.target.value)}
+          >
+            <option value="">{t('common.none')}</option>
+            {(candidates.data?.assistants ?? []).map((row) => (
+              <option key={row.id} value={row.id}>
+                {row.display_name}
+              </option>
+            ))}
+          </SelectField>
+        ) : null}
+        <ul className="actions">
+          {transitions.map((row) => (
+            <li key={row.key}>
+              <Button
+                type="button"
+                onClick={() =>
+                  void run(
+                    () =>
+                      api(`/client-files/${id}/transitions/${row.key}`, {
+                        method: 'POST',
+                        body: transitionBody(row.key),
+                      }),
+                    t('business.transitions.done'),
+                  )
+                }
+              >
+                {tDynamic('business.transitions', row.key, 'common.none')}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="panel" aria-labelledby="exceptions">
+        <h2 id="exceptions">{t('business.exceptions.title')}</h2>
+        {exceptions.length === 0 ? <p>{t('business.exceptions.none')}</p> : null}
+        <ul>
+          {exceptions.map((row) => (
+            <li key={row.id}>
+              {tDynamic('business.exceptions', row.exception_key, 'common.none')} (
+              {formatDateTime(row.opened_at)}){' '}
+              {row.status === 'open' ? (
+                can('exception.resolve') ? (
+                  <Button
+                    type="button"
+                    onClick={() =>
+                      void run(
+                        () => api(`/exceptions/${row.id}/resolve`, { method: 'POST', body: {} }),
+                        t('business.exceptions.resolved'),
+                      )
+                    }
+                  >
+                    {t('business.exceptions.resolve')}
+                  </Button>
+                ) : (
+                  <Badge tone="warn">{t('business.exceptions.open')}</Badge>
+                )
+              ) : (
+                <Badge tone="neutral">{t('business.exceptions.closed')}</Badge>
+              )}
+            </li>
+          ))}
+        </ul>
+        <Button
+          type="button"
+          onClick={() =>
+            void run(
+              () => api(`/client-files/${id}/exceptions`, { method: 'POST', body: {} }),
+              t('business.exceptions.signaled'),
+            )
+          }
+        >
+          {t('business.exceptions.signal')}
+        </Button>
+      </section>
+
+      <section className="panel" aria-labelledby="relances">
+        <h2 id="relances">{t('business.reminders.title')}</h2>
+        <Link href="/relances">{t('business.reminders.see')}</Link>
+      </section>
+
+      <section aria-labelledby="history">
+        <h2 id="history">{t('business.history.title')}</h2>
+        {history.length === 0 ? (
+          <p>{t('common.empty')}</p>
+        ) : (
+          <DataTable
+            caption={t('business.history.title')}
+            head={[t('common.date'), t('business.history.transition'), t('business.history.actor')]}
+          >
+            {history.map((row) => (
+              <tr key={`${row.at}-${row.transition_key}`}>
+                <td>{formatDateTime(row.at)}</td>
+                <td>{tDynamic('business.transitions', row.transition_key, 'common.none')}</td>
+                <td>{row.actor_name ?? t('common.none')}</td>
+              </tr>
+            ))}
+          </DataTable>
+        )}
+      </section>
+    </>
+  );
+}

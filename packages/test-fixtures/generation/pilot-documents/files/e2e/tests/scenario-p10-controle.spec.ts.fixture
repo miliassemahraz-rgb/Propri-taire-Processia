@@ -1,0 +1,111 @@
+import { expect, test } from '@playwright/test';
+import { expectNoBlockingA11yViolations } from '../../checks/axe';
+import {
+  attempt,
+  createTeam,
+  fileInRevision,
+  get,
+  post,
+  stateOfFile,
+  visit,
+  type Team,
+} from './support/business';
+
+// P10 : contrôle qualité, compte rendu généré, validation par l'expert-comptable.
+test.describe.configure({ mode: 'serial' });
+
+let team: Team;
+test.beforeAll(async () => {
+  team = await createTeam();
+});
+
+async function fileInControle(): Promise<string> {
+  const id = await fileInRevision(team);
+  await post(team.chef, `/client-files/${id}/transitions/valider_revision`);
+  expect(await stateOfFile(team, id)).toBe('controle');
+  return id;
+}
+
+interface Notifications {
+  items: { kind: string; params: { subject?: string } }[];
+}
+
+async function notifSubjects(session: Team['expert']): Promise<string[]> {
+  return (await get<Notifications>(session, '/notifications')).items.map(
+    (row) => row.params.subject ?? '',
+  );
+}
+
+test('P10 : le contrôle est enregistré, son compte rendu est généré et versionné dans la GED', async ({
+  page,
+}) => {
+  const id = await fileInControle();
+  expect(
+    (await attempt(team.collab, 'POST', '/controles', { dossier: id, resultat: 'conforme' }))
+      .status,
+  ).toBe(403);
+  const created = await post<{ controle: { id: string; resultat: string } }>(
+    team.chef,
+    '/controles',
+    {
+      dossier: id,
+      resultat: 'non_conforme',
+      remarques: 'Justificatifs à compléter',
+    },
+  );
+  const controlId = created.controle.id;
+  const first = await post<{ version: number; name: string; mime_type: string }>(
+    team.chef,
+    `/ged/controles/${controlId}/report`,
+  );
+  expect(first).toMatchObject({ version: 1, mime_type: 'application/pdf' });
+  const second = await post<{ version: number; id: string }>(
+    team.chef,
+    `/ged/controles/${controlId}/report`,
+  );
+  expect(second.version).toBe(2);
+  // Le PDF se télécharge, l'expert-comptable (lecture) le voit, le collaborateur non affecté ne le voit pas.
+  const download = await team.expert.api.get(`/api/ged/documents/${second.id}/download`);
+  expect(download.status()).toBe(200);
+  expect((await download.body()).subarray(0, 5).toString('latin1')).toBe('%PDF-');
+  expect((await attempt(team.assistant, 'GET', `/controles/${controlId}`)).status).toBe(403);
+  const detail = await get<{ documents: { version: number }[] }>(
+    team.expert,
+    `/controles/${controlId}`,
+  );
+  expect(detail.documents.map((row) => row.version)).toEqual([2, 1]);
+  // Le passage du dossier ne dépend pas du résultat du contrôle (valeur par défaut, PO-4xx).
+  for (const path of ['/controles', `/controles/${controlId}`]) {
+    await visit(page, team.chef, path);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expectNoBlockingA11yViolations(page, path);
+  }
+});
+
+test('P10 : les corrections demandées et la validation requise sont notifiées', async () => {
+  const id = await fileInControle();
+  await post(team.chef, `/client-files/${id}/transitions/demander_corrections`);
+  await expect.poll(async () => (await notifSubjects(team.collab)).length).toBeGreaterThan(0);
+  await post(team.collab, `/client-files/${id}/transitions/corriger`);
+  await post(team.chef, `/client-files/${id}/transitions/approuver_controle`);
+  await expect.poll(async () => (await notifSubjects(team.expert)).length).toBeGreaterThan(0);
+  expect(await stateOfFile(team, id)).toBe('validation');
+});
+
+test('P10 : le taux de refus à la validation suit les refus de l’expert-comptable', async () => {
+  const before = await get<{ indicators: { key: string; value: number | null }[] }>(
+    team.expert,
+    '/indicators/cabinet',
+  );
+  expect(before.indicators.find((row) => row.key === 'taux_rejet_validation')).toBeDefined();
+  const id = await fileInControle();
+  await post(team.chef, `/client-files/${id}/transitions/approuver_controle`);
+  await post(team.expert, `/client-files/${id}/transitions/refuser_validation`);
+  const after = await get<{ indicators: { key: string; value: number | null; level: string }[] }>(
+    team.expert,
+    '/indicators/cabinet',
+  );
+  const rate = after.indicators.find((row) => row.key === 'taux_rejet_validation');
+  expect(rate?.value).toBeGreaterThan(0);
+  expect(['warning', 'critical']).toContain(rate?.level);
+});

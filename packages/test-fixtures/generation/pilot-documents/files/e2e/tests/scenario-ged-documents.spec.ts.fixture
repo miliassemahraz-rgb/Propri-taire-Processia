@@ -1,0 +1,139 @@
+import { expect, test } from '@playwright/test';
+import { expectNoBlockingA11yViolations } from '../../checks/axe';
+import {
+  attempt,
+  createClient,
+  createFile,
+  createTeam,
+  get,
+  patch,
+  pdfWith,
+  post,
+  uploadPiece,
+  unique,
+  visit,
+  type Team,
+} from './support/business';
+
+// GED : versions, recherche plein texte, OCR par l'IA configurée (fournisseur factice en test).
+test.describe.configure({ mode: 'serial' });
+
+let team: Team;
+test.beforeAll(async () => {
+  team = await createTeam();
+});
+
+async function fileOf(): Promise<string> {
+  const client = await createClient(team, `Société ${unique()}`);
+  const id = await createFile(team, client.id);
+  await patch(team.chef, `/client-files/${id}`, { collaborateur: team.ids.collab });
+  await post(team.chef, `/client-files/${id}/transitions/affecter`, {
+    assistantId: team.ids.assistant,
+  });
+  return id;
+}
+
+interface PieceDetail {
+  piece: { id: string };
+  versions: {
+    id: string;
+    version: number;
+    ocr_status: string;
+    ocr_provider: string | null;
+    name: string;
+  }[];
+}
+
+test('GED : l’OCR passe par le fournisseur configuré et le texte est recherchable', async () => {
+  const id = await fileOf();
+  const word = `reglement${unique()}`;
+  const pieceId = await uploadPiece(team.assistant, id, 'facture', `Facture ${word} fournisseur`);
+  const detail = await get<PieceDetail>(team.assistant, `/pieces/${pieceId}`);
+  expect(detail.versions).toHaveLength(1);
+  expect(detail.versions[0]).toMatchObject({
+    ocr_status: 'done',
+    ocr_provider: 'fake',
+    version: 1,
+  });
+  const found = await get<{ results: { entity_id: string; excerpt: string }[] }>(
+    team.assistant,
+    `/ged/search?q=${word}`,
+  );
+  expect(found.results.map((row) => row.entity_id)).toContain(pieceId);
+  expect(found.results[0]?.excerpt).toContain(word);
+  // Cloisonnement : le collaborateur d'un autre dossier ne trouve pas le document.
+  const other = await createTeam();
+  expect(
+    (await get<{ results: unknown[] }>(other.collab, `/ged/search?q=${word}`)).results,
+  ).toEqual([]);
+  // Relance de la reconnaissance à la demande.
+  const retried = await post<{ ocr_status: string }>(
+    team.assistant,
+    `/ged/documents/${detail.versions[0]?.id ?? ''}/ocr`,
+  );
+  expect(retried.ocr_status).toBe('done');
+});
+
+test('GED : nouvelles versions, formats refusés et décompte des pièces manquantes', async () => {
+  const id = await fileOf();
+  expect((await get<{ count: number }>(team.assistant, `/pieces/missing/${id}`)).count).toBe(3);
+  const pieceId = await uploadPiece(team.assistant, id, 'releve_bancaire');
+  expect(
+    (await get<{ missing: string[] }>(team.assistant, `/pieces/missing/${id}`)).missing,
+  ).toEqual(['facture', 'justificatif']);
+  const version = await team.assistant.api.post(`/api/pieces/${pieceId}/versions`, {
+    headers: { 'x-csrf-token': team.assistant.csrf },
+    multipart: {
+      file: {
+        name: 'releve-v2.pdf',
+        mimeType: 'application/pdf',
+        buffer: pdfWith('Relevé corrigé'),
+      },
+    },
+  });
+  expect(version.status()).toBeLessThan(300);
+  const detail = await get<PieceDetail>(team.chef, `/pieces/${pieceId}`);
+  expect(detail.versions.map((row) => row.version)).toEqual([2, 1]);
+  const refused = await team.assistant.api.post(`/api/pieces/${pieceId}/versions`, {
+    headers: { 'x-csrf-token': team.assistant.csrf },
+    multipart: {
+      file: { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('texte') },
+    },
+  });
+  expect(refused.status()).toBe(400);
+  // Le collaborateur lit mais ne supprime pas ; le chef de mission supprime (toutes les versions).
+  expect((await attempt(team.collab, 'GET', `/pieces/${pieceId}`)).status).toBe(200);
+  const forbidden = await team.collab.api.delete(`/api/pieces/${pieceId}`, {
+    headers: { 'x-csrf-token': team.collab.csrf },
+  });
+  expect(forbidden.status()).toBe(403);
+  const removed = await team.chef.api.delete(`/api/pieces/${pieceId}`, {
+    headers: { 'x-csrf-token': team.chef.csrf },
+  });
+  expect(removed.status()).toBe(204);
+  expect((await attempt(team.chef, 'GET', `/pieces/${pieceId}`)).status).toBe(404);
+});
+
+test('GED : le dépôt d’une pièce par l’écran, puis la recherche', async ({ page }) => {
+  const id = await fileOf();
+  const word = `ecran${unique()}`;
+  await visit(page, team.assistant, '/pieces');
+  await page.getByLabel('Dossier', { exact: true }).selectOption(id);
+  await page.getByLabel('Date de la pièce').fill('2027-02-03');
+  await page.getByLabel('Fichier (PDF, PNG ou JPEG)').setInputFiles({
+    name: `facture-${word}.pdf`,
+    mimeType: 'application/pdf',
+    buffer: pdfWith(`Facture ${word}`),
+  });
+  await page.getByRole('button', { name: 'Créer' }).click();
+  await expect(page.getByText('La pièce est déposée.')).toBeVisible();
+  await page.getByLabel('Mots à rechercher').fill(word);
+  await page.getByRole('button', { name: 'Rechercher' }).click();
+  await expect(page.getByRole('link', { name: `facture-${word}.pdf` })).toBeVisible();
+  await expectNoBlockingA11yViolations(page, '/pieces');
+  const pieces = await get<{ pieces: { id: string }[] }>(team.assistant, `/pieces?dossier=${id}`);
+  expect(pieces.pieces).toHaveLength(1);
+  await visit(page, team.assistant, `/pieces/${pieces.pieces[0]?.id ?? ''}`);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expectNoBlockingA11yViolations(page, '/pieces/[id]');
+});

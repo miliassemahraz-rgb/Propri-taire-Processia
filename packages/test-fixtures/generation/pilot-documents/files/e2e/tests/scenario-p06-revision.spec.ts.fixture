@@ -1,0 +1,100 @@
+import { expect, test } from '@playwright/test';
+import {
+  attempt,
+  createTeam,
+  fileInRevision,
+  get,
+  post,
+  patch,
+  stateOfFile,
+  type Team,
+} from './support/business';
+
+// P06 : réviser le dossier (séparation des tâches, anomalie majeure bloquante).
+test.describe.configure({ mode: 'serial' });
+
+let team: Team;
+test.beforeAll(async () => {
+  team = await createTeam();
+});
+
+const CSV =
+  'journal;libelle;montant;date_ecriture;statut_rapprochement\nbanque;Gros écart;4000;2027-01-10;ecart';
+
+interface Detail {
+  exceptions: { id: string; exception_key: string; status: string }[];
+}
+
+// @scenario exception:anomalie_majeure
+test('P06 : une anomalie majeure bloque la validation de la révision jusqu’à sa régularisation', async () => {
+  const id = await fileInRevision(team);
+  expect(await stateOfFile(team, id)).toBe('revision');
+  // Détectée pendant la révision (le collaborateur importe les écritures corrigées).
+  await post(team.collab, '/ecritures/import', { dossier: id, csv: CSV });
+  const detail = await get<Detail>(team.chef, `/client-files/${id}`);
+  const exception = detail.exceptions.find((row) => row.exception_key === 'anomalie_majeure');
+  expect(exception?.status).toBe('open');
+  const blocked = await attempt(
+    team.chef,
+    'POST',
+    `/client-files/${id}/transitions/valider_revision`,
+  );
+  expect(blocked).toEqual({ status: 409, code: 'EXCEPTION_OPEN' });
+  // Tant que l'anomalie est ouverte, l'exception ne peut pas être levée.
+  const early = await attempt(team.chef, 'POST', `/exceptions/${exception?.id ?? ''}/resolve`);
+  expect(early).toEqual({ status: 409, code: 'MAJOR_ANOMALY_UNRESOLVED' });
+  // Régularisation par le collaborateur (étape « réaffecter »), reprise par le chef de mission.
+  const anomaly = (
+    await get<{ anomalies: { id: string; gravite: string }[] }>(
+      team.collab,
+      `/anomalies?dossier=${id}`,
+    )
+  ).anomalies.find((row) => row.gravite === 'majeure');
+  await post(team.collab, `/anomalies/${anomaly?.id ?? ''}/transitions/prendre_en_charge`);
+  await post(team.collab, `/anomalies/${anomaly?.id ?? ''}/transitions/regulariser`, {
+    resolution: 'Rapprochement corrigé',
+  });
+  await post(team.chef, `/exceptions/${exception?.id ?? ''}/resolve`);
+  // Séparation des tâches : le chef n'a produit aucune écriture, la validation est autorisée.
+  await post(team.chef, `/client-files/${id}/transitions/valider_revision`);
+  expect(await stateOfFile(team, id)).toBe('controle');
+});
+
+test('P06 : le réviseur qui a modifié des écritures ne valide pas lui-même la révision', async () => {
+  const id = await fileInRevision(team);
+  await post(team.collab, '/ecritures', {
+    dossier: id,
+    journal: 'achats',
+    libelle: 'Écriture à réviser',
+    montant: 90,
+    date_ecriture: '2027-01-12',
+  });
+  const ecriture = (
+    await get<{ ecritures: { id: string }[] }>(team.chef, `/ecritures?dossier=${id}`)
+  ).ecritures[0];
+  // Le chef de mission corrige l'écriture : il en devient (aussi) le producteur.
+  await patch(team.chef, `/ecritures/${ecriture?.id ?? ''}`, { libelle: 'Écriture corrigée' });
+  const refused = await attempt(
+    team.chef,
+    'POST',
+    `/client-files/${id}/transitions/valider_revision`,
+  );
+  expect(refused).toEqual({ status: 409, code: 'RULE_NOT_SATISFIED' });
+  expect(await stateOfFile(team, id)).toBe('revision');
+  // Il renvoie le dossier en production (régularisation) plutôt que de valider son propre travail.
+  await post(team.chef, `/client-files/${id}/transitions/regulariser`);
+  expect(await stateOfFile(team, id)).toBe('production');
+});
+
+test('P06 : sans modification du réviseur, la révision est validée et le contrôle commence', async () => {
+  const id = await fileInRevision(team);
+  await post(team.collab, '/ecritures', {
+    dossier: id,
+    journal: 'ventes',
+    libelle: 'Facture client',
+    montant: 600,
+    date_ecriture: '2027-01-14',
+  });
+  await post(team.chef, `/client-files/${id}/transitions/valider_revision`);
+  expect(await stateOfFile(team, id)).toBe('controle');
+});
