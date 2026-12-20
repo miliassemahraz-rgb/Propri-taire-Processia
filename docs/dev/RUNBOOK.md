@@ -258,6 +258,14 @@ L'enregistrement `packages/test-fixtures/generation/pilot-functions` (12 tâches
 - **IA de l'application générée** : fournisseur factice par défaut. Pour un fournisseur réel : `AI_PROVIDER=http`, `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` (jamais dans git).
 - **Conservation** : `POST /gdpr/retention/run` (avec `asOf` hors production) ou la boucle du worker.
 
+## Recette de l'application générée (WP-37)
+
+- Page `/missions/<id>/recette` (phase `generation`, consultants seulement) : porte du code approuvé (ADR 0050), version de recette, onglets Scénarios, Comptes de test, Données fictives, Corrections, Versions, clôture. Routes sous `/missions/<id>/application/recette` : `GET` (vue d'ensemble), `POST` (ouvre la version), `GET :id`, `PUT :id/scenarios/:scenarioId` (`status`, `comment`), `POST :id/corrections` (traite les demandes ouvertes par la génération), `POST :id/close`.
+- Déroulement : générer et approuver le code (page Génération), « Ouvrir la version 1 », noter chaque scénario ; un échec ouvre une demande de correction, « Traiter les corrections ouvertes » lance la correction de la génération, approuver la révision corrigée, « Ouvrir la version 2 », rejouer, clore. Les scénarios portent l'identifiant du marqueur `@scenario` des tests Playwright de l'application générée.
+- Environnement : simulé quand `APPGEN_CHECKS=simulated`, sinon indisponible (le runner `recette.start` exige des images construites : [PO-451]). Les données fictives viennent du pipeline `testdata` (fournisseur factice par défaut, `packages/test-fixtures/src/pilot-testdata.ts`) ; les mots de passe des comptes de test sont dérivés de `MASTER_KEY`.
+- Tests : `pnpm exec vitest run packages/model/src/app/recette.test.ts packages/appgen/src/acceptance-recette.test.ts apps/web/src/lib/recette-view.test.ts` ; intégration `apps/api/src/recette/recette.int.test.ts` (base dédiée) ; E2E `tests/z-recette.spec.ts` (capture : `E2E_SCREENSHOT=1`, écrit `docs/wp/WP-37-recette.png`), qui joue génération, approbation, échec, correction, version 2 et clôture. Les E2E partagent `processia_test` : sous `flock /tmp/processia-e2e.lock`.
+- Migration : `pnpm db:migrate` lit aussi `DATABASE_OWNER_URL` et `DATABASE_APP_URL` du `.env` : avec une base dédiée, surcharger les trois (ou les poser dans `.env`), sinon la base de développement est migrée.
+
 ## Squelette des applications générées (WP-31)
 
 Projet autonome dans `templates/app-skeleton/` (ADR 0040 et 0041), hors du workspace, du lint et des tests de Processia. Il a son `pnpm install`, son lockfile et ses commandes :
