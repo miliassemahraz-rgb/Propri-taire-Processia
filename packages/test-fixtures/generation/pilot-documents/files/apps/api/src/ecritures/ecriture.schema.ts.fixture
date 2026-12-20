@@ -20,7 +20,11 @@ export const createEcritureSchema = z.object({
 });
 export type CreateEcritureInput = z.infer<typeof createEcritureSchema>;
 
-export const updateEcritureSchema = createEcritureSchema.omit({ dossier: true }).partial();
+/** Modification partielle : aucune valeur par défaut, un champ absent reste inchangé (le rapprochement aussi). */
+export const updateEcritureSchema = createEcritureSchema
+  .omit({ dossier: true })
+  .extend({ statut_rapprochement: z.enum(RAPPROCHEMENTS) })
+  .partial();
 export type UpdateEcritureInput = z.infer<typeof updateEcritureSchema>;
 
 export const importSchema = z.object({

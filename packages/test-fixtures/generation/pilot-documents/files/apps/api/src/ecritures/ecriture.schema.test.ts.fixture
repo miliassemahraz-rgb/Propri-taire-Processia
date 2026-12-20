@@ -9,6 +9,10 @@ import {
 const DOSSIER = '3f1c3a9e-52a1-4f55-9a52-8d6c6c0b1c11';
 
 describe('objet Écriture à contrôler', () => {
+  it('une modification partielle ne remet pas le rapprochement à « à rapprocher »', () => {
+    expect(updateEcritureSchema.parse({ montant: 2500 })).toEqual({ montant: 2500 });
+  });
+
   it('le rapprochement part de « à rapprocher »', () => {
     expect(
       createEcritureSchema.parse({
