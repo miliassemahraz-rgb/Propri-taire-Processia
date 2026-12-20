@@ -1,0 +1,108 @@
+import type pg from 'pg';
+import {
+  delegatedVisibility,
+  delegatorsOf,
+  visibleScopes,
+  type RecordFlags,
+  type Rights,
+} from './rights.js';
+import type { EntityKey } from './table.js';
+
+/** Expressions SQL (table `t`, utilisateur `user`) : l'enregistrement est-il affecté à la personne, est-il le sien ? */
+export function flagSql(entity: EntityKey, user: string): { assigned: string; owned: string } {
+  switch (entity) {
+    case 'dossier':
+      return {
+        assigned: `EXISTS (SELECT 1 FROM file_assignments fa WHERE fa.file_id = t.id AND fa.user_id = ${user})`,
+        owned: `EXISTS (SELECT 1 FROM client_accounts ca WHERE ca.id = t.client_id AND ca.portal_user_id = ${user})`,
+      };
+    case 'relance':
+    case 'piece':
+    case 'ecriture':
+    case 'anomalie':
+    case 'controle_qualite':
+      return {
+        assigned: `EXISTS (SELECT 1 FROM file_assignments fa WHERE fa.file_id = t.file_id AND fa.user_id = ${user})`,
+        owned: `EXISTS (SELECT 1 FROM client_files cf JOIN client_accounts ca ON ca.id = cf.client_id WHERE cf.id = t.file_id AND ca.portal_user_id = ${user})`,
+      };
+    case 'client_cabinet':
+      return {
+        assigned: `EXISTS (SELECT 1 FROM client_files cf JOIN file_assignments fa ON fa.file_id = cf.id WHERE cf.client_id = t.id AND fa.user_id = ${user})`,
+        owned: `t.portal_user_id = ${user}`,
+      };
+  }
+}
+
+export interface RecordQuery {
+  entity: EntityKey;
+  /** Clause FROM : la table de l'objet porte l'alias `t`. */
+  from: string;
+  columns: string;
+  orderBy: string;
+  /** Condition supplémentaire ; les paramètres commencent à `$2` (`$1` est la personne). */
+  where?: string;
+  params?: readonly unknown[];
+}
+
+export type Flagged<T> = T & {
+  _assigned: boolean;
+  _owned: boolean;
+  _delegated?: Record<string, { assigned: boolean; owned: boolean }>;
+};
+
+export const flagsOf = (row: {
+  _assigned: boolean;
+  _owned: boolean;
+  _delegated?: RecordFlags['delegated'];
+}): RecordFlags => ({
+  assigned: row._assigned,
+  owned: row._owned,
+  ...(row._delegated === undefined ? {} : { delegated: row._delegated }),
+});
+
+/** Enregistrements que les droits de lecture ou de modification rendent visibles à `userId`. */
+export async function listVisible<T extends pg.QueryResultRow>(
+  db: Pick<pg.Pool, 'query'>,
+  query: RecordQuery,
+  rights: Rights,
+  userId: string,
+): Promise<Flagged<T>[]> {
+  const scopes = visibleScopes(rights);
+  const delegators = delegatorsOf(rights);
+  if (scopes.size === 0 && delegators.length === 0) return [];
+  const flags = flagSql(query.entity, '$1');
+  // Droits reçus par délégation : les indicateurs se calculent pour le délégant (paramètres après les
+  // paramètres de la requête).
+  const base = 2 + (query.params?.length ?? 0);
+  const delegatorFlags = delegators.map((id, index) => ({
+    id,
+    sql: flagSql(query.entity, `$${base + index}`),
+  }));
+  const own = [
+    scopes.has('all') ? 'TRUE' : null,
+    scopes.has('assigned') ? flags.assigned : null,
+    scopes.has('owned') ? flags.owned : null,
+    ...delegatedVisibility(rights).map(({ delegatorId, scope }) => {
+      const found = delegatorFlags.find((entry) => entry.id === delegatorId);
+      return found === undefined ? null : found.sql[scope];
+    }),
+  ].filter((expression): expression is string => expression !== null);
+  const visible =
+    own.length === 0 ? 'FALSE' : own.map((expression) => `(${expression})`).join(' OR ');
+  const delegatedColumn =
+    delegatorFlags.length === 0
+      ? ''
+      : `, jsonb_build_object(${delegatorFlags
+          .map(
+            (entry, index) =>
+              `$${base + index}::text, jsonb_build_object('assigned', (${entry.sql.assigned}), 'owned', (${entry.sql.owned}))`,
+          )
+          .join(', ')}) AS _delegated`;
+  const result = await db.query<Flagged<T>>(
+    `SELECT ${query.columns}, (${flags.assigned}) AS _assigned, (${flags.owned}) AS _owned${delegatedColumn}
+     FROM ${query.from} WHERE (${visible})${query.where === undefined ? '' : ` AND (${query.where})`}
+     ORDER BY ${query.orderBy}`,
+    [userId, ...(query.params ?? []), ...delegators],
+  );
+  return result.rows;
+}

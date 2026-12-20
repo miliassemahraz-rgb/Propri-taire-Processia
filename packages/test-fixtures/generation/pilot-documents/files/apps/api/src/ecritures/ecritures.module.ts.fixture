@@ -1,0 +1,12 @@
+import { Module } from '@nestjs/common';
+import { AnomaliesModule } from '../anomalies/anomalies.module.js';
+import { EcrituresController } from './ecritures.controller.js';
+import { EcrituresService } from './ecritures.service.js';
+
+@Module({
+  imports: [AnomaliesModule],
+  controllers: [EcrituresController],
+  providers: [EcrituresService],
+  exports: [EcrituresService],
+})
+export class EcrituresModule {}

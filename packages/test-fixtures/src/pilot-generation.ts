@@ -40,8 +40,12 @@ interface RawChange {
   replacement?: string;
 }
 
-/** Enregistrements : `pilot` (WP-33, petit modèle), `pilot-functions` (WP-35, fonctions métier du pilote). */
-export type PilotGenerationProfile = 'pilot' | 'pilot-functions';
+/**
+ * Enregistrements : `pilot` (WP-33, petit modèle), `pilot-functions` (WP-35, fonctions métier du
+ * pilote), `pilot-documents` (WP-36, documents, indicateurs, conservation et aide ; tâches T13 et
+ * suivantes, rejouées après celles de `pilot-functions`).
+ */
+export type PilotGenerationProfile = 'pilot' | 'pilot-functions' | 'pilot-documents';
 
 const dirOf = (profile: PilotGenerationProfile): string =>
   fileURLToPath(new URL(`../generation/${profile}/`, import.meta.url));

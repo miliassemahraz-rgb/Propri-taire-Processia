@@ -1,0 +1,69 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  Req,
+} from '@nestjs/common';
+import { authOf, type AuthedRequest } from '../auth/auth-context.js';
+import { resolveNow } from '../common/clock.js';
+import { parse } from '../common/validate.js';
+import { Can } from '../policy/decorators.js';
+import { z } from 'zod';
+import { createEcritureSchema, importSchema, updateEcritureSchema } from './ecriture.schema.js';
+import { EcrituresService } from './ecritures.service.js';
+
+const asOfSchema = z.object({ asOf: z.string().optional() });
+const dossierSchema = z.string().uuid();
+
+@Controller('ecritures')
+export class EcrituresController {
+  constructor(@Inject(EcrituresService) private readonly ecritures: EcrituresService) {}
+
+  @Get()
+  @Can('ecriture.read')
+  async list(@Req() request: AuthedRequest, @Query('dossier') dossier?: string) {
+    const fileId = dossier === undefined ? undefined : parse(dossierSchema, dossier);
+    return { ecritures: await this.ecritures.list(authOf(request), fileId) };
+  }
+
+  @Post()
+  @Can('ecriture.create')
+  create(@Req() request: AuthedRequest, @Body() body: unknown) {
+    const now = resolveNow(parse(asOfSchema, body ?? {}).asOf);
+    return this.ecritures.create(authOf(request), parse(createEcritureSchema, body), now);
+  }
+
+  /** Import CSV (séparateur « ; »), corps JSON `{ dossier, csv }`. */
+  @Post('import')
+  @Can('ecriture.import')
+  @HttpCode(200)
+  importCsv(@Req() request: AuthedRequest, @Body() body: unknown) {
+    const input = parse(importSchema, body);
+    const now = resolveNow(parse(asOfSchema, body ?? {}).asOf);
+    return this.ecritures.importCsv(authOf(request), input.dossier, input.csv, now);
+  }
+
+  @Get(':id')
+  @Can('ecriture.read')
+  get(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.ecritures.get(authOf(request), id);
+  }
+
+  @Patch(':id')
+  @Can('ecriture.update')
+  update(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    const now = resolveNow(parse(asOfSchema, body ?? {}).asOf);
+    return this.ecritures.update(authOf(request), id, parse(updateEcritureSchema, body), now);
+  }
+}

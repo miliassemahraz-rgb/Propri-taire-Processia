@@ -1,0 +1,37 @@
+import { describe, expect, it } from 'vitest';
+import { createPieceSchema, missingTypes, updatePieceSchema } from './piece.schema.js';
+
+const BASE = {
+  dossier: '3f1c3a9e-52a1-4f55-9a52-8d6c6c0b1c11',
+  type_piece: 'facture',
+  date_piece: '2027-01-15',
+};
+
+describe('objet Pièce comptable', () => {
+  it('accepte une saisie de formulaire (chaînes) et arrondit le montant', () => {
+    const parsed = createPieceSchema.parse({ ...BASE, montant: '1250,456' });
+    expect(parsed.montant).toBe(1250.46);
+    expect(createPieceSchema.parse({ ...BASE, montant: '' }).montant).toBeUndefined();
+  });
+
+  it('refuse un type de pièce, une date ou un montant invalides', () => {
+    expect(createPieceSchema.safeParse({ ...BASE, type_piece: 'autre' }).success).toBe(false);
+    expect(createPieceSchema.safeParse({ ...BASE, date_piece: '15/01/2027' }).success).toBe(false);
+    expect(createPieceSchema.safeParse({ ...BASE, montant: 'abc' }).success).toBe(false);
+  });
+
+  it('la modification ne touche ni le dossier ni la date de réception', () => {
+    expect(Object.keys(updatePieceSchema.shape).sort()).toEqual([
+      'commentaire',
+      'date_piece',
+      'montant',
+      'type_piece',
+    ]);
+  });
+
+  it('compte les types de pièce attendus qui manquent', () => {
+    expect(missingTypes([])).toEqual(['facture', 'releve_bancaire', 'justificatif']);
+    expect(missingTypes(['facture', 'justificatif'])).toEqual(['releve_bancaire']);
+    expect(missingTypes(['facture', 'releve_bancaire', 'justificatif'])).toEqual([]);
+  });
+});

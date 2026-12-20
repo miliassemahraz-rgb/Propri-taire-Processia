@@ -1,0 +1,103 @@
+'use client';
+
+// @model app_screen:controle_qualite_fiche
+import { useParams } from 'next/navigation';
+import { useState } from 'react';
+import { Badge, Button, DataTable, Loading, Message, PageHeading } from '../../../../components/ui';
+import { t, tDynamic } from '../../../../i18n';
+import { api, errorText } from '../../../../lib/api';
+import { formatDateTime, formatSize } from '../../../../lib/format';
+import { useApiData } from '../../../../lib/use-api-data';
+
+interface Detail {
+  controle: {
+    dossier_label?: string;
+    resultat?: string;
+    remarques?: string | null;
+    auteur?: string | null;
+  };
+  editable: boolean;
+  documents: {
+    id: string;
+    name: string;
+    version: number;
+    size_bytes: string;
+    created_at: string;
+  }[];
+}
+
+export default function ControlePage() {
+  const id = String(useParams<{ id: string }>().id);
+  const detail = useApiData<Detail>(`/controles/${id}`);
+  const [message, setMessage] = useState<{ kind: 'error' | 'success'; text: string } | undefined>();
+
+  async function generate(): Promise<void> {
+    setMessage(undefined);
+    try {
+      await api(`/ged/controles/${id}/report`, { method: 'POST', body: {} });
+      setMessage({ kind: 'success', text: t('business.controles.reportDone') });
+      detail.reload();
+    } catch (caught) {
+      setMessage({ kind: 'error', text: errorText(caught) });
+    }
+  }
+
+  if (detail.error !== undefined) return <Message kind="error">{errorText(detail.error)}</Message>;
+  if (detail.data === undefined) return <Loading />;
+  const { controle, editable, documents } = detail.data;
+  const title = controle.dossier_label ?? t('business.controles.title');
+  return (
+    <>
+      <title>{title}</title>
+      <PageHeading>{title}</PageHeading>
+      <p>
+        <Badge tone={controle.resultat === 'conforme' ? 'ok' : 'warn'}>
+          {tDynamic('business.controles.resultats', controle.resultat ?? '', 'common.none')}
+        </Badge>
+      </p>
+      <dl className="facts">
+        <dt>{t('business.controles.remarques')}</dt>
+        <dd>{controle.remarques ?? t('common.none')}</dd>
+        <dt>{t('business.controles.auteur')}</dt>
+        <dd>{controle.auteur ?? t('common.none')}</dd>
+      </dl>
+      {message === undefined ? null : <Message kind={message.kind}>{message.text}</Message>}
+      {editable ? (
+        <Button type="button" onClick={() => void generate()}>
+          {t('business.controles.report')}
+        </Button>
+      ) : null}
+      <section aria-labelledby="documents">
+        <h2 id="documents">{t('business.controles.documents')}</h2>
+        {documents.length === 0 ? (
+          <p>{t('common.empty')}</p>
+        ) : (
+          <DataTable
+            caption={t('business.controles.documents')}
+            head={[
+              t('common.version'),
+              t('common.name'),
+              t('business.pieces.size'),
+              t('common.date'),
+              t('common.actions'),
+            ]}
+          >
+            {documents.map((row) => (
+              <tr key={row.id}>
+                <td>{row.version}</td>
+                <td>{row.name}</td>
+                <td>{formatSize(Number(row.size_bytes))}</td>
+                <td>{formatDateTime(row.created_at)}</td>
+                <td>
+                  <a href={`/api/ged/documents/${row.id}/download`}>
+                    {t('business.pieces.download')}
+                  </a>
+                </td>
+              </tr>
+            ))}
+          </DataTable>
+        )}
+      </section>
+    </>
+  );
+}

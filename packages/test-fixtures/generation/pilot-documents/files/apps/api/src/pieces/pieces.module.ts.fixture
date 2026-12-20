@@ -1,0 +1,13 @@
+import { Module } from '@nestjs/common';
+import { EventsModule } from '../events/events.module.js';
+import { GedModule } from '../ged/ged.module.js';
+import { PiecesController } from './pieces.controller.js';
+import { PiecesService } from './pieces.service.js';
+
+@Module({
+  imports: [EventsModule, GedModule],
+  controllers: [PiecesController],
+  providers: [PiecesService],
+  exports: [PiecesService],
+})
+export class PiecesModule {}

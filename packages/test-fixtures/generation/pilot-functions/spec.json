@@ -1,0 +1,582 @@
+{
+  "description": "Génération enregistrée de l'application pilote (WP-35) : clients, dossiers et relances avec droits par objet, par champ et par enregistrement, délégations, circuits, règles, notifications, exceptions, écrans et scénarios Playwright du TO-BE (P03 et P04). Rejouée par le fournisseur factice ; fixtures sous files/.",
+  "summary": "Ajouter les fonctions métier du pilote : objets, droits, circuits, règles, notifications, exceptions, écrans et scénarios.",
+  "tasks": [
+    {
+      "key": "T01",
+      "title": "Socle : horloge, moteur de workflow, tables de décision, migration",
+      "description": "Horloge pilotable hors production, moteur de workflow pur (états, transitions, rôles, échéances), tables de décision et migration des tables métier (clients, dossiers, relances, historique, alertes, exceptions, délégations).",
+      "covers": [],
+      "ops": [
+        {
+          "op": "write",
+          "path": "apps/api/src/common/clock.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/workflows/engine.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/workflows/engine.test.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/workflows/deadlines.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/workflows/deadlines.test.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/rules/decision-table.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/rules/decision-table.test.ts"
+        },
+        {
+          "op": "replace",
+          "path": "apps/api/src/db/migrations.ts",
+          "search": "  ('notifications', 12);\n`,\n  },\n];",
+          "replacement": "  ('notifications', 12);\n`,\n  },\n  {\n    name: '0002_business_functions',\n    sql: `\nINSERT INTO roles (key, kind, label) VALUES\n  ('expert_comptable', 'internal', 'Expert-comptable'),\n  ('chef_de_mission', 'internal', 'Chef de mission'),\n  ('collaborateur_comptable', 'internal', 'Collaborateur comptable'),\n  ('assistant_administratif', 'internal', 'Assistant administratif');\n\nCREATE TABLE client_accounts (\n  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  raison_sociale text NOT NULL,\n  siren text NOT NULL,\n  contact_nom text NOT NULL,\n  contact_courriel text NOT NULL,\n  telephone text,\n  statut text NOT NULL DEFAULT 'actif',\n  cloture_exercice date,\n  portal_user_id uuid REFERENCES users (id),\n  created_by uuid REFERENCES users (id),\n  created_at timestamptz NOT NULL DEFAULT now(),\n  updated_at timestamptz NOT NULL DEFAULT now()\n);\nCREATE UNIQUE INDEX client_accounts_siren_unique ON client_accounts (siren);\n\nCREATE TABLE client_files (\n  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  client_id uuid NOT NULL REFERENCES client_accounts (id),\n  exercice integer NOT NULL,\n  periodicite text NOT NULL,\n  chef_mission_id uuid REFERENCES users (id),\n  collaborateur_id uuid REFERENCES users (id),\n  date_echeance date NOT NULL,\n  niveau_controle text NOT NULL DEFAULT 'standard',\n  state text NOT NULL DEFAULT 'cree',\n  state_entered_at timestamptz NOT NULL DEFAULT now(),\n  app_version text NOT NULL DEFAULT '1',\n  created_by uuid REFERENCES users (id),\n  created_at timestamptz NOT NULL DEFAULT now(),\n  updated_at timestamptz NOT NULL DEFAULT now(),\n  UNIQUE (client_id, exercice)\n);\n\nCREATE TABLE file_assignments (\n  file_id uuid NOT NULL REFERENCES client_files (id) ON DELETE CASCADE,\n  user_id uuid NOT NULL REFERENCES users (id),\n  PRIMARY KEY (file_id, user_id)\n);\n\nCREATE TABLE reminders (\n  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  file_id uuid NOT NULL REFERENCES client_files (id),\n  canal text NOT NULL,\n  numero integer NOT NULL,\n  destinataire_courriel text NOT NULL,\n  motif text NOT NULL,\n  date_envoi date,\n  date_limite_reponse date,\n  state text NOT NULL DEFAULT 'a_envoyer',\n  state_entered_at timestamptz NOT NULL DEFAULT now(),\n  created_by uuid REFERENCES users (id),\n  created_at timestamptz NOT NULL DEFAULT now(),\n  UNIQUE (file_id, numero)\n);\n\nCREATE TABLE workflow_history (\n  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  seq bigserial NOT NULL,\n  workflow_key text NOT NULL,\n  entity_id uuid NOT NULL,\n  from_state text NOT NULL,\n  to_state text NOT NULL,\n  transition_key text NOT NULL,\n  actor_id uuid REFERENCES users (id),\n  at timestamptz NOT NULL,\n  details jsonb NOT NULL DEFAULT '{}'\n);\nCREATE INDEX workflow_history_entity_idx ON workflow_history (workflow_key, entity_id, at);\n\nCREATE TABLE workflow_alerts (\n  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  workflow_key text NOT NULL,\n  entity_id uuid NOT NULL,\n  state_key text NOT NULL,\n  kind text NOT NULL CHECK (kind IN ('reminder', 'escalation')),\n  after_days integer NOT NULL,\n  state_entered_at timestamptz NOT NULL,\n  created_at timestamptz NOT NULL DEFAULT now(),\n  UNIQUE (workflow_key, entity_id, state_key, state_entered_at, kind, after_days)\n);\n\nCREATE TABLE business_exceptions (\n  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  exception_key text NOT NULL,\n  file_id uuid NOT NULL REFERENCES client_files (id),\n  state_key text NOT NULL,\n  trigger_entered_at timestamptz,\n  status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved')),\n  note text,\n  opened_by uuid REFERENCES users (id),\n  opened_at timestamptz NOT NULL DEFAULT now(),\n  resolved_by uuid REFERENCES users (id),\n  resolved_at timestamptz,\n  UNIQUE (file_id, exception_key, trigger_entered_at)\n);\n-- Une exception manuelle (sans entrée dans l'état) ne peut être ouverte qu'une fois à la fois.\nCREATE UNIQUE INDEX business_exceptions_open_idx ON business_exceptions (file_id, exception_key) WHERE status = 'open';\n\nCREATE TABLE right_delegations (\n  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  entity text NOT NULL,\n  permission_code text NOT NULL,\n  delegator_id uuid NOT NULL REFERENCES users (id),\n  delegate_id uuid NOT NULL REFERENCES users (id),\n  actions text[] NOT NULL,\n  starts_at timestamptz NOT NULL,\n  ends_at timestamptz NOT NULL,\n  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'revoked')),\n  approved_by uuid REFERENCES users (id),\n  created_at timestamptz NOT NULL DEFAULT now()\n);\n`,\n  },\n];"
+        }
+      ]
+    },
+    {
+      "key": "T02",
+      "title": "Rôles, droits par objet, par champ et par enregistrement, délégations",
+      "description": "Rôles métier, matrice des droits du modèle (rôle, objet, action, portée), droits par champ (masqué, lecture seule), portée par enregistrement (affecté, propriétaire) et délégations temporaires avec approbation ; les actions de routes en sont tirées.",
+      "covers": [
+        "app_role:expert_comptable",
+        "app_role:chef_de_mission",
+        "app_role:collaborateur_comptable",
+        "app_role:assistant_administratif",
+        "app_role:client",
+        "app_role:administrateur",
+        "app_permission:PRM-01",
+        "app_permission:PRM-02",
+        "app_permission:PRM-03",
+        "app_permission:PRM-04",
+        "app_permission:PRM-05",
+        "app_permission:PRM-06",
+        "app_permission:PRM-07",
+        "app_permission:PRM-08",
+        "app_permission:PRM-09",
+        "app_permission:PRM-10",
+        "app_permission:PRM-16",
+        "app_permission:PRM-17",
+        "app_permission:PRM-18",
+        "app_permission:PRM-19"
+      ],
+      "ops": [
+        {
+          "op": "write",
+          "path": "apps/api/src/access/field-access.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/access/field-access.test.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/access/roles.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/access/table.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/access/rights.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/access/rights.test.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/access/records.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/access/records.test.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/access/access.service.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/access/right-delegations.service.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/access/right-delegations.controller.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/access/access.module.ts"
+        },
+        {
+          "op": "replace",
+          "path": "apps/api/src/policy/permissions.ts",
+          "search": "/**\n * Matrice des droits",
+          "replacement": "import { routeActionsOf } from '../access/table.js';\n\n/**\n * Matrice des droits"
+        },
+        {
+          "op": "replace",
+          "path": "apps/api/src/policy/permissions.ts",
+          "search": "  'delegation.manage',\n] as const;",
+          "replacement": "  'delegation.manage',\n  'client_cabinet.read',\n  'client_cabinet.create',\n  'client_cabinet.update',\n  'client_cabinet.export',\n  'dossier.read',\n  'dossier.create',\n  'dossier.update',\n  'dossier.export',\n  'relance.read',\n  'relance.create',\n  'relance.update',\n  'deadline.scan',\n  'right_delegation.manage',\n  'right_delegation.approve',\n  'exception.resolve',\n] as const;"
+        },
+        {
+          "op": "replace",
+          "path": "apps/api/src/policy/permissions.ts",
+          "search": "export const ROLE_KEYS = ['admin', 'manager', 'collaborator', 'client'] as const;",
+          "replacement": "export const ROLE_KEYS = [\n  'admin',\n  'manager',\n  'collaborator',\n  'client',\n  'expert_comptable',\n  'chef_de_mission',\n  'collaborateur_comptable',\n  'assistant_administratif',\n] as const;"
+        },
+        {
+          "op": "replace",
+          "path": "apps/api/src/policy/permissions.ts",
+          "search": "export const ROLE_PERMISSIONS: Record<RoleKey, readonly Action[]> = {",
+          "replacement": "/** Actions de route d'un rôle métier : tirées de la table des droits du modèle (`access/table.ts`). */\nfunction businessActions(role: string, extra: readonly Action[] = []): readonly Action[] {\n  return [...(routeActionsOf(role) as Action[]), ...extra];\n}\n\nexport const ROLE_PERMISSIONS: Record<RoleKey, readonly Action[]> = {"
+        },
+        {
+          "op": "replace",
+          "path": "apps/api/src/policy/permissions.ts",
+          "search": "  client: ['case.read', 'document.read', 'document.upload'],\n};",
+          "replacement": "  client: ['case.read', 'document.read', 'document.upload', ...businessActions('client')],\n  expert_comptable: businessActions('expert_comptable', [\n    'user.read',\n    'right_delegation.manage',\n    'right_delegation.approve',\n    'exception.resolve',\n    'deadline.scan',\n  ]),\n  chef_de_mission: businessActions('chef_de_mission', [\n    'user.read',\n    'right_delegation.manage',\n    'deadline.scan',\n  ]),\n  collaborateur_comptable: businessActions('collaborateur_comptable', ['right_delegation.manage']),\n  assistant_administratif: businessActions('assistant_administratif'),\n};"
+        },
+        {
+          "op": "replace",
+          "path": "apps/api/src/policy/permissions.test.ts",
+          "search": "      'case.read',\n      'document.read',\n      'document.upload',\n    ]);\n    for (const action of [",
+          "replacement": "      'case.read',\n      'client_cabinet.read',\n      'document.read',\n      'document.upload',\n      'dossier.read',\n      'relance.read',\n    ]);\n    for (const action of ["
+        },
+        {
+          "op": "replace",
+          "path": "apps/api/src/policy/permissions.test.ts",
+          "search": "toEqual(['admin', 'client', 'collaborator', 'manager']);",
+          "replacement": "toEqual([\n      'admin',\n      'assistant_administratif',\n      'chef_de_mission',\n      'client',\n      'collaborateur_comptable',\n      'collaborator',\n      'expert_comptable',\n      'manager',\n    ]);"
+        },
+        {
+          "op": "replace",
+          "path": "apps/api/src/users/users.service.ts",
+          "search": "const INTERNAL_ROLES = ['admin', 'manager', 'collaborator'];",
+          "replacement": "const INTERNAL_ROLES = [\n  'admin',\n  'manager',\n  'collaborator',\n  'expert_comptable',\n  'chef_de_mission',\n  'collaborateur_comptable',\n  'assistant_administratif',\n];"
+        }
+      ]
+    },
+    {
+      "key": "T03",
+      "title": "Règles métier, notifications, relances et escalades (événements)",
+      "description": "Registre des règles du modèle (tables de décision), registre des notifications (modèles de message, destinataires, canaux) et service d’événements appelé par les transitions et les échéances.",
+      "covers": [
+        "app_rule:regle_pieces_completes",
+        "app_rule:regle_escalade_relance",
+        "app_notification:relance_client",
+        "app_notification:dossier_affecte",
+        "app_notification:rappel_collecte",
+        "app_notification:escalade_collecte",
+        "app_notification:escalade_relance"
+      ],
+      "ops": [
+        {
+          "op": "write",
+          "path": "apps/api/src/rules/registry.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/rules/registry.test.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/events/registry.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/events/registry.test.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/events/events.service.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/events/events.module.ts"
+        },
+        {
+          "op": "replace",
+          "path": "apps/api/src/notifications/notifications.service.ts",
+          "search": "  'case_assigned' | 'document_uploaded' | 'delegation_received' | 'case_closed';",
+          "replacement": "  'case_assigned' | 'document_uploaded' | 'delegation_received' | 'case_closed' | 'business_event';"
+        },
+        {
+          "op": "replace",
+          "path": "apps/api/src/notifications/mail-templates.ts",
+          "search": "  'account_created' | 'case_assigned' | 'document_uploaded' | 'delegation_received';",
+          "replacement": "  | 'account_created'\n  | 'case_assigned'\n  | 'document_uploaded'\n  | 'delegation_received'\n  | 'business_event';"
+        },
+        {
+          "op": "replace",
+          "path": "apps/api/src/notifications/mail-templates.ts",
+          "search": "  delegation_received: (p) => ({",
+          "replacement": "  business_event: (p) => ({\n    subject: p.subject ?? 'Notification',\n    text: `Bonjour,\\n\\n${p.body ?? ''}\\n\\nOuvrir l'application : ${p.link}`,\n  }),\n  delegation_received: (p) => ({"
+        }
+      ]
+    },
+    {
+      "key": "T04",
+      "title": "Workflows des cycles dossier et relance",
+      "description": "Circuits du dossier et de la relance : états, tâches affectées par rôle, transitions gardées par rôle et par règle, historique et journal d’audit, exécutés sous verrou d’enregistrement.",
+      "covers": ["app_workflow:cycle_dossier", "app_workflow:cycle_relance"],
+      "ops": [
+        {
+          "op": "write",
+          "path": "apps/api/src/workflows/cycle-dossier.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/workflows/cycle-relance.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/workflows/workflow.service.ts"
+        }
+      ]
+    },
+    {
+      "key": "T05",
+      "title": "Exceptions métier : ouverture, résolution, reprise",
+      "description": "Circuits d’exception : ouverture idempotente sur délai dépassé ou signalement, étapes par rôle, levée et reprise dans l’état prévu.",
+      "covers": ["app_exception:pieces_non_fournies", "app_exception:situation_imprevue"],
+      "ops": [
+        {
+          "op": "write",
+          "path": "apps/api/src/exceptions/registry.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/exceptions/exceptions.service.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/exceptions/exceptions.controller.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/exceptions/exceptions.module.ts"
+        }
+      ]
+    },
+    {
+      "key": "T06",
+      "title": "Objet Client du cabinet : API et export CSV",
+      "description": "Objet Client du cabinet : schéma, service avec droits par champ et par enregistrement, routes sous @Can, export CSV.",
+      "covers": ["app_entity:client_cabinet"],
+      "ops": [
+        {
+          "op": "write",
+          "path": "apps/api/src/clients/client-cabinet.schema.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/clients/csv.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/clients/csv.test.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/clients/clients.service.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/clients/clients.controller.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/clients/clients.module.ts"
+        }
+      ]
+    },
+    {
+      "key": "T07",
+      "title": "Objet Dossier : API, affectation, transitions",
+      "description": "Objet Dossier : schéma, affectation du chef de mission, du collaborateur et de l’assistant, transitions du cycle, signalement d’exception, export CSV.",
+      "covers": ["app_entity:dossier"],
+      "ops": [
+        {
+          "op": "write",
+          "path": "apps/api/src/client-files/dossier.schema.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/client-files/dossier.schema.test.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/client-files/client-files.service.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/client-files/client-files.controller.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/client-files/client-files.module.ts"
+        }
+      ]
+    },
+    {
+      "key": "T08",
+      "title": "Objet Relance : API et envoi",
+      "description": "Objet Relance : numéro calculé, création pendant la collecte, envoi daté, transitions du cycle des relances.",
+      "covers": ["app_entity:relance"],
+      "ops": [
+        {
+          "op": "write",
+          "path": "apps/api/src/reminders/relance.schema.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/reminders/relance.schema.test.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/reminders/reminders.service.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/reminders/reminders.controller.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/reminders/reminders.module.ts"
+        }
+      ]
+    },
+    {
+      "key": "T09",
+      "title": "Échéances, rappels automatiques et tâches",
+      "description": "Parcours des échéances (rappels, escalades, exceptions de délai) par le worker et liste « Mes tâches ».",
+      "covers": [],
+      "ops": [
+        {
+          "op": "write",
+          "path": "apps/api/src/deadlines/deadlines.service.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/deadlines/deadlines.controller.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/deadlines/deadlines.module.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/tasks/tasks.service.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/tasks/tasks.controller.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/tasks/tasks.module.ts"
+        }
+      ]
+    },
+    {
+      "key": "T10",
+      "title": "Branchement des modules dans l’API et le worker",
+      "description": "Branchement des nouveaux modules dans l’API et du parcours des échéances dans le worker.",
+      "covers": [],
+      "ops": [
+        {
+          "op": "replace",
+          "path": "apps/api/src/app.module.ts",
+          "search": "import { AuditModule } from './audit/audit.module.js';\n",
+          "replacement": "import { AccessModule } from './access/access.module.js';\nimport { AuditModule } from './audit/audit.module.js';\nimport { ClientsModule } from './clients/clients.module.js';\nimport { ClientFilesModule } from './client-files/client-files.module.js';\nimport { RemindersModule } from './reminders/reminders.module.js';\nimport { TasksModule } from './tasks/tasks.module.js';\nimport { DeadlinesModule } from './deadlines/deadlines.module.js';\nimport { ExceptionsModule } from './exceptions/exceptions.module.js';\nimport { EventsModule } from './events/events.module.js';\n"
+        },
+        {
+          "op": "replace",
+          "path": "apps/api/src/app.module.ts",
+          "search": "    DelegationsModule,\n  ],",
+          "replacement": "    DelegationsModule,\n    AccessModule,\n    ClientsModule,\n    ClientFilesModule,\n    RemindersModule,\n    TasksModule,\n    DeadlinesModule,\n    ExceptionsModule,\n    EventsModule,\n  ],"
+        },
+        {
+          "op": "replace",
+          "path": "apps/api/src/worker.ts",
+          "search": "import { DocumentsModule } from './documents/documents.module.js';\n",
+          "replacement": "import { AccessModule } from './access/access.module.js';\nimport { DeadlinesModule } from './deadlines/deadlines.module.js';\nimport { DocumentsModule } from './documents/documents.module.js';\nimport { EventsModule } from './events/events.module.js';\nimport { ClientFilesModule } from './client-files/client-files.module.js';\n"
+        },
+        {
+          "op": "replace",
+          "path": "apps/api/src/worker.ts",
+          "search": "    RetentionModule,\n  ],\n})",
+          "replacement": "    RetentionModule,\n    AccessModule,\n    ClientFilesModule,\n    EventsModule,\n    DeadlinesModule,\n  ],\n})"
+        },
+        {
+          "op": "replace",
+          "path": "apps/api/src/worker.ts",
+          "search": "import { RetentionService } from './retention/retention.service.js';\n",
+          "replacement": "import { RetentionService } from './retention/retention.service.js';\nimport { DeadlinesService } from './deadlines/deadlines.service.js';\n"
+        },
+        {
+          "op": "replace",
+          "path": "apps/api/src/worker.ts",
+          "search": "const RETENTION_INTERVAL_MS = 60 * 60 * 1000;",
+          "replacement": "const RETENTION_INTERVAL_MS = 60 * 60 * 1000;\nconst DEADLINE_INTERVAL_MS = 60 * 1000;"
+        },
+        {
+          "op": "replace",
+          "path": "apps/api/src/worker.ts",
+          "search": "  const retention = app.get(RetentionService);\n",
+          "replacement": "  const retention = app.get(RetentionService);\n  const deadlines = app.get(DeadlinesService);\n"
+        },
+        {
+          "op": "replace",
+          "path": "apps/api/src/worker.ts",
+          "search": "  // Sonde de vivacité",
+          "replacement": "  // Échéances : rappels et escalades des délais dépassés (une alerte n'est envoyée qu'une fois).\n  const deadlineLoop = setInterval(() => {\n    deadlines.scan(new Date()).catch((error: unknown) => {\n      logger.error(`Échéances : ${error instanceof Error ? error.name : 'erreur'}`);\n    });\n  }, DEADLINE_INTERVAL_MS);\n  // Sonde de vivacité"
+        },
+        {
+          "op": "replace",
+          "path": "apps/api/src/worker.ts",
+          "search": "    clearInterval(retentionLoop);\n",
+          "replacement": "    clearInterval(retentionLoop);\n    clearInterval(deadlineLoop);\n"
+        }
+      ]
+    },
+    {
+      "key": "T11",
+      "title": "Écrans : clients, dossiers, relances, tâches, délégations de droits",
+      "description": "Écrans de liste, de fiche et de formulaire des clients, dossiers et relances, liste des tâches et écran des droits délégués ; textes dans le catalogue français.",
+      "covers": [
+        "app_screen:client_cabinet_liste",
+        "app_screen:client_cabinet_fiche",
+        "app_screen:client_cabinet_formulaire",
+        "app_screen:dossier_liste",
+        "app_screen:dossier_fiche",
+        "app_screen:dossier_formulaire",
+        "app_screen:relance_liste",
+        "app_screen:relance_fiche",
+        "app_screen:relance_formulaire",
+        "app_screen:taches_dossiers",
+        "app_screen:taches_relances"
+      ],
+      "ops": [
+        {
+          "op": "replace",
+          "path": "apps/web/src/i18n/fr.json",
+          "search": "    \"client\": \"Client externe\"\n  },\n  \"nav\": {",
+          "replacement": "    \"client\": \"Client externe\",\n    \"expert_comptable\": \"Expert-comptable\",\n    \"chef_de_mission\": \"Chef de mission\",\n    \"collaborateur_comptable\": \"Collaborateur comptable\",\n    \"assistant_administratif\": \"Assistant administratif\"\n  },\n  \"nav\": {"
+        },
+        {
+          "op": "replace",
+          "path": "apps/web/src/i18n/fr.json",
+          "search": "    \"cases\": \"Dossiers\",\n",
+          "replacement": "    \"cases\": \"Dossiers\",\n    \"clients\": \"Clients\",\n    \"clientFiles\": \"Dossiers clients\",\n    \"reminders\": \"Relances\",\n    \"tasks\": \"Mes tâches\",\n    \"rightDelegations\": \"Droits délégués\",\n"
+        },
+        {
+          "op": "replace",
+          "path": "apps/web/src/i18n/fr.json",
+          "search": "      \"case_closed\": \"Le dossier {reference} est clos.\",",
+          "replacement": "      \"case_closed\": \"Le dossier {reference} est clos.\",\n      \"business_event\": \"{body}\","
+        },
+        {
+          "op": "replace",
+          "path": "apps/web/src/i18n/fr.json",
+          "search": "    \"UNKNOWN_ENTITY\": \"Catégorie inconnue.\"\n  }\n}",
+          "replacement": "    \"UNKNOWN_ENTITY\": \"Catégorie inconnue.\",\n    \"CLIENT_DUPLICATE\": \"Un client porte déjà ce SIREN.\",\n    \"CLIENT_NOT_FOUND\": \"Client introuvable.\",\n    \"DOSSIER_DUPLICATE\": \"Ce client a déjà un dossier pour cet exercice.\",\n    \"COLLABORATEUR_REQUIRED\": \"Choisissez d’abord un collaborateur pour ce dossier.\",\n    \"INVALID_ASSIGNEE\": \"Cette personne ne peut pas être affectée au dossier.\",\n    \"FILE_NOT_IN_COLLECTE\": \"Une relance n’est possible que pendant la collecte.\",\n    \"RELANCE_ALREADY_SENT\": \"Cette relance est déjà envoyée.\",\n    \"FIELD_READONLY\": \"Ce champ n’est pas modifiable avec votre rôle.\",\n    \"RULE_NOT_SATISFIED\": \"La règle de passage n’est pas satisfaite.\",\n    \"RULE_INPUT_MISSING\": \"Une information exigée par la règle est manquante.\",\n    \"RULE_NO_MATCH\": \"Aucune règle ne s’applique à cette situation.\",\n    \"RULE_AMBIGUOUS\": \"Plusieurs règles s’appliquent : contactez l’administrateur.\",\n    \"RULE_UNKNOWN\": \"La règle de passage est inconnue.\",\n    \"UNKNOWN_TRANSITION\": \"Cette étape n’existe pas à ce stade.\",\n    \"TRANSITION_NOT_ALLOWED\": \"Votre rôle ne permet pas cette étape.\",\n    \"WORKFLOW_FINAL\": \"Le circuit est terminé.\",\n    \"EXCEPTION_ALREADY_OPEN\": \"Cette exception est déjà ouverte.\",\n    \"EXCEPTION_ALREADY_RESOLVED\": \"Cette exception est déjà levée.\",\n    \"UNKNOWN_EXCEPTION\": \"Exception inconnue.\",\n    \"DELEGATION_NOT_ALLOWED\": \"Votre droit ne permet pas cette délégation.\",\n    \"DELEGATION_TOO_LONG\": \"La durée dépasse le maximum prévu pour ce droit.\",\n    \"AS_OF_FORBIDDEN\": \"Cette option n’est pas disponible en production.\"\n  },\n  \"business\": {\n    \"choose\": \"Choisir\",\n    \"exportCsv\": \"Exporter en CSV\",\n    \"states\": {\n      \"cree\": \"Créé\",\n      \"collecte\": \"Collecte des pièces\",\n      \"production\": \"Production\",\n      \"revision\": \"Révision\",\n      \"controle\": \"Contrôle\",\n      \"validation\": \"Validation\",\n      \"corrections\": \"Corrections\",\n      \"clos\": \"Clos\",\n      \"a_envoyer\": \"À envoyer\",\n      \"envoyee\": \"Envoyée\",\n      \"escaladee\": \"Escaladée\",\n      \"repondue\": \"Répondue\",\n      \"abandonnee\": \"Abandonnée\"\n    },\n    \"workflows\": {\n      \"cycle_dossier\": \"Cycle du dossier\",\n      \"cycle_relance\": \"Cycle de la relance\"\n    },\n    \"entities\": {\n      \"client_cabinet\": \"Client du cabinet\",\n      \"dossier\": \"Dossier\",\n      \"relance\": \"Relance\"\n    },\n    \"transitions\": {\n      \"affecter\": \"Affecter le dossier\",\n      \"completer_collecte\": \"Compléter la collecte\",\n      \"terminer_production\": \"Terminer la production\",\n      \"valider_revision\": \"Valider la révision\",\n      \"demander_corrections\": \"Demander des corrections\",\n      \"approuver_controle\": \"Approuver le contrôle\",\n      \"valider_dossier\": \"Valider le dossier\",\n      \"refuser_validation\": \"Refuser la validation\",\n      \"corriger\": \"Corrections effectuées\",\n      \"regulariser\": \"Régulariser\",\n      \"reprendre\": \"Reprendre\",\n      \"envoyer\": \"Envoyer la relance\",\n      \"recevoir_reponse\": \"Enregistrer la réponse\",\n      \"escalader\": \"Escalader\",\n      \"abandonner\": \"Abandonner\",\n      \"title\": \"Étapes du circuit\",\n      \"none\": \"Aucune étape disponible pour vous.\",\n      \"done\": \"Étape enregistrée.\"\n    },\n    \"history\": {\n      \"title\": \"Historique du circuit\",\n      \"transition\": \"Étape\",\n      \"actor\": \"Auteur\"\n    },\n    \"exceptions\": {\n      \"title\": \"Exceptions\",\n      \"none\": \"Aucune exception.\",\n      \"open\": \"Ouverte\",\n      \"closed\": \"Levée\",\n      \"resolve\": \"Lever l’exception\",\n      \"resolved\": \"Exception levée.\",\n      \"signal\": \"Signaler une situation imprévue\",\n      \"signaled\": \"Situation imprévue signalée.\",\n      \"pieces_non_fournies\": \"Pièces non fournies\",\n      \"situation_imprevue\": \"Situation imprévue\"\n    },\n    \"clients\": {\n      \"title\": \"Clients du cabinet\",\n      \"caption\": \"Liste des clients du cabinet\",\n      \"newTitle\": \"Nouveau client\",\n      \"created\": \"Le client {name} est créé.\",\n      \"raisonSociale\": \"Raison sociale\",\n      \"siren\": \"SIREN\",\n      \"contactNom\": \"Contact\",\n      \"contactCourriel\": \"Courriel du contact\",\n      \"telephone\": \"Téléphone\",\n      \"portalUser\": \"Compte du client\",\n      \"statuts\": {\n        \"actif\": \"Actif\",\n        \"suspendu\": \"Suspendu\",\n        \"archive\": \"Archivé\"\n      }\n    },\n    \"files\": {\n      \"title\": \"Dossiers clients\",\n      \"caption\": \"Liste des dossiers clients\",\n      \"newTitle\": \"Nouveau dossier\",\n      \"created\": \"Le dossier est créé.\",\n      \"client\": \"Client\",\n      \"exercice\": \"Exercice\",\n      \"periodicite\": \"Périodicité\",\n      \"periodicites\": {\n        \"mensuelle\": \"Mensuelle\",\n        \"trimestrielle\": \"Trimestrielle\",\n        \"annuelle\": \"Annuelle\"\n      },\n      \"chefMission\": \"Chef de mission\",\n      \"collaborateur\": \"Collaborateur\",\n      \"assistant\": \"Assistant (affecté avec le dossier)\",\n      \"assignees\": \"Personnes affectées\",\n      \"assignCollaborateur\": \"Collaborateur du dossier\",\n      \"dateEcheance\": \"Échéance\",\n      \"piecesManquantes\": \"Pièces manquantes\",\n      \"late\": \"En retard\"\n    },\n    \"reminders\": {\n      \"title\": \"Relances\",\n      \"caption\": \"Liste des relances\",\n      \"see\": \"Voir les relances\",\n      \"newTitle\": \"Nouvelle relance\",\n      \"created\": \"La relance est créée.\",\n      \"dossier\": \"Dossier\",\n      \"numero\": \"Numéro\",\n      \"canal\": \"Canal\",\n      \"canaux\": {\n        \"courriel\": \"Courriel\",\n        \"telephone\": \"Téléphone\"\n      },\n      \"destinataire\": \"Courriel du destinataire\",\n      \"motif\": \"Motif\",\n      \"dateEnvoi\": \"Date d’envoi\",\n      \"dateLimite\": \"Réponse attendue avant le\"\n    },\n    \"tasks\": {\n      \"title\": \"Mes tâches\",\n      \"caption\": \"Tâches qui vous sont affectées\",\n      \"none\": \"Aucune tâche en cours.\",\n      \"subject\": \"Objet\",\n      \"workflow\": \"Circuit\",\n      \"due\": \"Échéance\"\n    },\n    \"rightDelegations\": {\n      \"title\": \"Droits délégués\",\n      \"caption\": \"Droits délégués sur un objet\",\n      \"newTitle\": \"Déléguer un droit\",\n      \"entity\": \"Objet\",\n      \"delegator\": \"Délégant\",\n      \"delegate\": \"Délégataire\",\n      \"period\": \"Période\",\n      \"actions\": \"Actions déléguées\",\n      \"actionLabels\": {\n        \"create\": \"Créer\",\n        \"read\": \"Lire\",\n        \"update\": \"Modifier\",\n        \"export\": \"Exporter\"\n      },\n      \"days\": \"Durée en jours\",\n      \"created\": \"Délégation enregistrée.\",\n      \"decided\": \"Décision enregistrée.\",\n      \"revoked\": \"Délégation révoquée.\",\n      \"approve\": \"Approuver\",\n      \"reject\": \"Refuser\",\n      \"revoke\": \"Révoquer\",\n      \"statuses\": {\n        \"pending\": \"En attente\",\n        \"approved\": \"Approuvée\",\n        \"rejected\": \"Refusée\",\n        \"revoked\": \"Révoquée\"\n      }\n    }\n  }\n}"
+        },
+        {
+          "op": "replace",
+          "path": "apps/web/src/components/app-shell.tsx",
+          "search": "  { href: '/notifications', label: 'nav.notifications' },",
+          "replacement": "  { href: '/clients', label: 'nav.clients', action: 'client_cabinet.read' },\n  { href: '/dossiers-clients', label: 'nav.clientFiles', action: 'dossier.read' },\n  { href: '/relances', label: 'nav.reminders', action: 'relance.read' },\n  { href: '/taches', label: 'nav.tasks', action: 'dossier.read' },\n  { href: '/notifications', label: 'nav.notifications' },\n  { href: '/droits-delegues', label: 'nav.rightDelegations', action: 'right_delegation.manage' },"
+        },
+        {
+          "op": "replace",
+          "path": "apps/web/src/app/(app)/administration/utilisateurs/page.tsx",
+          "search": "const INTERNAL_ROLES = ['admin', 'manager', 'collaborator'];",
+          "replacement": "const INTERNAL_ROLES = [\n  'admin',\n  'manager',\n  'collaborator',\n  'expert_comptable',\n  'chef_de_mission',\n  'collaborateur_comptable',\n  'assistant_administratif',\n];"
+        },
+        {
+          "op": "write",
+          "path": "apps/web/src/app/(app)/clients/[id]/page.tsx"
+        },
+        {
+          "op": "write",
+          "path": "apps/web/src/app/(app)/clients/page.tsx"
+        },
+        {
+          "op": "write",
+          "path": "apps/web/src/app/(app)/dossiers-clients/[id]/page.tsx"
+        },
+        {
+          "op": "write",
+          "path": "apps/web/src/app/(app)/dossiers-clients/page.tsx"
+        },
+        {
+          "op": "write",
+          "path": "apps/web/src/app/(app)/droits-delegues/page.tsx"
+        },
+        {
+          "op": "write",
+          "path": "apps/web/src/app/(app)/relances/[id]/page.tsx"
+        },
+        {
+          "op": "write",
+          "path": "apps/web/src/app/(app)/relances/page.tsx"
+        },
+        {
+          "op": "write",
+          "path": "apps/web/src/app/(app)/taches/page.tsx"
+        }
+      ]
+    },
+    {
+      "key": "T12",
+      "title": "Scénarios Playwright du TO-BE : P03 et P04",
+      "description": "Scénarios Playwright du TO-BE (P03 et P04) : un test par chemin de circuit, par exception et par règle de droit, avec contrôle d’accessibilité des écrans.",
+      "covers": [],
+      "ops": [
+        {
+          "op": "replace",
+          "path": "e2e/tests/parcours.spec.ts",
+          "search": "import { clearMailbox, messagesFor } from './support/mailpit';",
+          "replacement": "import { writeAdminSecret } from './support/admin-secret';\nimport { clearMailbox, messagesFor } from './support/mailpit';"
+        },
+        {
+          "op": "replace",
+          "path": "e2e/tests/parcours.spec.ts",
+          "search": "  expect(adminSecret).toMatch(/^[A-Z2-7]{32}$/);",
+          "replacement": "  expect(adminSecret).toMatch(/^[A-Z2-7]{32}$/);\n  // Les scénarios métier (scenario-*.spec.ts, joués ensuite) se connectent avec ce secret.\n  writeAdminSecret(adminSecret);"
+        },
+        {
+          "op": "write",
+          "path": "e2e/tests/support/admin-secret.ts"
+        },
+        {
+          "op": "write",
+          "path": "e2e/tests/support/business.ts"
+        },
+        {
+          "op": "write",
+          "path": "e2e/tests/scenario-p03-portefeuille.spec.ts"
+        },
+        {
+          "op": "write",
+          "path": "e2e/tests/scenario-p04-collecte.spec.ts"
+        }
+      ]
+    }
+  ],
+  "fixes": []
+}

@@ -1,0 +1,26 @@
+/**
+ * Fournisseur d'IA du client : un seul port pour l'OCR de la GED et l'assistant. L'implémentation
+ * est choisie par la configuration (`AI_PROVIDER`) ; en test et par défaut, c'est le fournisseur
+ * factice, qui ne fait aucun appel réseau.
+ */
+export interface RecognizeRequest {
+  fileName: string;
+  mimeType: string;
+  data: Buffer;
+}
+
+export interface CompleteRequest {
+  system: string;
+  prompt: string;
+}
+
+export interface AiPort {
+  /** Nom du fournisseur, tel que tracé au journal (`fake`, `http`) : jamais une clé ni un modèle. */
+  readonly name: string;
+  /** Texte reconnu dans un document (OCR). */
+  recognize(request: RecognizeRequest): Promise<string>;
+  /** Réponse à une consigne (assistant). */
+  complete(request: CompleteRequest): Promise<string>;
+}
+
+export const AI_PORT = Symbol('AI_PORT');

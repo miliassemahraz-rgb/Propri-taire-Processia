@@ -1,0 +1,253 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { AccessService } from '../access/access.service.js';
+import { hideFields, lockedFields } from '../access/field-access.js';
+import { flagsOf } from '../access/records.js';
+import { permits } from '../access/rights.js';
+import { dossierFlags, loadScoped, stripFlags } from '../access/scoped.js';
+import { AnomaliesService } from '../anomalies/anomalies.service.js';
+import { AuditService } from '../audit/audit.service.js';
+import type { AuthContext } from '../auth/auth-context.js';
+import { badRequest, conflict, forbidden, notFound } from '../common/errors.js';
+import { DbService } from '../db/db.service.js';
+import { evaluateRule } from '../rules/decision-table.js';
+import { RULES } from '../rules/registry.js';
+import {
+  CsvError,
+  ECART_THRESHOLD_EUR,
+  parseEcrituresCsv,
+  type CreateEcritureInput,
+  type ImportedRow,
+  type UpdateEcritureInput,
+} from './ecriture.schema.js';
+
+export interface EcritureRow {
+  id: string;
+  dossier: string;
+  dossier_label: string;
+  journal: string;
+  libelle: string;
+  montant: string;
+  date_ecriture: string;
+  statut_rapprochement: string;
+  created_at: Date;
+}
+
+const SPEC = {
+  entity: 'ecriture' as const,
+  from: `ecritures t JOIN client_files f ON f.id = t.file_id JOIN client_accounts c ON c.id = f.client_id`,
+  columns: `t.id, t.file_id AS dossier, c.raison_sociale || ' ' || f.exercice::text AS dossier_label,
+    t.journal, t.libelle, t.montant::text AS montant, t.date_ecriture::text AS date_ecriture,
+    t.statut_rapprochement, t.created_at`,
+  orderBy: 't.date_ecriture DESC, t.id',
+};
+
+/**
+ * Objet « Écriture à contrôler ». Chaque création, modification ou import applique la règle
+ * `regle_controle_ecriture` : un écart de rapprochement crée une anomalie (majeure au-delà du seuil).
+ */
+// @model app_entity:ecriture
+@Injectable()
+export class EcrituresService {
+  constructor(
+    @Inject(DbService) private readonly db: DbService,
+    @Inject(AccessService) private readonly access: AccessService,
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(AnomaliesService) private readonly anomalies: AnomaliesService,
+  ) {}
+
+  async list(auth: AuthContext, fileId?: string) {
+    const { rights, rows } = await loadScoped<EcritureRow>(
+      this.db,
+      this.access,
+      auth,
+      SPEC,
+      fileId === undefined ? {} : { fileId },
+    );
+    return rows.map((row) => hideFields(stripFlags(row), rights.restrictions));
+  }
+
+  async get(auth: AuthContext, id: string) {
+    const { rights, rows } = await loadScoped<EcritureRow>(this.db, this.access, auth, SPEC, {
+      id,
+    });
+    const row = rows[0];
+    if (row === undefined) throw notFound();
+    return {
+      ecriture: hideFields(stripFlags(row), rights.restrictions),
+      editable: permits(rights, 'update', flagsOf(row)),
+      anomalies: await this.db.query<{ id: string; gravite: string; state: string }>(
+        'SELECT id, gravite, state FROM anomalies WHERE ecriture_id = $1 ORDER BY created_at',
+        [id],
+      ),
+    };
+  }
+
+  private async authorise(auth: AuthContext, fileId: string, action: 'create' | 'import') {
+    const flags = await dossierFlags(this.db, auth, fileId);
+    if (flags === null) throw notFound();
+    const rights = await this.access.rights(auth, 'ecriture');
+    if (!permits(rights, action, flags) && !permits(rights, 'read', flags)) throw notFound();
+    if (!permits(rights, action, flags)) throw forbidden();
+    const dossier = await this.db.one<{ state: string }>(
+      'SELECT state FROM client_files WHERE id = $1',
+      [fileId],
+    );
+    if (dossier?.state === 'clos') throw conflict('FILE_CLOSED');
+  }
+
+  async create(auth: AuthContext, input: CreateEcritureInput, now: Date) {
+    await this.authorise(auth, input.dossier, 'create');
+    const created = await this.db.one<{ id: string }>(
+      `INSERT INTO ecritures (file_id, journal, libelle, montant, date_ecriture, statut_rapprochement, created_by, updated_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $7) RETURNING id`,
+      [
+        input.dossier,
+        input.journal,
+        input.libelle,
+        input.montant,
+        input.date_ecriture,
+        input.statut_rapprochement,
+        auth.userId,
+      ],
+    );
+    const id = created?.id as string;
+    await this.audit.record({
+      actorId: auth.userId,
+      action: 'ecriture.created',
+      entityType: 'ecriture',
+      entityId: id,
+      details: { journal: input.journal },
+    });
+    await this.control(
+      id,
+      input.dossier,
+      input.statut_rapprochement,
+      input.montant,
+      auth.userId,
+      now,
+    );
+    return this.get(auth, id);
+  }
+
+  async update(auth: AuthContext, id: string, input: UpdateEcritureInput, now: Date) {
+    const current = await this.get(auth, id);
+    if (!current.editable) throw forbidden();
+    const rights = await this.access.rights(auth, 'ecriture');
+    if (lockedFields(input, rights.restrictions).length > 0) throw forbidden('FIELD_READONLY');
+    const updated = await this.db.one<{
+      file_id: string;
+      statut_rapprochement: string;
+      montant: string;
+    }>(
+      `UPDATE ecritures SET journal = COALESCE($2, journal), libelle = COALESCE($3, libelle),
+         montant = COALESCE($4, montant), date_ecriture = COALESCE($5, date_ecriture),
+         statut_rapprochement = COALESCE($6, statut_rapprochement), updated_by = $7, updated_at = now()
+       WHERE id = $1 RETURNING file_id, statut_rapprochement, montant::text AS montant`,
+      [
+        id,
+        input.journal ?? null,
+        input.libelle ?? null,
+        input.montant ?? null,
+        input.date_ecriture ?? null,
+        input.statut_rapprochement ?? null,
+        auth.userId,
+      ],
+    );
+    if (updated === undefined) throw notFound();
+    await this.audit.record({
+      actorId: auth.userId,
+      action: 'ecriture.updated',
+      entityType: 'ecriture',
+      entityId: id,
+      details: { fields: Object.keys(input) },
+    });
+    await this.control(
+      id,
+      updated.file_id,
+      updated.statut_rapprochement,
+      Number(updated.montant),
+      auth.userId,
+      now,
+    );
+    return this.get(auth, id);
+  }
+
+  /**
+   * Import CSV, tout ou rien : une ligne invalide annule l'ensemble (400 avec son numéro). Le
+   * contenu du fichier n'est jamais écrit dans les journaux.
+   */
+  async importCsv(auth: AuthContext, fileId: string, csv: string, now: Date) {
+    await this.authorise(auth, fileId, 'import');
+    let rows: ImportedRow[];
+    try {
+      rows = parseEcrituresCsv(csv);
+    } catch (error) {
+      if (error instanceof CsvError) {
+        throw badRequest('CSV_INVALID', { line: error.line, field: error.field });
+      }
+      throw error;
+    }
+    const ids = await this.db.transaction(async (tx) => {
+      const created: string[] = [];
+      for (const row of rows) {
+        const result = await tx.query<{ id: string }>(
+          `INSERT INTO ecritures (file_id, journal, libelle, montant, date_ecriture, statut_rapprochement, created_by, updated_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $7) RETURNING id`,
+          [
+            fileId,
+            row.journal,
+            row.libelle,
+            row.montant,
+            row.date_ecriture,
+            row.statut_rapprochement,
+            auth.userId,
+          ],
+        );
+        created.push(result.rows[0]?.id as string);
+      }
+      return created;
+    });
+    await this.audit.record({
+      actorId: auth.userId,
+      action: 'ecriture.imported',
+      entityType: 'ecriture',
+      details: { lignes: ids.length },
+    });
+    let anomalies = 0;
+    for (const [index, id] of ids.entries()) {
+      const row = rows[index] as ImportedRow;
+      if (await this.control(id, fileId, row.statut_rapprochement, row.montant, auth.userId, now)) {
+        anomalies += 1;
+      }
+    }
+    return { imported: ids.length, anomalies };
+  }
+
+  /** Applique `regle_controle_ecriture` ; renvoie vrai si une anomalie a été créée. */
+  private async control(
+    ecritureId: string,
+    fileId: string,
+    statut: string,
+    montant: number,
+    actorId: string,
+    now: Date,
+  ): Promise<boolean> {
+    const rule = RULES['regle_controle_ecriture'];
+    if (rule === undefined) return false;
+    const outcome = evaluateRule(rule, {
+      statut_rapprochement: statut,
+      ecart_eleve: Math.abs(montant) >= ECART_THRESHOLD_EUR,
+    });
+    if (outcome['anomalie_a_creer'] !== true) return false;
+    const gravite = outcome['gravite'] === 'majeure' ? 'majeure' : 'mineure';
+    const id = await this.anomalies.detect({
+      fileId,
+      ecritureId,
+      description: `Écart de rapprochement détecté sur une écriture (${gravite}).`,
+      gravite,
+      actorId,
+      now,
+    });
+    return id !== null;
+  }
+}

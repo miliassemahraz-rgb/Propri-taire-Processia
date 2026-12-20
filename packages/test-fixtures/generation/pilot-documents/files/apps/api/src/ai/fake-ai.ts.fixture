@@ -1,0 +1,36 @@
+import type { AiPort, CompleteRequest, RecognizeRequest } from './ai.port.js';
+
+/** Textes d'un PDF simple : les chaînes des opérateurs `(…) Tj`, décodées en latin-1. */
+export function pdfTexts(data: Buffer): string[] {
+  const source = data.toString('latin1');
+  const found: string[] = [];
+  for (const match of source.matchAll(/\(((?:\\.|[^\\)])*)\)\s*Tj/g)) {
+    found.push(
+      (match[1] ?? '')
+        .replace(/\\([()\\])/g, '$1')
+        .replace(/\\(\d{3})/g, (_m, octal: string) => String.fromCharCode(parseInt(octal, 8))),
+    );
+  }
+  return found;
+}
+
+/**
+ * Fournisseur factice : déterministe, sans réseau. Un texte brut est rendu tel quel, un PDF simple
+ * rend son texte, une image rend son nom ; l'assistant répond en citant la consigne reçue.
+ */
+export class FakeAi implements AiPort {
+  readonly name = 'fake';
+
+  recognize(request: RecognizeRequest): Promise<string> {
+    if (request.mimeType.startsWith('text/')) return Promise.resolve(request.data.toString('utf8'));
+    if (request.mimeType === 'application/pdf') {
+      const texts = pdfTexts(request.data);
+      if (texts.length > 0) return Promise.resolve(texts.join('\n'));
+    }
+    return Promise.resolve(`Image ${request.fileName.replace(/\.[a-z0-9]+$/i, '')}`);
+  }
+
+  complete(request: CompleteRequest): Promise<string> {
+    return Promise.resolve(`Réponse simulée : ${request.prompt.slice(0, 200)}`);
+  }
+}

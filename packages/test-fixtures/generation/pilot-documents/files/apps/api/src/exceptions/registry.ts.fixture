@@ -1,0 +1,65 @@
+/**
+ * Circuits d'exception du modèle : déclencheur, étapes (rôle et action) et état de reprise.
+ * `generic` : signalement d'une situation imprévue, ouvert à la main depuis la fiche du dossier.
+ */
+export type ExceptionTrigger =
+  | { kind: 'state_overdue'; state: string; afterDays: number }
+  | { kind: 'manual' }
+  /** Ouverte par un événement métier (ex. une anomalie majeure détectée), sans lien avec le délai d'un état. */
+  | { kind: 'event'; event: string };
+
+export interface ExceptionDef {
+  key: string;
+  workflow: string;
+  trigger: ExceptionTrigger;
+  steps: readonly {
+    role: string;
+    action: 'notify' | 'escalate' | 'block' | 'reassign' | 'resume';
+  }[];
+  /** État dans lequel le dossier reprend quand l'exception est levée. */
+  resumeState?: string;
+  /** Transitions du circuit refusées (409 `EXCEPTION_OPEN`) tant que l'exception est ouverte. */
+  blocks?: readonly string[];
+  generic?: true;
+}
+
+export const EXCEPTIONS: readonly ExceptionDef[] = [
+  // @model app_exception:anomalie_majeure
+  {
+    key: 'anomalie_majeure',
+    workflow: 'cycle_dossier',
+    trigger: { kind: 'event', event: 'anomalie_majeure_detectee' },
+    steps: [
+      { role: 'chef_de_mission', action: 'block' },
+      { role: 'collaborateur_comptable', action: 'reassign' },
+      { role: 'chef_de_mission', action: 'resume' },
+    ],
+    resumeState: 'revision',
+    blocks: ['valider_revision'],
+  },
+  // @model app_exception:pieces_non_fournies
+  {
+    key: 'pieces_non_fournies',
+    workflow: 'cycle_dossier',
+    trigger: { kind: 'state_overdue', state: 'collecte', afterDays: 12 },
+    steps: [
+      { role: 'chef_de_mission', action: 'notify' },
+      { role: 'expert_comptable', action: 'escalate' },
+    ],
+    resumeState: 'collecte',
+  },
+  // @model app_exception:situation_imprevue
+  {
+    key: 'situation_imprevue',
+    workflow: 'cycle_dossier',
+    trigger: { kind: 'manual' },
+    steps: [
+      { role: 'chef_de_mission', action: 'notify' },
+      { role: 'expert_comptable', action: 'escalate' },
+    ],
+    generic: true,
+  },
+];
+
+export const exceptionOf = (key: string): ExceptionDef | undefined =>
+  EXCEPTIONS.find((candidate) => candidate.key === key);

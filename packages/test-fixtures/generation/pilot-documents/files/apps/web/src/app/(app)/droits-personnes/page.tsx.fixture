@@ -1,0 +1,182 @@
+'use client';
+
+import { useState, type FormEvent } from 'react';
+import { Button, DataTable, Message, PageHeading, TextField } from '../../../components/ui';
+import { t, tDynamic } from '../../../i18n';
+import { api, errorText } from '../../../lib/api';
+import { useSession } from '../../../lib/session';
+import { useApiData } from '../../../lib/use-api-data';
+
+interface Registry {
+  retentions: {
+    key: string;
+    subject: string;
+    months: number;
+    onExpiry: string;
+    legalBasis: string;
+  }[];
+  sheets: { treatment: string; purpose: string; dataCategories: string[]; retention: string }[];
+}
+
+export default function GdprPage() {
+  const { can } = useSession();
+  const registry = useApiData<Registry>(can('gdpr.registry') ? '/gdpr/registry' : null);
+  const [email, setEmail] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [message, setMessage] = useState<{ kind: 'error' | 'success'; text: string } | undefined>();
+  const [exported, setExported] = useState<string | undefined>();
+
+  async function act(event: FormEvent | null, action: () => Promise<string>): Promise<void> {
+    event?.preventDefault();
+    setMessage(undefined);
+    try {
+      setMessage({ kind: 'success', text: await action() });
+    } catch (caught) {
+      setMessage({ kind: 'error', text: errorText(caught) });
+    }
+  }
+
+  return (
+    <>
+      <title>{t('business.gdpr.title')}</title>
+      <PageHeading>{t('business.gdpr.title')}</PageHeading>
+      {message === undefined ? null : <Message kind={message.kind}>{message.text}</Message>}
+      {can('gdpr.export') ? (
+        <section className="panel" aria-labelledby="gdpr-export">
+          <h2 id="gdpr-export">{t('business.gdpr.exportTitle')}</h2>
+          <form
+            onSubmit={(event) =>
+              void act(event, async () => {
+                const result = await api<{
+                  clients: unknown[];
+                  dossiers: unknown[];
+                  pieces: unknown[];
+                  relances: unknown[];
+                }>('/gdpr/export', { method: 'POST', body: { email } });
+                setExported(JSON.stringify(result, null, 2));
+                return t('business.gdpr.exportDone', {
+                  clients: result.clients.length,
+                  dossiers: result.dossiers.length,
+                  pieces: result.pieces.length,
+                  relances: result.relances.length,
+                });
+              })
+            }
+            noValidate
+          >
+            <TextField
+              label={t('business.gdpr.email')}
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              required
+            />
+            <Button type="submit">{t('business.gdpr.exportAction')}</Button>
+          </form>
+          {exported === undefined ? null : (
+            <pre aria-label={t('business.gdpr.exportClients')} className="code">
+              {exported}
+            </pre>
+          )}
+        </section>
+      ) : null}
+      {can('gdpr.erase') ? (
+        <section className="panel" aria-labelledby="gdpr-erase">
+          <h2 id="gdpr-erase">{t('business.gdpr.eraseTitle')}</h2>
+          <p>{t('business.gdpr.eraseWarning')}</p>
+          <form
+            onSubmit={(event) =>
+              void act(event, async () => {
+                const result = await api<{
+                  clients: number;
+                  relances: number;
+                  notifications: number;
+                }>('/gdpr/erase', { method: 'POST', body: { email, confirm } });
+                return t('business.gdpr.erased', result);
+              })
+            }
+            noValidate
+          >
+            <TextField
+              label={t('business.gdpr.confirm')}
+              type="email"
+              value={confirm}
+              onChange={(event) => setConfirm(event.target.value)}
+              required
+            />
+            <Button type="submit" variant="danger">
+              {t('business.gdpr.eraseAction')}
+            </Button>
+          </form>
+          <h3>{t('business.gdpr.runTitle')}</h3>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() =>
+              void act(null, async () => {
+                const result = await api<Record<string, number>>('/gdpr/retention/run', {
+                  method: 'POST',
+                  body: {},
+                });
+                return t('business.gdpr.runDone', {
+                  anonymised: result['anonymised'] ?? 0,
+                  archived: result['archived'] ?? 0,
+                  deleted: result['deleted'] ?? 0,
+                  documentsArchived: result['documentsArchived'] ?? 0,
+                });
+              })
+            }
+          >
+            {t('business.gdpr.runAction')}
+          </Button>
+        </section>
+      ) : null}
+      {registry.data === undefined ? null : (
+        <>
+          <section aria-labelledby="gdpr-registry">
+            <h2 id="gdpr-registry">{t('business.gdpr.registryTitle')}</h2>
+            <DataTable
+              caption={t('business.gdpr.registryCaption')}
+              head={[
+                t('business.gdpr.treatment'),
+                t('business.gdpr.purpose'),
+                t('business.gdpr.categories'),
+                t('business.gdpr.retention'),
+              ]}
+            >
+              {registry.data.sheets.map((sheet) => (
+                <tr key={sheet.treatment}>
+                  <td>{sheet.treatment}</td>
+                  <td>{sheet.purpose}</td>
+                  <td>{sheet.dataCategories.join(', ')}</td>
+                  <td>{sheet.retention.toUpperCase().replace('_', '-')}</td>
+                </tr>
+              ))}
+            </DataTable>
+          </section>
+          <section aria-labelledby="gdpr-retentions">
+            <h2 id="gdpr-retentions">{t('business.gdpr.retentionsTitle')}</h2>
+            <DataTable
+              caption={t('business.gdpr.retentionsCaption')}
+              head={[
+                t('business.gdpr.subject'),
+                t('business.gdpr.months'),
+                t('business.gdpr.onExpiry'),
+                t('business.gdpr.legalBasis'),
+              ]}
+            >
+              {registry.data.retentions.map((row) => (
+                <tr key={row.key}>
+                  <td>{tDynamic('business.gdpr.subjects', row.subject, 'common.none')}</td>
+                  <td>{row.months}</td>
+                  <td>{tDynamic('business.gdpr.actions', row.onExpiry, 'common.none')}</td>
+                  <td>{row.legalBasis}</td>
+                </tr>
+              ))}
+            </DataTable>
+          </section>
+        </>
+      )}
+    </>
+  );
+}

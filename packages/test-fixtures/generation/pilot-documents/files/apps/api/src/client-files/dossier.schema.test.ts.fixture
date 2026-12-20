@@ -1,0 +1,47 @@
+import { describe, expect, it } from 'vitest';
+import {
+  createDossierSchema,
+  isLate,
+  transitionSchema,
+  updateDossierSchema,
+} from './dossier.schema.js';
+
+const valid = {
+  client: '0190aaaa-0000-7000-8000-000000000001',
+  exercice: 2026,
+  periodicite: 'trimestrielle',
+  chef_mission: '0190aaaa-0000-7000-8000-000000000002',
+  date_echeance: '2027-03-31',
+};
+
+describe('objet dossier', () => {
+  it('accepte un dossier valide, niveau de contrôle standard par défaut', () => {
+    expect(createDossierSchema.parse(valid).niveau_controle).toBe('standard');
+  });
+
+  it('refuse un exercice hors bornes, une périodicité inconnue, une date invalide', () => {
+    expect(createDossierSchema.safeParse({ ...valid, exercice: 1999 }).success).toBe(false);
+    expect(createDossierSchema.safeParse({ ...valid, periodicite: 'hebdo' }).success).toBe(false);
+    expect(createDossierSchema.safeParse({ ...valid, date_echeance: '31/03/2027' }).success).toBe(
+      false,
+    );
+  });
+
+  it('le client et l’exercice ne se modifient pas', () => {
+    expect(updateDossierSchema.parse({ exercice: 2030, niveau_controle: 'renforce' })).toEqual({
+      niveau_controle: 'renforce',
+    });
+  });
+
+  it('les entrées de transition sont bornées', () => {
+    // Le nombre de pièces manquantes n'est plus une saisie : il se calcule depuis la GED (PO-432).
+    expect(transitionSchema.parse({ piecesManquantes: 0 })).toEqual({});
+  });
+
+  it('retard : échéance passée et dossier non clos', () => {
+    const now = new Date('2026-06-10T10:00:00.000Z');
+    expect(isLate('2026-06-09', 'collecte', now)).toBe(true);
+    expect(isLate('2026-06-09', 'clos', now)).toBe(false);
+    expect(isLate('2026-06-10', 'collecte', now)).toBe(false);
+  });
+});

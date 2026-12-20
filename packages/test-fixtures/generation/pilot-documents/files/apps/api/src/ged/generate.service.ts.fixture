@@ -1,0 +1,115 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { AccessService } from '../access/access.service.js';
+import { loadScoped } from '../access/scoped.js';
+import type { AuthContext } from '../auth/auth-context.js';
+import { loadEnv } from '../config/env.js';
+import { notFound } from '../common/errors.js';
+import { DbService } from '../db/db.service.js';
+import { GedService, type GedDocument } from './ged.service.js';
+import { controlReport, relanceLetter } from './letters.js';
+
+/**
+ * Génération de documents du modèle : la lettre de relance (type « lettre_relance ») et le compte
+ * rendu de contrôle (type « compte_rendu_controle »). Les valeurs viennent de l'enregistrement
+ * visible de la personne ; le PDF est déposé dans la GED, avec ses versions et son classement.
+ */
+// @model app_document_type:lettre_relance
+// @model app_document_type:compte_rendu_controle
+@Injectable()
+export class GenerateService {
+  constructor(
+    @Inject(DbService) private readonly db: DbService,
+    @Inject(AccessService) private readonly access: AccessService,
+    @Inject(GedService) private readonly ged: GedService,
+  ) {}
+
+  async relanceLetter(auth: AuthContext, relanceId: string, now: Date): Promise<GedDocument> {
+    const { rows } = await loadScoped<{
+      numero: number;
+      motif: string;
+      date_limite_reponse: string;
+      raison_sociale: string;
+      exercice: number;
+    }>(
+      this.db,
+      this.access,
+      auth,
+      {
+        entity: 'relance',
+        from: `reminders t JOIN client_files f ON f.id = t.file_id JOIN client_accounts c ON c.id = f.client_id`,
+        columns: `t.numero, t.motif, t.date_limite_reponse::text AS date_limite_reponse,
+          c.raison_sociale, f.exercice`,
+        orderBy: 't.id',
+      },
+      { id: relanceId },
+    );
+    const row = rows[0];
+    if (row === undefined) throw notFound();
+    const pdf = relanceLetter({
+      raisonSociale: row.raison_sociale,
+      exercice: row.exercice,
+      numero: row.numero,
+      motif: row.motif,
+      dateLimite: row.date_limite_reponse,
+      cabinet: loadEnv().APP_NAME,
+      date: now.toISOString().slice(0, 10),
+    });
+    return this.ged.addVersion(
+      auth,
+      'relance',
+      relanceId,
+      {
+        originalname: `lettre-relance-${String(row.numero)}.pdf`,
+        mimetype: 'application/pdf',
+        buffer: pdf,
+      },
+      'update',
+    );
+  }
+
+  async controlReport(auth: AuthContext, controlId: string, now: Date): Promise<GedDocument> {
+    const { rows } = await loadScoped<{
+      resultat: 'conforme' | 'non_conforme';
+      remarques: string | null;
+      raison_sociale: string;
+      exercice: number;
+      auteur: string | null;
+      anomalies_ouvertes: number;
+    }>(
+      this.db,
+      this.access,
+      auth,
+      {
+        entity: 'controle_qualite',
+        from: `quality_controls t JOIN client_files f ON f.id = t.file_id
+          JOIN client_accounts c ON c.id = f.client_id LEFT JOIN users u ON u.id = t.created_by`,
+        columns: `t.resultat, t.remarques, c.raison_sociale, f.exercice, u.display_name AS auteur,
+          (SELECT count(*)::int FROM anomalies a WHERE a.file_id = t.file_id AND a.state <> 'resolue') AS anomalies_ouvertes`,
+        orderBy: 't.id',
+      },
+      { id: controlId },
+    );
+    const row = rows[0];
+    if (row === undefined) throw notFound();
+    const pdf = controlReport({
+      raisonSociale: row.raison_sociale,
+      exercice: row.exercice,
+      resultat: row.resultat,
+      remarques: row.remarques ?? '',
+      auteur: row.auteur ?? '',
+      date: now.toISOString().slice(0, 10),
+      anomaliesOuvertes: row.anomalies_ouvertes,
+    });
+    return this.ged.addVersion(
+      auth,
+      'controle_qualite',
+      controlId,
+      {
+        originalname: 'compte-rendu-controle.pdf',
+        mimetype: 'application/pdf',
+        buffer: pdf,
+      },
+      'update',
+    );
+  }
+}

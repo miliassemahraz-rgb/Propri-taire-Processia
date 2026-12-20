@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest';
+import { pdfTexts } from '../ai/fake-ai.js';
+import { controlReport, relanceLetter } from './letters.js';
+import { buildPdf, pdfString } from './pdf.js';
+
+describe('PDF généré', () => {
+  it('échappe les parenthèses et écrit les accents en latin-1', () => {
+    expect(pdfString('a (b) \\ é')).toBe('a \\(b\\) \\\\ \\351');
+    expect(pdfString('l’œuvre — 5 €')).toBe("l'oeuvre - 5 EUR");
+  });
+
+  it('produit un PDF valide dont le texte se relit', () => {
+    const pdf = buildPdf(['Titre', 'Dupont (SARL) é']);
+    const text = pdf.toString('latin1');
+    expect(text.startsWith('%PDF-1.4')).toBe(true);
+    expect(text.trimEnd().endsWith('%%EOF')).toBe(true);
+    expect(text).toContain('/Count 1');
+    expect(pdfTexts(pdf)).toEqual(['Titre', 'Dupont (SARL) é']);
+    const startxref = Number(/startxref\n(\d+)/.exec(text)?.[1]);
+    expect(text.slice(startxref, startxref + 4)).toBe('xref');
+  });
+
+  it('découpe en pages', () => {
+    const pdf = buildPdf(Array.from({ length: 100 }, (_, i) => `ligne ${String(i)}`));
+    expect(pdf.toString('latin1')).toContain('/Count 3');
+  });
+
+  it('la lettre de relance et le compte rendu portent les valeurs du dossier', () => {
+    const letter = pdfTexts(
+      relanceLetter({
+        raisonSociale: 'Société Dupont',
+        exercice: 2026,
+        numero: 2,
+        motif: 'Relevés bancaires de mars',
+        dateLimite: '2027-02-15',
+        cabinet: 'Cabinet Test',
+        date: '2027-02-01',
+      }),
+    ).join('\n');
+    expect(letter).toContain('Société Dupont');
+    expect(letter).toContain('Relevés bancaires de mars');
+    expect(letter).toContain('15/02/2027');
+    const report = pdfTexts(
+      controlReport({
+        raisonSociale: 'Société Dupont',
+        exercice: 2026,
+        resultat: 'non_conforme',
+        remarques: 'Écart de caisse',
+        auteur: 'Charles Chef',
+        date: '2027-03-01',
+        anomaliesOuvertes: 1,
+      }),
+    ).join('\n');
+    expect(report).toContain('non conforme');
+    expect(report).toContain('Écart de caisse');
+  });
+});

@@ -1,0 +1,112 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type { AuthContext } from '../auth/auth-context.js';
+import { forbidden } from '../common/errors.js';
+import { DbService } from '../db/db.service.js';
+import { CYCLE_DOSSIER } from '../workflows/cycle-dossier.js';
+import { dueSteps } from '../workflows/deadlines.js';
+import { stateOf } from '../workflows/engine.js';
+import { INDICATORS, levelOf, type IndicatorDef, type Level } from './registry.js';
+
+export interface IndicatorValue {
+  key: string;
+  unit: IndicatorDef['unit'];
+  value: number | null;
+  level: Level;
+  thresholds: IndicatorDef['thresholds'];
+  /** Détail par personne (charge par collaborateur). */
+  breakdown?: { name: string; value: number }[];
+}
+
+const round = (value: number): number => Math.round(value * 10) / 10;
+
+/** Calcul des indicateurs du modèle, sans donnée personnelle de client (agrégats). */
+@Injectable()
+export class IndicatorsService {
+  constructor(@Inject(DbService) private readonly db: DbService) {}
+
+  async dashboard(
+    auth: AuthContext,
+    dashboard: IndicatorDef['dashboard'],
+    now: Date,
+  ): Promise<{ indicators: IndicatorValue[] }> {
+    const visible = INDICATORS.filter(
+      (indicator) =>
+        indicator.dashboard === dashboard &&
+        (auth.roles.includes('admin') || indicator.roles.some((role) => auth.roles.includes(role))),
+    );
+    if (visible.length === 0) throw forbidden();
+    const indicators: IndicatorValue[] = [];
+    for (const indicator of visible) indicators.push(await this.compute(indicator, now));
+    return { indicators };
+  }
+
+  async compute(indicator: IndicatorDef, now: Date): Promise<IndicatorValue> {
+    let value: number | null = null;
+    let breakdown: IndicatorValue['breakdown'];
+    switch (indicator.measure) {
+      case 'avg_duration': {
+        // Durée entre l'entrée dans l'état de départ et l'entrée dans l'état d'arrivée.
+        const row = await this.db.one<{ days: string | null }>(
+          `SELECT avg(extract(epoch FROM (h.at - s.at)) / 86400)::text AS days
+           FROM workflow_history h
+           JOIN LATERAL (
+             SELECT x.at FROM workflow_history x
+             WHERE x.workflow_key = h.workflow_key AND x.entity_id = h.entity_id
+               AND x.to_state = $2 AND x.at <= h.at ORDER BY x.seq DESC LIMIT 1
+           ) s ON true
+           WHERE h.workflow_key = $1 AND h.to_state = $3`,
+          [indicator.workflow, indicator.fromState, indicator.toState],
+        );
+        value = row?.days === null || row?.days === undefined ? null : round(Number(row.days));
+        break;
+      }
+      case 'overdue_count': {
+        const rows = await this.db.query<{ state: string; state_entered_at: Date }>(
+          `SELECT state, state_entered_at FROM client_files WHERE state = $1`,
+          [indicator.state],
+        );
+        value = rows.filter(
+          (row) =>
+            dueSteps(stateOf(CYCLE_DOSSIER, row.state)?.task, row.state_entered_at, now).overdue,
+        ).length;
+        break;
+      }
+      case 'rejection_rate': {
+        const row = await this.db.one<{ rejected: number; decided: number }>(
+          `SELECT count(*) FILTER (WHERE to_state = 'corrections')::int AS rejected, count(*)::int AS decided
+           FROM workflow_history WHERE workflow_key = $1 AND from_state = $2`,
+          [indicator.workflow, indicator.state],
+        );
+        value =
+          row === undefined || row.decided === 0 ? null : round((row.rejected / row.decided) * 100);
+        break;
+      }
+      case 'load_per_assignee': {
+        const rows = await this.db.query<{ name: string; load: number }>(
+          `SELECT u.display_name AS name, count(*)::int AS load
+           FROM client_files f JOIN users u ON u.id = f.collaborateur_id
+           WHERE f.state <> 'clos' GROUP BY u.display_name ORDER BY load DESC, name`,
+        );
+        breakdown = rows.map((row) => ({ name: row.name, value: row.load }));
+        value = rows.length === 0 ? null : (rows[0]?.load ?? null);
+        break;
+      }
+      case 'count_in_state': {
+        const row = await this.db.one<{ n: number }>(
+          `SELECT count(*)::int AS n FROM reminders WHERE state = $1`,
+          [indicator.state],
+        );
+        value = row?.n ?? 0;
+        break;
+      }
+    }
+    return {
+      key: indicator.key,
+      unit: indicator.unit,
+      value,
+      level: levelOf(value, indicator.thresholds),
+      thresholds: indicator.thresholds,
+      ...(breakdown === undefined ? {} : { breakdown }),
+    };
+  }
+}

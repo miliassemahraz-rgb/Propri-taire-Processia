@@ -244,6 +244,17 @@ L'enregistrement `packages/test-fixtures/generation/pilot-functions` (12 tâches
 - **Scénarios Playwright P03 et P04** sur l'application générée : écrire l'arbre dans un dossier, copier `.env.example` en `.env` avec `DATABASE_URL` (base dédiée, à créer), S3 (`http://localhost:9000`, bucket à créer), SMTP (`1025`), puis `pnpm build`, `MAILPIT_URL=http://localhost:8025 PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/opt/pw-browsers/chromium flock /tmp/processia-e2e.lock pnpm --filter @app/e2e exec playwright test --trace off`. Ports : web 53000, API 53001, worker 53002. `parcours.spec.ts` enrôle l'administrateur et retient son secret ; les `scenario-*.spec.ts` s'exécutent après lui.
 - **Horloge** : `asOf` (corps des transitions et de `POST /deadlines/scan`) rejoue les délais ; refusé en production.
 
+## Documents, indicateurs et droits des personnes (WP-36)
+
+- **Rejeu et conformité** (sans service) : `pnpm exec vitest run packages/appgen/src/acceptance-documents.test.ts` (23 tâches, conformité, 12 scénarios, génération incrémentale T13 à T23). `APPGEN_FUNCTIONS_INT=1` ajoute l'installation hors ligne, lint, typecheck et tests du projet généré (même fichier, et `acceptance-functions.test.ts`).
+- **Générateur reproductible des enregistrements** : `cd packages/test-fixtures && node scripts/recording.mjs <commande> <profil> [dossier] [--upto Txx]`.
+  - `build` : produit `recording.json` depuis `spec.json` (opérations `write`, `replace`, `delete` ; `extends` pour enchaîner un profil) et `files/*.fixture`, vérifie par rejeu, formate avec Prettier ;
+  - `check` : échoue si `recording.json` n'est plus celui que produit `spec.json` ; `replay` : écrit l'arbre généré dans un dossier ; `copyback` : reporte les modifications d'un arbre rejoué dans les `.fixture`.
+  - Modifier l'application pilote : `replay pilot-documents <dossier>`, éditer, `copyback`, puis `build` et `check`.
+- **Scénarios Playwright de l'application générée** (P03 à P10, GED, droits des personnes, aide) : comme pour WP-35, avec une base dédiée (`createdb`, propriétaire `processia`), le bucket S3 `app-documents` (client S3 ou console MinIO, `http://localhost:9000`, identifiants de développement) et `MAILPIT_URL`. `scenario-p13-droits-personnes.spec.ts` s'exécute en dernier (il efface des données).
+- **IA de l'application générée** : fournisseur factice par défaut. Pour un fournisseur réel : `AI_PROVIDER=http`, `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` (jamais dans git).
+- **Conservation** : `POST /gdpr/retention/run` (avec `asOf` hors production) ou la boucle du worker.
+
 ## Squelette des applications générées (WP-31)
 
 Projet autonome dans `templates/app-skeleton/` (ADR 0040 et 0041), hors du workspace, du lint et des tests de Processia. Il a son `pnpm install`, son lockfile et ses commandes :

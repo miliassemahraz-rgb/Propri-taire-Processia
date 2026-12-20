@@ -1,0 +1,100 @@
+/**
+ * Indicateurs du modèle : mesure, bornes de l'état, unité, seuils d'alerte et rôles qui les voient.
+ * Le calcul est fait par `IndicatorsService` à partir de l'historique des circuits et des tables.
+ */
+export type IndicatorMeasure =
+  'avg_duration' | 'overdue_count' | 'rejection_rate' | 'load_per_assignee' | 'count_in_state';
+
+export interface IndicatorDef {
+  key: string;
+  workflow: 'cycle_dossier' | 'cycle_relance';
+  measure: IndicatorMeasure;
+  fromState?: string;
+  toState?: string;
+  state?: string;
+  unit: 'days' | 'count' | 'percent';
+  thresholds: { warning?: number; critical?: number };
+  roles: readonly string[];
+  /** Tableau de bord qui l'affiche (écrans SCR-25 et SCR-26). */
+  dashboard: 'cabinet' | 'relances';
+}
+
+export const INDICATORS: readonly IndicatorDef[] = [
+  // @model app_indicator:delai_collecte
+  {
+    key: 'delai_collecte',
+    workflow: 'cycle_dossier',
+    measure: 'avg_duration',
+    fromState: 'collecte',
+    toState: 'production',
+    unit: 'days',
+    thresholds: { warning: 10, critical: 15 },
+    roles: ['chef_de_mission', 'expert_comptable'],
+    dashboard: 'cabinet',
+  },
+  // @model app_indicator:dossiers_en_retard
+  {
+    key: 'dossiers_en_retard',
+    workflow: 'cycle_dossier',
+    measure: 'overdue_count',
+    state: 'production',
+    unit: 'count',
+    thresholds: { warning: 3, critical: 8 },
+    roles: ['chef_de_mission', 'expert_comptable'],
+    dashboard: 'cabinet',
+  },
+  // @model app_indicator:taux_rejet_validation
+  {
+    key: 'taux_rejet_validation',
+    workflow: 'cycle_dossier',
+    measure: 'rejection_rate',
+    state: 'validation',
+    unit: 'percent',
+    thresholds: { warning: 10, critical: 25 },
+    roles: ['chef_de_mission', 'expert_comptable'],
+    dashboard: 'cabinet',
+  },
+  // @model app_indicator:charge_collaborateur
+  {
+    key: 'charge_collaborateur',
+    workflow: 'cycle_dossier',
+    measure: 'load_per_assignee',
+    unit: 'count',
+    thresholds: {},
+    roles: ['chef_de_mission', 'expert_comptable'],
+    dashboard: 'cabinet',
+  },
+  // @model app_indicator:delai_reponse_client
+  {
+    key: 'delai_reponse_client',
+    workflow: 'cycle_relance',
+    measure: 'avg_duration',
+    fromState: 'envoyee',
+    toState: 'repondue',
+    unit: 'days',
+    thresholds: { warning: 7, critical: 10 },
+    roles: ['assistant_administratif', 'chef_de_mission'],
+    dashboard: 'relances',
+  },
+  // @model app_indicator:relances_escaladees
+  {
+    key: 'relances_escaladees',
+    workflow: 'cycle_relance',
+    measure: 'count_in_state',
+    state: 'escaladee',
+    unit: 'count',
+    thresholds: { warning: 5 },
+    roles: ['assistant_administratif', 'chef_de_mission'],
+    dashboard: 'relances',
+  },
+];
+
+export type Level = 'ok' | 'warning' | 'critical';
+
+/** Niveau d'alerte d'une valeur (plus c'est haut, plus c'est grave) ; sans valeur : « ok ». */
+export function levelOf(value: number | null, thresholds: IndicatorDef['thresholds']): Level {
+  if (value === null) return 'ok';
+  if (thresholds.critical !== undefined && value >= thresholds.critical) return 'critical';
+  if (thresholds.warning !== undefined && value >= thresholds.warning) return 'warning';
+  return 'ok';
+}

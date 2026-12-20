@@ -1,0 +1,13 @@
+import { z } from 'zod';
+
+export const RESULTATS = ['conforme', 'non_conforme'] as const;
+
+export const createControleSchema = z.object({
+  dossier: z.string().uuid(),
+  resultat: z.enum(RESULTATS),
+  remarques: z.string().trim().max(2000).optional(),
+});
+export type CreateControleInput = z.infer<typeof createControleSchema>;
+
+export const updateControleSchema = createControleSchema.omit({ dossier: true }).partial();
+export type UpdateControleInput = z.infer<typeof updateControleSchema>;

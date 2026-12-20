@@ -1,0 +1,132 @@
+import { expect, test } from '@playwright/test';
+import { expectNoBlockingA11yViolations } from '../../checks/axe';
+import {
+  attempt,
+  createClient,
+  createFile,
+  createTeam,
+  get,
+  patch,
+  post,
+  uploadPiece,
+  unique,
+  visit,
+  type Team,
+} from './support/business';
+
+// Conservation et droits des personnes : export, effacement, registre, tâche de conservation.
+// Ce fichier s'exécute en dernier : la conservation rejouée « dans 70 mois » touche tous les clients.
+test.describe.configure({ mode: 'serial' });
+
+let team: Team;
+test.beforeAll(async () => {
+  team = await createTeam();
+});
+
+interface Exported {
+  clients: { id: string; contact_courriel: string }[];
+  dossiers: unknown[];
+  pieces: unknown[];
+  relances: { destinataire_courriel: string }[];
+}
+
+test('RGPD : export puis effacement des données d’une personne', async () => {
+  const client = await createClient(team, `Société ${unique()}`);
+  const fileId = await createFile(team, client.id);
+  await patch(team.chef, `/client-files/${fileId}`, { collaborateur: team.ids.collab });
+  await post(team.chef, `/client-files/${fileId}/transitions/affecter`, {
+    assistantId: team.ids.assistant,
+  });
+  await uploadPiece(team.assistant, fileId, 'facture', 'Facture à conserver');
+  await post(team.assistant, '/reminders', {
+    dossier: fileId,
+    canal: 'courriel',
+    destinataire_courriel: client.email,
+    motif: 'Pièces manquantes',
+    date_limite_reponse: '2027-02-15',
+  });
+  // Seul l'administrateur exporte et efface ; l'expert-comptable lit le registre.
+  expect((await attempt(team.chef, 'POST', '/gdpr/export', { email: client.email })).status).toBe(
+    403,
+  );
+  expect((await attempt(team.expert, 'GET', '/gdpr/registry')).status).toBe(200);
+  expect((await attempt(team.chef, 'GET', '/gdpr/registry')).status).toBe(403);
+
+  const exported = await post<Exported>(team.admin, '/gdpr/export', { email: client.email });
+  expect(exported.clients).toHaveLength(1);
+  expect(exported.clients[0]?.contact_courriel).toBe(client.email);
+  expect(exported.dossiers).toHaveLength(1);
+  expect(exported.pieces).toHaveLength(1);
+  expect(exported.relances).toHaveLength(1);
+
+  // La confirmation doit répéter le courriel.
+  expect(
+    (
+      await attempt(team.admin, 'POST', '/gdpr/erase', {
+        email: client.email,
+        confirm: 'autre@exemple.fr',
+      })
+    ).code,
+  ).toBe('CONFIRMATION_MISMATCH');
+  const erased = await post<{ clients: number; relances: number }>(team.admin, '/gdpr/erase', {
+    email: client.email,
+    confirm: client.email,
+  });
+  expect(erased).toMatchObject({ clients: 1, relances: 1 });
+
+  // Plus aucune donnée au courriel d'origine ; la fiche du client est anonyme ; la pièce comptable reste.
+  expect((await attempt(team.admin, 'POST', '/gdpr/export', { email: client.email })).code).toBe(
+    'PERSON_NOT_FOUND',
+  );
+  const fiche = await get<{ client: { raison_sociale: string; contact_courriel: string } }>(
+    team.chef,
+    `/clients/${client.id}`,
+  );
+  expect(fiche.client.raison_sociale).toBe('Client anonymisé');
+  expect(fiche.client.contact_courriel).not.toContain(client.email);
+  expect(
+    (await get<{ pieces: unknown[] }>(team.chef, `/pieces?dossier=${fileId}`)).pieces,
+  ).toHaveLength(1);
+  // Le journal garde les actions, sans le courriel.
+  const audit = await get<{ entries?: { details: unknown }[]; items?: { details: unknown }[] }>(
+    team.admin,
+    '/audit?limit=200',
+  );
+  expect(JSON.stringify(audit)).not.toContain(client.email);
+});
+
+test('RGPD : la tâche de conservation anonymise les clients et supprime les relances échues', async () => {
+  const client = await createClient(team, `Société ${unique()}`);
+  const fileId = await createFile(team, client.id);
+  await post(team.chef, `/client-files/${fileId}/transitions/affecter`, {}).catch(() => undefined);
+  const before = await post<{ anonymised: number }>(team.admin, '/gdpr/retention/run', {});
+  expect(before.anonymised).toBe(0);
+  const asOf = new Date(Date.now() + 70 * 30.5 * 86_400_000).toISOString();
+  const summary = await post<{ anonymised: number; archived: number; deleted: number }>(
+    team.admin,
+    '/gdpr/retention/run',
+    { asOf },
+  );
+  // Le dossier du client est ouvert : le client est conservé tant que son dossier est en cours.
+  expect(summary.anonymised).toBeGreaterThanOrEqual(0);
+  const fiche = await get<{ client: { raison_sociale: string } }>(
+    team.chef,
+    `/clients/${client.id}`,
+  );
+  expect(fiche.client.raison_sociale).not.toBe('Client anonymisé');
+  // Un client sans dossier est anonymisé à l'échéance de RET-01 (60 mois).
+  const bare = await createClient(team, `Société ${unique()}`);
+  await post(team.admin, '/gdpr/retention/run', { asOf });
+  const anonymised = await get<{ client: { raison_sociale: string } }>(
+    team.chef,
+    `/clients/${bare.id}`,
+  );
+  expect(anonymised.client.raison_sociale).toBe('Client anonymisé');
+});
+
+test('RGPD : l’écran des droits des personnes est accessible', async ({ page }) => {
+  await visit(page, team.admin, '/droits-personnes');
+  await expect(page.getByRole('heading', { level: 1, name: 'Droits des personnes' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Registre des traitements' })).toBeVisible();
+  await expectNoBlockingA11yViolations(page, '/droits-personnes');
+});

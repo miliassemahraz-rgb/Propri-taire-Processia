@@ -1,0 +1,92 @@
+'use client';
+
+import { useState } from 'react';
+import { t, tDynamic } from '../i18n';
+import { errorText } from '../lib/api';
+import { useApiData } from '../lib/use-api-data';
+import { Badge, DataTable, Loading, Message, PageHeading, TextField } from './ui';
+
+interface Indicator {
+  key: string;
+  unit: string;
+  value: number | null;
+  level: 'ok' | 'warning' | 'critical';
+  thresholds: { warning?: number; critical?: number };
+  breakdown?: { name: string; value: number }[];
+}
+
+/** Tableau de bord d'indicateurs (cabinet ou relances) : valeur, niveau d'alerte et seuils. */
+export function IndicatorDashboard({
+  path,
+  title,
+}: {
+  path: 'cabinet' | 'relances';
+  title: string;
+}) {
+  const [asOf, setAsOf] = useState('');
+  const query = asOf === '' ? '' : `?asOf=${encodeURIComponent(`${asOf}T12:00:00Z`)}`;
+  const data = useApiData<{ indicators: Indicator[] }>(`/indicators/${path}${query}`);
+  return (
+    <>
+      <title>{title}</title>
+      <PageHeading>{title}</PageHeading>
+      <TextField
+        label={t('business.indicators.asOf')}
+        type="date"
+        value={asOf}
+        onChange={(event) => setAsOf(event.target.value)}
+      />
+      {data.error === undefined ? null : <Message kind="error">{errorText(data.error)}</Message>}
+      {data.loading && data.data === undefined ? <Loading /> : null}
+      {data.data === undefined ? null : (
+        <DataTable
+          caption={t('business.indicators.caption')}
+          head={[
+            t('business.indicators.indicator'),
+            t('business.indicators.value'),
+            t('business.indicators.level'),
+          ]}
+        >
+          {data.data.indicators.map((row) => (
+            <tr key={row.key} data-indicator={row.key}>
+              <td>
+                {tDynamic('business.indicators.names', row.key, 'common.none')}
+                {row.thresholds.warning === undefined ? null : (
+                  <p className="hint">
+                    {row.thresholds.critical === undefined
+                      ? t('business.indicators.thresholdWarning', {
+                          warning: row.thresholds.warning,
+                        })
+                      : t('business.indicators.thresholds', {
+                          warning: row.thresholds.warning,
+                          critical: row.thresholds.critical,
+                        })}
+                  </p>
+                )}
+              </td>
+              <td>
+                {row.value === null
+                  ? t('business.indicators.noValue')
+                  : `${String(row.value)} ${tDynamic('business.indicators.units', row.unit, 'common.none')}`.trim()}
+                {row.breakdown === undefined || row.breakdown.length === 0 ? null : (
+                  <ul>
+                    {row.breakdown.map((item) => (
+                      <li key={item.name}>
+                        {item.name} : {item.value}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </td>
+              <td>
+                <Badge tone={row.level === 'ok' ? 'ok' : 'warn'}>
+                  {tDynamic('business.indicators.levels', row.level, 'common.none')}
+                </Badge>
+              </td>
+            </tr>
+          ))}
+        </DataTable>
+      )}
+    </>
+  );
+}

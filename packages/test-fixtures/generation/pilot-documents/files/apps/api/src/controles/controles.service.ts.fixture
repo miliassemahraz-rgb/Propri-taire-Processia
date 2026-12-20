@@ -1,0 +1,118 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { AccessService } from '../access/access.service.js';
+import { hideFields, lockedFields } from '../access/field-access.js';
+import { flagsOf } from '../access/records.js';
+import { permits } from '../access/rights.js';
+import { dossierFlags, loadScoped, stripFlags } from '../access/scoped.js';
+import { AuditService } from '../audit/audit.service.js';
+import type { AuthContext } from '../auth/auth-context.js';
+import { conflict, forbidden, notFound } from '../common/errors.js';
+import { DbService } from '../db/db.service.js';
+import { GedService, type GedDocument } from '../ged/ged.service.js';
+import type { CreateControleInput, UpdateControleInput } from './controle.schema.js';
+
+export interface ControleRow {
+  id: string;
+  dossier: string;
+  dossier_label: string;
+  resultat: 'conforme' | 'non_conforme';
+  remarques: string | null;
+  auteur: string | null;
+  created_at: Date;
+}
+
+const SPEC = {
+  entity: 'controle_qualite' as const,
+  from: `quality_controls t JOIN client_files f ON f.id = t.file_id JOIN client_accounts c ON c.id = f.client_id
+    LEFT JOIN users u ON u.id = t.created_by`,
+  columns: `t.id, t.file_id AS dossier, c.raison_sociale || ' ' || f.exercice::text AS dossier_label,
+    t.resultat, t.remarques, u.display_name AS auteur, t.created_at`,
+  orderBy: 't.created_at DESC, t.id',
+};
+
+/**
+ * Objet « Contrôle qualité » d'un dossier ; son compte rendu (PDF) est généré dans la GED. Le
+ * passage du dossier (approuver ou demander des corrections) ne dépend pas de cet enregistrement.
+ */
+// @model app_entity:controle_qualite
+@Injectable()
+export class ControlesService {
+  constructor(
+    @Inject(DbService) private readonly db: DbService,
+    @Inject(AccessService) private readonly access: AccessService,
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(GedService) private readonly ged: GedService,
+  ) {}
+
+  async list(auth: AuthContext, fileId?: string) {
+    const { rights, rows } = await loadScoped<ControleRow>(
+      this.db,
+      this.access,
+      auth,
+      SPEC,
+      fileId === undefined ? {} : { fileId },
+    );
+    return rows.map((row) => hideFields(stripFlags(row), rights.restrictions));
+  }
+
+  async get(
+    auth: AuthContext,
+    id: string,
+  ): Promise<{ controle: Partial<ControleRow>; editable: boolean; documents: GedDocument[] }> {
+    const { rights, rows } = await loadScoped<ControleRow>(this.db, this.access, auth, SPEC, {
+      id,
+    });
+    const row = rows[0];
+    if (row === undefined) throw notFound();
+    return {
+      controle: hideFields(stripFlags(row), rights.restrictions),
+      editable: permits(rights, 'update', flagsOf(row)),
+      documents: await this.ged.versions(auth, 'controle_qualite', id),
+    };
+  }
+
+  async create(auth: AuthContext, input: CreateControleInput) {
+    const flags = await dossierFlags(this.db, auth, input.dossier);
+    if (flags === null) throw notFound();
+    const rights = await this.access.rights(auth, 'controle_qualite');
+    if (!permits(rights, 'create', flags) && !permits(rights, 'read', flags)) throw notFound();
+    if (!permits(rights, 'create', flags)) throw forbidden();
+    const dossier = await this.db.one<{ state: string }>(
+      'SELECT state FROM client_files WHERE id = $1',
+      [input.dossier],
+    );
+    if (dossier?.state === 'clos') throw conflict('FILE_CLOSED');
+    const created = await this.db.one<{ id: string }>(
+      `INSERT INTO quality_controls (file_id, resultat, remarques, created_by) VALUES ($1, $2, $3, $4) RETURNING id`,
+      [input.dossier, input.resultat, input.remarques ?? null, auth.userId],
+    );
+    const id = created?.id as string;
+    await this.audit.record({
+      actorId: auth.userId,
+      action: 'controle_qualite.created',
+      entityType: 'controle_qualite',
+      entityId: id,
+      details: { resultat: input.resultat },
+    });
+    return this.get(auth, id);
+  }
+
+  async update(auth: AuthContext, id: string, input: UpdateControleInput) {
+    const current = await this.get(auth, id);
+    if (!current.editable) throw forbidden();
+    const rights = await this.access.rights(auth, 'controle_qualite');
+    if (lockedFields(input, rights.restrictions).length > 0) throw forbidden('FIELD_READONLY');
+    await this.db.query(
+      `UPDATE quality_controls SET resultat = COALESCE($2, resultat), remarques = COALESCE($3, remarques) WHERE id = $1`,
+      [id, input.resultat ?? null, input.remarques ?? null],
+    );
+    await this.audit.record({
+      actorId: auth.userId,
+      action: 'controle_qualite.updated',
+      entityType: 'controle_qualite',
+      entityId: id,
+      details: { fields: Object.keys(input) },
+    });
+    return this.get(auth, id);
+  }
+}

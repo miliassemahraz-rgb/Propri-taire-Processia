@@ -1,0 +1,72 @@
+import { AppError } from '../common/errors.js';
+import type { AiPort, CompleteRequest, RecognizeRequest } from './ai.port.js';
+
+export interface HttpAiConfig {
+  baseUrl: string;
+  apiKey: string;
+  /** Identifiant du modèle du client, lu de la configuration. */
+  model: string;
+  timeoutMs: number;
+}
+
+type FetchLike = (
+  url: string,
+  init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal },
+) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
+
+const OCR_INSTRUCTION =
+  'Transcris fidèlement tout le texte visible du document, sans commentaire ni mise en forme.';
+
+/**
+ * Fournisseur du client par une API compatible « chat completions » (URL, clé et modèle viennent
+ * de la configuration). Le contenu des documents et des questions n'est jamais journalisé : en cas
+ * d'échec, seul un code stable remonte.
+ */
+export class HttpAi implements AiPort {
+  readonly name = 'http';
+
+  constructor(
+    private readonly config: HttpAiConfig,
+    private readonly send: FetchLike = fetch as unknown as FetchLike,
+  ) {}
+
+  private async chat(messages: unknown[]): Promise<string> {
+    let response;
+    try {
+      response = await this.send(`${this.config.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${this.config.apiKey}`,
+        },
+        body: JSON.stringify({ model: this.config.model, messages }),
+        signal: AbortSignal.timeout(this.config.timeoutMs),
+      });
+    } catch {
+      throw new AppError(502, 'AI_UNAVAILABLE');
+    }
+    if (!response.ok) throw new AppError(502, 'AI_UNAVAILABLE');
+    const body = (await response.json().catch(() => ({}))) as {
+      choices?: { message?: { content?: unknown } }[];
+    };
+    const text = body.choices?.[0]?.message?.content;
+    if (typeof text !== 'string') throw new AppError(502, 'AI_BAD_RESPONSE');
+    return text;
+  }
+
+  recognize(request: RecognizeRequest): Promise<string> {
+    const url = `data:${request.mimeType};base64,${request.data.toString('base64')}`;
+    const part =
+      request.mimeType === 'application/pdf'
+        ? { type: 'file', file: { filename: request.fileName, file_data: url } }
+        : { type: 'image_url', image_url: { url } };
+    return this.chat([{ role: 'user', content: [{ type: 'text', text: OCR_INSTRUCTION }, part] }]);
+  }
+
+  complete(request: CompleteRequest): Promise<string> {
+    return this.chat([
+      { role: 'system', content: request.system },
+      { role: 'user', content: request.prompt },
+    ]);
+  }
+}

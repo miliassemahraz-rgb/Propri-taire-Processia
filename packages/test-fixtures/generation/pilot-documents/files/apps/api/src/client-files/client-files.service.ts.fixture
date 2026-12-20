@@ -1,0 +1,449 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { AccessService } from '../access/access.service.js';
+import { hideFields, lockedFields, type FieldRestriction } from '../access/field-access.js';
+import { flagsOf, listVisible, type Flagged } from '../access/records.js';
+import { canSee, permits } from '../access/rights.js';
+import { AuditService } from '../audit/audit.service.js';
+import type { AuthContext } from '../auth/auth-context.js';
+import { toCsv } from '../clients/csv.js';
+import { badRequest, conflict, forbidden, notFound } from '../common/errors.js';
+import { loadEnv } from '../config/env.js';
+import { DbService } from '../db/db.service.js';
+import { EventsService } from '../events/events.service.js';
+import { ExceptionsService, type ExceptionRow } from '../exceptions/exceptions.service.js';
+import { dueDate, dueSteps } from '../workflows/deadlines.js';
+import { CYCLE_DOSSIER } from '../workflows/cycle-dossier.js';
+import { stateOf, transitionsFrom, type Scalar } from '../workflows/engine.js';
+import { PiecesService } from '../pieces/pieces.service.js';
+import { WorkflowService } from '../workflows/workflow.service.js';
+import {
+  isLate,
+  type CreateDossierInput,
+  type TransitionInput,
+  type UpdateDossierInput,
+} from './dossier.schema.js';
+
+export interface DossierRow {
+  id: string;
+  client: string;
+  client_name: string;
+  exercice: number;
+  periodicite: string;
+  chef_mission: string;
+  chef_mission_name: string;
+  collaborateur: string | null;
+  collaborateur_name: string | null;
+  date_echeance: string;
+  niveau_controle: string;
+  state: string;
+  state_entered_at: Date;
+  app_version: string;
+  created_at: Date;
+}
+
+const FROM = `client_files t JOIN client_accounts c ON c.id = t.client_id
+  JOIN users chef ON chef.id = t.chef_mission_id LEFT JOIN users collab ON collab.id = t.collaborateur_id`;
+const COLUMNS = `t.id, t.client_id AS client, c.raison_sociale AS client_name, t.exercice, t.periodicite,
+  t.chef_mission_id AS chef_mission, chef.display_name AS chef_mission_name,
+  t.collaborateur_id AS collaborateur, collab.display_name AS collaborateur_name,
+  t.date_echeance::text AS date_echeance, t.niveau_controle, t.state, t.state_entered_at,
+  t.app_version, t.created_at`;
+
+export const DOSSIER_FIELDS = [
+  'client_name',
+  'exercice',
+  'periodicite',
+  'chef_mission_name',
+  'collaborateur_name',
+  'date_echeance',
+  'niveau_controle',
+  'state',
+] as const;
+
+/** Un champ masqué masque aussi le nom qui l'accompagne (`chef_mission` et `chef_mission_name`). */
+export function withNames(restrictions: readonly FieldRestriction[]): FieldRestriction[] {
+  return restrictions.flatMap((restriction) => [
+    restriction,
+    { field: `${restriction.field}_name`, access: restriction.access },
+  ]);
+}
+
+const strip = (row: Flagged<DossierRow>): DossierRow => {
+  const copy: Record<string, unknown> = { ...row };
+  delete copy['_assigned'];
+  delete copy['_owned'];
+  delete copy['_delegated'];
+  return copy as unknown as DossierRow;
+};
+
+export interface DossierDetail {
+  file: Partial<DossierRow> & { late?: boolean };
+  readonlyFields: string[];
+  editable: boolean;
+  transitions: { key: string; to: string }[];
+  history: {
+    transition_key: string;
+    from_state: string;
+    to_state: string;
+    at: Date;
+    actor_name: string | null;
+  }[];
+  assignees: { id: string; display_name: string }[];
+  exceptions: ExceptionRow[];
+  dueAt: Date | null;
+}
+
+/** Objet « Dossier client » : droits par enregistrement et par champ, circuit de vie, affectations. */
+// @model app_entity:dossier
+@Injectable()
+export class ClientFilesService {
+  constructor(
+    @Inject(DbService) private readonly db: DbService,
+    @Inject(AccessService) private readonly access: AccessService,
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(WorkflowService) private readonly workflow: WorkflowService,
+    @Inject(EventsService) private readonly events: EventsService,
+    @Inject(ExceptionsService) private readonly exceptions: ExceptionsService,
+    @Inject(PiecesService) private readonly pieces: PiecesService,
+  ) {}
+
+  private async load(auth: AuthContext, id: string | null, now = new Date()) {
+    const rights = await this.access.rights(auth, 'dossier', now);
+    const rows = await listVisible<DossierRow>(
+      this.db.pool,
+      {
+        entity: 'dossier',
+        from: FROM,
+        columns: COLUMNS,
+        orderBy: 't.date_echeance, t.id',
+        ...(id === null ? {} : { where: 't.id = $2', params: [id] }),
+      },
+      rights,
+      auth.userId,
+    );
+    return { rights, rows: rows.filter((row) => canSee(rights, flagsOf(row))) };
+  }
+
+  /** Lignes visibles, champs masqués retirés. */
+  async list(
+    auth: AuthContext,
+    now = new Date(),
+  ): Promise<(Partial<DossierRow> & { late: boolean })[]> {
+    const { rights, rows } = await this.load(auth, null, now);
+    return rows.map((row) => ({
+      ...hideFields(strip(row), withNames(rights.restrictions)),
+      late: isLate(row.date_echeance, row.state, now),
+    }));
+  }
+
+  /** Enregistrements visibles complets (sans masquage), pour les tâches : usage interne au serveur. */
+  async visibleRows(auth: AuthContext, now = new Date()): Promise<DossierRow[]> {
+    return (await this.load(auth, null, now)).rows.map(strip);
+  }
+
+  async get(auth: AuthContext, id: string, now = new Date()): Promise<DossierDetail> {
+    const { rights, rows } = await this.load(auth, id, now);
+    const row = rows[0];
+    if (row === undefined) throw notFound();
+    const hidden = withNames(rights.restrictions).filter((r) => r.access === 'hidden');
+    const external = auth.kind === 'external';
+    const state = stateOf(CYCLE_DOSSIER, row.state);
+    return {
+      file: { ...hideFields(strip(row), hidden), late: isLate(row.date_echeance, row.state, now) },
+      readonlyFields: rights.restrictions.map((r) => r.field),
+      editable: permits(rights, 'update', flagsOf(row)),
+      transitions: external
+        ? []
+        : transitionsFrom(CYCLE_DOSSIER, row.state, auth.roles).map(({ key, to }) => ({ key, to })),
+      history: external ? [] : await this.workflow.history(CYCLE_DOSSIER.key, id),
+      assignees: hidden.some((r) => r.field === 'collaborateur') ? [] : await this.assignees(id),
+      exceptions: external ? [] : await this.exceptions.list(id),
+      dueAt: dueDate(state?.task, row.state_entered_at),
+    };
+  }
+
+  /** Personnes proposables à l'affectation, par rôle (liste des écrans d'affectation). */
+  async candidates(): Promise<
+    Record<'chefs' | 'collaborateurs' | 'assistants', { id: string; display_name: string }[]>
+  > {
+    const byRole = async (role: string) =>
+      this.db.query<{ id: string; display_name: string }>(
+        `SELECT u.id, u.display_name FROM users u JOIN user_roles ur ON ur.user_id = u.id
+         WHERE u.active AND ur.role_key = $1 ORDER BY u.display_name`,
+        [role],
+      );
+    return {
+      chefs: await byRole('chef_de_mission'),
+      collaborateurs: await byRole('collaborateur_comptable'),
+      assistants: await byRole('assistant_administratif'),
+    };
+  }
+
+  async assignees(fileId: string): Promise<{ id: string; display_name: string }[]> {
+    return this.db.query(
+      `SELECT u.id, u.display_name FROM file_assignments a JOIN users u ON u.id = a.user_id
+       WHERE a.file_id = $1 ORDER BY u.display_name`,
+      [fileId],
+    );
+  }
+
+  private async userWithRole(userId: string, role: string): Promise<void> {
+    const found = await this.db.one(
+      `SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id = u.id
+       WHERE u.id = $1 AND u.active AND ur.role_key = $2`,
+      [userId, role],
+    );
+    if (found === undefined) throw badRequest('INVALID_ASSIGNEE', { role });
+  }
+
+  async create(auth: AuthContext, input: CreateDossierInput): Promise<DossierDetail> {
+    const rights = await this.access.rights(auth, 'dossier');
+    if (!permits(rights, 'create', { assigned: false, owned: false })) throw forbidden();
+    await this.userWithRole(input.chef_mission, 'chef_de_mission');
+    if (input.collaborateur !== null && input.collaborateur !== undefined)
+      await this.userWithRole(input.collaborateur, 'collaborateur_comptable');
+    const client = await this.db.one('SELECT 1 FROM client_accounts WHERE id = $1', [input.client]);
+    if (client === undefined) throw badRequest('CLIENT_NOT_FOUND');
+    let id: string;
+    try {
+      id = await this.db.transaction(async (tx) => {
+        const created = await tx.query<{ id: string }>(
+          `INSERT INTO client_files (client_id, exercice, periodicite, chef_mission_id, collaborateur_id,
+             date_echeance, niveau_controle, app_version, created_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+          [
+            input.client,
+            input.exercice,
+            input.periodicite,
+            input.chef_mission,
+            input.collaborateur ?? null,
+            input.date_echeance,
+            input.niveau_controle,
+            loadEnv().APP_VERSION,
+            auth.userId,
+          ],
+        );
+        const fileId = created.rows[0]?.id as string;
+        for (const userId of new Set([input.chef_mission, input.collaborateur ?? null])) {
+          if (userId === null) continue;
+          await tx.query(
+            'INSERT INTO file_assignments (file_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+            [fileId, userId],
+          );
+        }
+        await this.audit.record(
+          {
+            actorId: auth.userId,
+            action: 'dossier.created',
+            entityType: 'dossier',
+            entityId: fileId,
+            details: { exercice: input.exercice },
+          },
+          tx,
+        );
+        return fileId;
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === '23505') throw conflict('DOSSIER_DUPLICATE');
+      throw error;
+    }
+    return this.get(auth, id);
+  }
+
+  async update(auth: AuthContext, id: string, input: UpdateDossierInput): Promise<DossierDetail> {
+    const current = await this.get(auth, id);
+    if (!current.editable) throw forbidden();
+    const rights = await this.access.rights(auth, 'dossier');
+    const locked = lockedFields(input, rights.restrictions);
+    if (locked.length > 0) throw forbidden('FIELD_READONLY');
+    if (input.chef_mission !== undefined)
+      await this.userWithRole(input.chef_mission, 'chef_de_mission');
+    if (input.collaborateur !== null && input.collaborateur !== undefined)
+      await this.userWithRole(input.collaborateur, 'collaborateur_comptable');
+    // Colonnes fixées ici, jamais issues d'une clé de la saisie.
+    await this.db.transaction(async (tx) => {
+      const before = await tx.query<{ chef_mission_id: string; collaborateur_id: string | null }>(
+        'SELECT chef_mission_id, collaborateur_id FROM client_files WHERE id = $1 FOR UPDATE',
+        [id],
+      );
+      await tx.query(
+        `UPDATE client_files SET
+           periodicite = COALESCE($2, periodicite),
+           chef_mission_id = COALESCE($3, chef_mission_id),
+           collaborateur_id = CASE WHEN $4::boolean THEN $5 ELSE collaborateur_id END,
+           date_echeance = COALESCE($6, date_echeance),
+           niveau_controle = COALESCE($7, niveau_controle)
+         WHERE id = $1`,
+        [
+          id,
+          input.periodicite ?? null,
+          input.chef_mission ?? null,
+          input.collaborateur !== undefined,
+          input.collaborateur ?? null,
+          input.date_echeance ?? null,
+          input.niveau_controle ?? null,
+        ],
+      );
+      for (const userId of [input.chef_mission, input.collaborateur]) {
+        if (userId === null || userId === undefined) continue;
+        await tx.query(
+          'INSERT INTO file_assignments (file_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+          [id, userId],
+        );
+      }
+      // Le chef de mission ou le collaborateur remplacé perd son affectation (sauf s'il garde l'autre rôle).
+      const now = await tx.query<{ chef_mission_id: string; collaborateur_id: string | null }>(
+        'SELECT chef_mission_id, collaborateur_id FROM client_files WHERE id = $1',
+        [id],
+      );
+      const kept = new Set([now.rows[0]?.chef_mission_id, now.rows[0]?.collaborateur_id]);
+      const previous = before.rows[0];
+      for (const userId of [previous?.chef_mission_id, previous?.collaborateur_id]) {
+        if (userId === undefined || userId === null || kept.has(userId)) continue;
+        await tx.query('DELETE FROM file_assignments WHERE file_id = $1 AND user_id = $2', [
+          id,
+          userId,
+        ]);
+      }
+      await this.audit.record(
+        {
+          actorId: auth.userId,
+          action: 'dossier.updated',
+          entityType: 'dossier',
+          entityId: id,
+          details: { fields: Object.keys(input) },
+        },
+        tx,
+      );
+    });
+    return this.get(auth, id);
+  }
+
+  async assign(auth: AuthContext, id: string, userId: string): Promise<DossierDetail> {
+    const current = await this.get(auth, id);
+    if (!current.editable) throw forbidden();
+    const user = await this.db.one('SELECT 1 FROM users WHERE id = $1 AND active AND kind = $2', [
+      userId,
+      'internal',
+    ]);
+    if (user === undefined) throw badRequest('USER_NOT_FOUND');
+    await this.db.query(
+      'INSERT INTO file_assignments (file_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+      [id, userId],
+    );
+    await this.audit.record({
+      actorId: auth.userId,
+      action: 'dossier.assigned',
+      entityType: 'dossier',
+      entityId: id,
+      details: { userId },
+    });
+    return this.get(auth, id);
+  }
+
+  /** Transition du circuit : rôle de la transition, règle côté serveur, notifications du modèle. */
+  async transition(
+    auth: AuthContext,
+    id: string,
+    key: string,
+    input: TransitionInput,
+    now: Date,
+  ): Promise<DossierDetail> {
+    // Visibilité d'abord : un dossier invisible répond 404.
+    await this.get(auth, id, now);
+    // Les pièces manquantes se comptent dans la GED (PO-432) ; la saisie du client de l'API est ignorée.
+    const missing = key === 'completer_collecte' ? (await this.pieces.missingTypes(id)).length : 0;
+    // Une exception « anomalie majeure » ouverte bloque le passage en contrôle (circuit d'exception).
+    if (key === 'valider_revision' && (await this.exceptions.blocking(id, key)))
+      throw conflict('EXCEPTION_OPEN');
+    const producer =
+      key === 'valider_revision'
+        ? (await this.db.one(
+            `SELECT 1 FROM ecritures WHERE file_id = $1 AND (created_by = $2 OR updated_by = $2) LIMIT 1`,
+            [id, auth.userId],
+          )) !== undefined
+        : false;
+    const result = await this.workflow.apply({
+      def: CYCLE_DOSSIER,
+      table: 'client_files',
+      id,
+      key,
+      auth,
+      now,
+      ruleInputs: (row, transition): Record<string, Scalar> => {
+        if (transition.key === 'valider_revision') return { reviseur_est_producteur: producer };
+        if (transition.key !== 'completer_collecte') return {};
+        const steps = dueSteps(
+          stateOf(CYCLE_DOSSIER, String(row['state']))?.task,
+          row['state_entered_at'] as Date,
+          now,
+        );
+        return { pieces_manquantes: missing, delai_depasse: steps.overdue };
+      },
+      effects: async (tx, row) => {
+        if (key !== 'affecter') return;
+        if (row['collaborateur_id'] === null || row['collaborateur_id'] === undefined)
+          throw conflict('COLLABORATEUR_REQUIRED');
+        if (input.assistantId !== undefined) {
+          await this.userWithRole(input.assistantId, 'assistant_administratif');
+          await tx.query(
+            'INSERT INTO file_assignments (file_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+            [id, input.assistantId],
+          );
+        }
+      },
+    });
+    const detail = await this.get(auth, id, now);
+    await this.events.onTransition(CYCLE_DOSSIER.key, key, {
+      fileId: id,
+      values: {
+        ...result.row,
+        exercice: result.row['exercice'],
+        date_echeance: detail.file.date_echeance,
+      },
+      link: `/dossiers-clients/${id}`,
+    });
+    await this.events.onStateEntered(CYCLE_DOSSIER.key, result.to, {
+      fileId: id,
+      values: { exercice: result.row['exercice'], date_echeance: detail.file.date_echeance },
+      link: `/dossiers-clients/${id}`,
+    });
+    return detail;
+  }
+
+  /** Situation imprévue signalée à la main depuis la fiche (circuit d'exception générique). */
+  async signal(
+    auth: AuthContext,
+    id: string,
+    note: string | undefined,
+    now: Date,
+  ): Promise<ExceptionRow> {
+    const detail = await this.get(auth, id, now);
+    if (auth.kind === 'external') throw forbidden();
+    const opened = await this.exceptions.open({
+      key: 'situation_imprevue',
+      fileId: id,
+      state: String(detail.file.state),
+      enteredAt: null,
+      actorId: auth.userId,
+      note,
+    });
+    if (opened === null) throw conflict('EXCEPTION_ALREADY_OPEN');
+    return opened;
+  }
+
+  async exportCsv(auth: AuthContext): Promise<string> {
+    const { rights, rows } = await this.load(auth, null);
+    if (!rights.grants.some((grant) => grant.action === 'export')) throw forbidden();
+    const hidden = new Set(
+      withNames(rights.restrictions)
+        .filter((r) => r.access === 'hidden')
+        .map((r) => r.field),
+    );
+    const exportable = rows.filter((row) => permits(rights, 'export', flagsOf(row)));
+    return toCsv(
+      DOSSIER_FIELDS.filter((field) => !hidden.has(field)),
+      exportable.map(strip) as unknown as Record<string, unknown>[],
+    );
+  }
+}

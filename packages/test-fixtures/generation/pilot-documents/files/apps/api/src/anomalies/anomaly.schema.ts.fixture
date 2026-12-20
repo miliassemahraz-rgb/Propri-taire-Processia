@@ -1,0 +1,18 @@
+import { z } from 'zod';
+
+export const GRAVITES = ['mineure', 'majeure'] as const;
+
+export const createAnomalySchema = z.object({
+  dossier: z.string().uuid(),
+  ecriture: z.string().uuid().optional(),
+  description: z.string().trim().min(1).max(500),
+  gravite: z.enum(GRAVITES),
+  asOf: z.string().optional(),
+});
+export type CreateAnomalyInput = z.infer<typeof createAnomalySchema>;
+
+export const anomalyTransitionSchema = z.object({
+  resolution: z.string().trim().min(1).max(500).optional(),
+  asOf: z.string().optional(),
+});
+export type AnomalyTransitionInput = z.infer<typeof anomalyTransitionSchema>;

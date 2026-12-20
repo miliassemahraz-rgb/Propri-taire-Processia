@@ -1,0 +1,107 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Req,
+  Res,
+} from '@nestjs/common';
+import type { Response } from 'express';
+import { z } from 'zod';
+import { authOf, type AuthedRequest } from '../auth/auth-context.js';
+import { resolveNow } from '../common/clock.js';
+import { parse } from '../common/validate.js';
+import { Can } from '../policy/decorators.js';
+import { GedService } from './ged.service.js';
+import { GenerateService } from './generate.service.js';
+
+const searchSchema = z.string().trim().max(200);
+const asOfSchema = z.object({ asOf: z.string().optional() });
+
+@Controller('ged')
+export class GedController {
+  constructor(
+    @Inject(GedService) private readonly ged: GedService,
+    @Inject(GenerateService) private readonly generate: GenerateService,
+  ) {}
+
+  /** Recherche plein texte : chaque document n'apparaît que si son enregistrement parent est visible. */
+  @Get('search')
+  @Can('dossier.read')
+  async search(@Req() request: AuthedRequest, @Query('q') q?: string) {
+    return { results: await this.ged.search(authOf(request), parse(searchSchema, q ?? '')) };
+  }
+
+  @Get('documents/:id/download')
+  @Can('dossier.read')
+  async download(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res() response: Response,
+  ) {
+    const file = await this.ged.download(authOf(request), id);
+    response.setHeader('Content-Type', file.mimeType);
+    response.setHeader('Content-Length', String(file.size));
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader(
+      'Content-Disposition',
+      `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+    );
+    file.stream.pipe(response);
+  }
+
+  /** Relance la reconnaissance du texte par l'IA configurée (OCR en échec ou fournisseur changé). */
+  @Post('documents/:id/ocr')
+  @Can('piece.update')
+  @HttpCode(200)
+  retryOcr(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.ged.retryOcr(authOf(request), id);
+  }
+
+  @Post('relances/:id/letter')
+  @Can('relance.update')
+  @HttpCode(200)
+  letter(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    return this.generate.relanceLetter(
+      authOf(request),
+      id,
+      resolveNow(parse(asOfSchema, body ?? {}).asOf),
+    );
+  }
+
+  @Post('controles/:id/report')
+  @Can('controle_qualite.update')
+  @HttpCode(200)
+  report(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    return this.generate.controlReport(
+      authOf(request),
+      id,
+      resolveNow(parse(asOfSchema, body ?? {}).asOf),
+    );
+  }
+
+  /** Versions d'un document du parent : pièce, relance ou contrôle (liste de la GED). */
+  @Get('versions/:entity/:id')
+  @Can('dossier.read')
+  async versions(
+    @Req() request: AuthedRequest,
+    @Param('entity') entity: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    const kind = parse(z.enum(['piece', 'relance', 'controle_qualite']), entity);
+    return { versions: await this.ged.versions(authOf(request), kind, id) };
+  }
+}

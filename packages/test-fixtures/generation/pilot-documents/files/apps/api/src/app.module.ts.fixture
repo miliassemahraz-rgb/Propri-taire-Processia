@@ -1,0 +1,65 @@
+import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { AccessModule } from './access/access.module.js';
+import { AuditModule } from './audit/audit.module.js';
+import { ClientsModule } from './clients/clients.module.js';
+import { ClientFilesModule } from './client-files/client-files.module.js';
+import { RemindersModule } from './reminders/reminders.module.js';
+import { TasksModule } from './tasks/tasks.module.js';
+import { DeadlinesModule } from './deadlines/deadlines.module.js';
+import { ExceptionsModule } from './exceptions/exceptions.module.js';
+import { EventsModule } from './events/events.module.js';
+import { AuthModule } from './auth/auth.module.js';
+import { CasesModule } from './cases/cases.module.js';
+import { DbModule } from './db/db.module.js';
+import { DelegationsModule } from './delegations/delegations.module.js';
+import { DocumentsModule } from './documents/documents.module.js';
+import { HealthController } from './health.controller.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
+import { PolicyGuard } from './policy/policy.guard.js';
+import { RetentionModule } from './retention/retention.module.js';
+import { UsersModule } from './users/users.module.js';
+import { AiModule } from './ai/ai.module.js';
+import { GedModule } from './ged/ged.module.js';
+import { PiecesModule } from './pieces/pieces.module.js';
+import { EcrituresModule } from './ecritures/ecritures.module.js';
+import { AnomaliesModule } from './anomalies/anomalies.module.js';
+import { ControlesModule } from './controles/controles.module.js';
+import { IndicatorsModule } from './indicators/indicators.module.js';
+import { GdprModule } from './gdpr/gdpr.module.js';
+import { HelpModule } from './help/help.module.js';
+
+/** Modules de l'API HTTP. Un nouveau module est ajouté ici ; ses routes déclarent leur politique. */
+@Module({
+  imports: [
+    DbModule,
+    AuditModule,
+    AuthModule,
+    NotificationsModule,
+    CasesModule,
+    DocumentsModule,
+    UsersModule,
+    RetentionModule,
+    DelegationsModule,
+    AccessModule,
+    ClientsModule,
+    ClientFilesModule,
+    RemindersModule,
+    TasksModule,
+    DeadlinesModule,
+    ExceptionsModule,
+    EventsModule,
+    AiModule,
+    GedModule,
+    PiecesModule,
+    EcrituresModule,
+    AnomaliesModule,
+    ControlesModule,
+    IndicatorsModule,
+    GdprModule,
+    HelpModule,
+  ],
+  controllers: [HealthController],
+  providers: [{ provide: APP_GUARD, useClass: PolicyGuard }],
+})
+export class AppModule {}

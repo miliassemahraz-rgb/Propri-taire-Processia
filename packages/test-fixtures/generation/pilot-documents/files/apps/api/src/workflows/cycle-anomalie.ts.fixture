@@ -1,0 +1,37 @@
+import type { WorkflowDef } from './engine.js';
+
+/** Circuit d'une anomalie : détectée, prise en charge, régularisée (ou classée sans suite). */
+// @model app_workflow:cycle_anomalie
+export const CYCLE_ANOMALIE: WorkflowDef = {
+  key: 'cycle_anomalie',
+  entity: 'anomalie',
+  states: [
+    {
+      key: 'detectee',
+      initial: true,
+      task: { roles: ['collaborateur_comptable'], dueDays: 3, reminderAfterDays: [2] },
+    },
+    { key: 'en_regularisation', task: { roles: ['collaborateur_comptable'], dueDays: 5 } },
+    { key: 'resolue', final: true },
+  ],
+  transitions: [
+    {
+      key: 'prendre_en_charge',
+      from: 'detectee',
+      to: 'en_regularisation',
+      roles: ['collaborateur_comptable', 'chef_de_mission'],
+    },
+    {
+      key: 'regulariser',
+      from: 'en_regularisation',
+      to: 'resolue',
+      roles: ['collaborateur_comptable', 'chef_de_mission'],
+    },
+    {
+      key: 'classer_sans_suite',
+      from: 'detectee',
+      to: 'resolue',
+      roles: ['chef_de_mission'],
+    },
+  ],
+};

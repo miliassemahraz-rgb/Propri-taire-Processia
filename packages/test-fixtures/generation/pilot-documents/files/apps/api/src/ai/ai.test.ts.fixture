@@ -1,0 +1,108 @@
+import { describe, expect, it } from 'vitest';
+import { parseEnv } from '../config/env.js';
+import { AiService, createAiPort } from './ai.service.js';
+import { FakeAi, pdfTexts } from './fake-ai.js';
+import { HttpAi } from './http-ai.js';
+
+const BASE = {
+  DATABASE_URL: 'postgres://u:p@localhost:5432/d',
+  S3_ENDPOINT: 'http://localhost:9000',
+  S3_ACCESS_KEY: 'a',
+  S3_SECRET_KEY: 'b',
+  SMTP_HOST: 'localhost',
+  MAIL_FROM: 'App <a@b.fr>',
+  SESSION_SECRET: 'dev-only-session-secret-change-me-0000',
+  MASTER_KEY: 'dev-only-master-key-change-me-0000000',
+};
+
+const sample = (text: string) =>
+  Buffer.from(`%PDF-1.4\n1 0 obj\nBT /F1 12 Tf 72 720 Td (${text}) Tj ET\nendobj\n%%EOF`, 'latin1');
+
+describe('fournisseur d’IA du client', () => {
+  it('est factice par défaut, sans clé ni modèle', () => {
+    const env = parseEnv(BASE);
+    expect(env.AI_PROVIDER).toBe('fake');
+    expect(createAiPort(env).name).toBe('fake');
+  });
+
+  it('exige l’URL, la clé et le modèle en mode http (noms seulement dans l’erreur)', () => {
+    expect(() => parseEnv({ ...BASE, AI_PROVIDER: 'http', AI_API_KEY: 'secret-x' })).toThrow(
+      /AI_BASE_URL, AI_MODEL/,
+    );
+    try {
+      parseEnv({ ...BASE, AI_PROVIDER: 'http', AI_API_KEY: 'secret-x' });
+    } catch (error) {
+      expect(String(error)).not.toContain('secret-x');
+    }
+  });
+
+  it('le fournisseur factice lit le texte d’un PDF simple, d’un texte brut ou donne le nom d’une image', async () => {
+    const fake = new FakeAi();
+    expect(pdfTexts(sample('Facture Dupont \\(1250 EUR\\)'))).toEqual([
+      'Facture Dupont (1250 EUR)',
+    ]);
+    expect(
+      await fake.recognize({
+        fileName: 'f.pdf',
+        mimeType: 'application/pdf',
+        data: sample('Facture Dupont'),
+      }),
+    ).toBe('Facture Dupont');
+    expect(
+      await fake.recognize({
+        fileName: 'n.txt',
+        mimeType: 'text/plain',
+        data: Buffer.from('Bonjour'),
+      }),
+    ).toBe('Bonjour');
+    expect(
+      await fake.recognize({
+        fileName: 'releve.png',
+        mimeType: 'image/png',
+        data: Buffer.from('x'),
+      }),
+    ).toBe('Image releve');
+  });
+
+  it('l’adaptateur http utilise l’URL, la clé et le modèle de la configuration', async () => {
+    const calls: { url: string; headers: Record<string, string>; body: string }[] = [];
+    const ai = new HttpAi(
+      {
+        baseUrl: 'https://ia.client.test/v1/',
+        apiKey: 'cle-client',
+        model: 'modele-du-client',
+        timeoutMs: 1000,
+      },
+      (url, init) => {
+        calls.push({ url, headers: init.headers, body: init.body });
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({ choices: [{ message: { content: 'Texte reconnu' } }] }),
+        });
+      },
+    );
+    const service = new AiService(ai);
+    expect(
+      await service.recognize({ fileName: 'a.png', mimeType: 'image/png', data: Buffer.from('x') }),
+    ).toBe('Texte reconnu');
+    expect(service.provider).toBe('http');
+    const call = calls[0];
+    expect(call?.url).toBe('https://ia.client.test/v1/chat/completions');
+    expect(call?.headers['authorization']).toBe('Bearer cle-client');
+    expect(JSON.parse(call?.body ?? '{}')).toMatchObject({ model: 'modele-du-client' });
+  });
+
+  it('un échec du fournisseur remonte un code stable, sans le contenu ni la clé', async () => {
+    const ai = new HttpAi(
+      { baseUrl: 'https://ia.client.test/v1', apiKey: 'cle-client', model: 'm', timeoutMs: 1000 },
+      () => Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) }),
+    );
+    const error = await ai
+      .complete({ system: 's', prompt: 'question confidentielle' })
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: 'AI_UNAVAILABLE' });
+    expect(JSON.stringify(error)).not.toContain('confidentielle');
+    expect(JSON.stringify(error)).not.toContain('cle-client');
+  });
+});

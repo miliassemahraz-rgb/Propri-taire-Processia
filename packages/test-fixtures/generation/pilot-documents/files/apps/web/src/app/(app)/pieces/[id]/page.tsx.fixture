@@ -1,0 +1,185 @@
+'use client';
+
+// @model app_screen:piece_fiche
+import { useParams, useRouter } from 'next/navigation';
+import { useState } from 'react';
+import {
+  Badge,
+  Button,
+  DataTable,
+  Loading,
+  Message,
+  PageHeading,
+  TextField,
+} from '../../../../components/ui';
+import { t, tDynamic } from '../../../../i18n';
+import { api, errorText } from '../../../../lib/api';
+import { formatDate, formatDateTime, formatSize } from '../../../../lib/format';
+import { useApiData } from '../../../../lib/use-api-data';
+
+interface Version {
+  id: string;
+  name: string;
+  version: number;
+  size_bytes: string;
+  ocr_status: string;
+  ocr_provider: string | null;
+  created_at: string;
+  uploaded_by_name: string | null;
+}
+
+interface Detail {
+  piece: {
+    dossier_label?: string;
+    type_piece?: string;
+    date_piece?: string;
+    date_reception?: string;
+    montant?: string | null;
+    commentaire?: string | null;
+  };
+  versions: Version[];
+  editable: boolean;
+  deletable: boolean;
+}
+
+const FILE_FIELD = 'file';
+
+export default function PiecePage() {
+  const id = String(useParams<{ id: string }>().id);
+  const router = useRouter();
+  const detail = useApiData<Detail>(`/pieces/${id}`);
+  const [file, setFile] = useState<File | undefined>();
+  const [message, setMessage] = useState<{ kind: 'error' | 'success'; text: string } | undefined>();
+
+  async function run(action: () => Promise<unknown>, done: string): Promise<void> {
+    setMessage(undefined);
+    try {
+      await action();
+      setMessage({ kind: 'success', text: done });
+      detail.reload();
+    } catch (caught) {
+      setMessage({ kind: 'error', text: errorText(caught) });
+    }
+  }
+
+  async function uploadVersion(): Promise<void> {
+    if (file === undefined) return;
+    const body = new FormData();
+    body.set(FILE_FIELD, file);
+    await run(
+      () => api(`/pieces/${id}/versions`, { method: 'POST', body }),
+      t('business.pieces.versionAdded'),
+    );
+  }
+
+  async function remove(): Promise<void> {
+    try {
+      await api(`/pieces/${id}`, { method: 'DELETE' });
+      router.replace('/pieces');
+    } catch (caught) {
+      setMessage({ kind: 'error', text: errorText(caught) });
+    }
+  }
+
+  if (detail.error !== undefined) return <Message kind="error">{errorText(detail.error)}</Message>;
+  if (detail.data === undefined) return <Loading />;
+  const { piece, versions, editable, deletable } = detail.data;
+  const title =
+    `${tDynamic('business.pieces.types', piece.type_piece ?? '', 'common.none')} ${piece.dossier_label ?? ''}`.trim();
+  const current = versions[0];
+
+  return (
+    <>
+      <title>{title}</title>
+      <PageHeading>{title}</PageHeading>
+      <dl className="facts">
+        <dt>{t('business.pieces.datePiece')}</dt>
+        <dd>{piece.date_piece === undefined ? t('common.none') : formatDate(piece.date_piece)}</dd>
+        <dt>{t('business.pieces.dateReception')}</dt>
+        <dd>
+          {piece.date_reception === undefined ? t('common.none') : formatDate(piece.date_reception)}
+        </dd>
+        <dt>{t('business.pieces.montant')}</dt>
+        <dd>{piece.montant ?? t('common.none')}</dd>
+        <dt>{t('business.pieces.commentaire')}</dt>
+        <dd>{piece.commentaire ?? t('common.none')}</dd>
+        {current === undefined ? null : (
+          <>
+            <dt>{t('business.pieces.ocr')}</dt>
+            <dd>
+              <Badge tone={current.ocr_status === 'failed' ? 'warn' : 'ok'}>
+                {tDynamic('business.pieces.ocrStatus', current.ocr_status, 'common.none')}
+              </Badge>{' '}
+              {current.ocr_provider === null
+                ? null
+                : t('business.help.provider', { provider: current.ocr_provider })}
+            </dd>
+          </>
+        )}
+      </dl>
+      {message === undefined ? null : <Message kind={message.kind}>{message.text}</Message>}
+      <section aria-labelledby="versions">
+        <h2 id="versions">{t('business.pieces.versions')}</h2>
+        <DataTable
+          caption={t('business.pieces.versionsCaption')}
+          head={[
+            t('common.version'),
+            t('common.name'),
+            t('business.pieces.size'),
+            t('business.pieces.uploadedBy'),
+            t('common.date'),
+            t('common.actions'),
+          ]}
+        >
+          {versions.map((row) => (
+            <tr key={row.id}>
+              <td>{row.version}</td>
+              <td>{row.name}</td>
+              <td>{formatSize(Number(row.size_bytes))}</td>
+              <td>{row.uploaded_by_name ?? t('common.none')}</td>
+              <td>{formatDateTime(row.created_at)}</td>
+              <td>
+                <a href={`/api/ged/documents/${row.id}/download`}>
+                  {t('business.pieces.download')}
+                </a>
+                {editable ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() =>
+                      void run(
+                        () => api(`/ged/documents/${row.id}/ocr`, { method: 'POST', body: {} }),
+                        t('business.pieces.ocrDone'),
+                      )
+                    }
+                  >
+                    {t('business.pieces.ocrRetry')}
+                  </Button>
+                ) : null}
+              </td>
+            </tr>
+          ))}
+        </DataTable>
+      </section>
+      {editable ? (
+        <section className="panel" aria-labelledby="new-version">
+          <h2 id="new-version">{t('business.pieces.newVersion')}</h2>
+          <TextField
+            label={t('business.pieces.file')}
+            type="file"
+            accept="application/pdf,image/png,image/jpeg"
+            onChange={(event) => setFile(event.target.files?.[0])}
+          />
+          <Button type="button" disabled={file === undefined} onClick={() => void uploadVersion()}>
+            {t('common.save')}
+          </Button>
+        </section>
+      ) : null}
+      {deletable ? (
+        <Button type="button" variant="danger" onClick={() => void remove()}>
+          {t('business.pieces.delete')}
+        </Button>
+      ) : null}
+    </>
+  );
+}

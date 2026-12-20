@@ -1,0 +1,130 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { DbService } from '../db/db.service.js';
+import { EmailService } from '../notifications/email.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { PERMISSIONS } from '../access/table.js';
+import { NOTIFICATIONS, renderTemplate, type NotificationDef } from './registry.js';
+
+/** Objet concerné par un événement : le dossier concerné et les valeurs du gabarit. */
+export interface EventSubject {
+  fileId: string;
+  values: Readonly<Record<string, unknown>>;
+  link: string;
+}
+
+/**
+ * Envoie les notifications du modèle (centre de notifications, courriels). Les destinataires par
+ * rôle sont ceux qui voient le dossier : affectés, ou dont le rôle voit tous les dossiers.
+ */
+@Injectable()
+export class EventsService {
+  constructor(
+    @Inject(DbService) private readonly db: DbService,
+    @Inject(NotificationsService) private readonly notifications: NotificationsService,
+    @Inject(EmailService) private readonly email: EmailService,
+  ) {}
+
+  async onTransition(workflow: string, transition: string, subject: EventSubject): Promise<number> {
+    return this.send(
+      NOTIFICATIONS.filter(
+        (n) =>
+          n.event.kind === 'transition' &&
+          n.event.workflow === workflow &&
+          n.event.transition === transition,
+      ),
+      subject,
+    );
+  }
+
+  async onStateEntered(workflow: string, state: string, subject: EventSubject): Promise<number> {
+    return this.send(
+      NOTIFICATIONS.filter(
+        (n) =>
+          n.event.kind === 'state_entered' &&
+          n.event.workflow === workflow &&
+          n.event.state === state,
+      ),
+      subject,
+    );
+  }
+
+  async onDocumentReceived(documentType: string, subject: EventSubject): Promise<number> {
+    return this.send(
+      NOTIFICATIONS.filter(
+        (n) => n.event.kind === 'document_received' && n.event.documentType === documentType,
+      ),
+      subject,
+    );
+  }
+
+  async onTimer(
+    kind: 'reminder' | 'escalation' | 'overdue',
+    workflow: string,
+    state: string,
+    subject: EventSubject,
+  ): Promise<number> {
+    return this.send(
+      NOTIFICATIONS.filter(
+        (n) =>
+          n.event.kind === kind &&
+          'workflow' in n.event &&
+          n.event.workflow === workflow &&
+          'state' in n.event &&
+          n.event.state === state,
+      ),
+      subject,
+    );
+  }
+
+  /** Utilisateurs actifs qui ont le rôle et voient le dossier. */
+  async usersOfRole(role: string, fileId: string): Promise<string[]> {
+    const seesAll = PERMISSIONS.some(
+      (p) =>
+        p.role === role &&
+        p.entity === 'dossier' &&
+        p.scope === 'all' &&
+        (p.actions.includes('read') || p.actions.includes('update')),
+    );
+    const rows = await this.db.query<{ id: string }>(
+      `SELECT u.id FROM users u JOIN user_roles ur ON ur.user_id = u.id AND ur.role_key = $1
+       WHERE u.active AND ($2::boolean OR EXISTS (
+         SELECT 1 FROM file_assignments fa WHERE fa.file_id = $3 AND fa.user_id = u.id))
+       ORDER BY u.id`,
+      [role, seesAll, fileId],
+    );
+    return rows.map((row) => row.id);
+  }
+
+  private async send(defs: readonly NotificationDef[], subject: EventSubject): Promise<number> {
+    let sent = 0;
+    for (const def of defs) {
+      const text = {
+        subject: renderTemplate(def.subject, subject.values),
+        body: renderTemplate(def.body, subject.values),
+      };
+      for (const recipient of def.recipients) {
+        if (recipient.kind === 'field') {
+          const address = subject.values[recipient.field];
+          if (typeof address === 'string' && def.channels.includes('email')) {
+            await this.email.enqueue(null, address, 'business_event', {
+              ...text,
+              link: subject.link,
+            });
+            sent += 1;
+          }
+          continue;
+        }
+        for (const userId of await this.usersOfRole(recipient.role, subject.fileId)) {
+          await this.notifications.notify(userId, 'business_event', text, {
+            link: subject.link,
+            ...(def.channels.includes('email')
+              ? { email: { template: 'business_event', params: { ...text, link: subject.link } } }
+              : {}),
+          });
+          sent += 1;
+        }
+      }
+    }
+    return sent;
+  }
+}

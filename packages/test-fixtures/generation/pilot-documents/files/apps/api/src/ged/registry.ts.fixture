@@ -1,0 +1,64 @@
+/**
+ * Types de documents du modèle (GED) : rattachement, classement, formats acceptés, taille, versions,
+ * OCR et rôles qui peuvent déposer. Les durées de conservation sont dans `gdpr/retention.ts`.
+ */
+export type GedEntity = 'piece' | 'relance' | 'controle_qualite';
+
+export interface DocumentTypeDef {
+  key: string;
+  entity: GedEntity;
+  classification: readonly string[];
+  acceptedMimes: readonly string[];
+  maxSizeMb: number;
+  versioned: boolean;
+  /** Le texte du document est reconnu par l'IA configurée du client (jamais un moteur en dur). */
+  ocr: boolean;
+  required: boolean;
+  uploadRoles: readonly string[];
+}
+
+export const DOCUMENT_TYPES: readonly DocumentTypeDef[] = [
+  // @model app_document_type:piece_comptable
+  {
+    key: 'piece_comptable',
+    entity: 'piece',
+    classification: ['Pièces', 'Comptabilité'],
+    acceptedMimes: ['application/pdf', 'image/png', 'image/jpeg'],
+    maxSizeMb: 20,
+    versioned: true,
+    ocr: true,
+    required: true,
+    uploadRoles: ['client', 'assistant_administratif', 'collaborateur_comptable'],
+  },
+  // @model app_document_type:lettre_relance
+  {
+    key: 'lettre_relance',
+    entity: 'relance',
+    classification: ['Relances'],
+    acceptedMimes: ['application/pdf'],
+    maxSizeMb: 5,
+    versioned: false,
+    ocr: false,
+    required: false,
+    uploadRoles: ['assistant_administratif'],
+  },
+  // @model app_document_type:compte_rendu_controle
+  {
+    key: 'compte_rendu_controle',
+    entity: 'controle_qualite',
+    classification: ['Contrôle qualité'],
+    acceptedMimes: ['application/pdf'],
+    maxSizeMb: 10,
+    versioned: true,
+    ocr: false,
+    required: false,
+    uploadRoles: ['chef_de_mission', 'expert_comptable'],
+  },
+];
+
+export const documentTypeOf = (entity: GedEntity): DocumentTypeDef | undefined =>
+  DOCUMENT_TYPES.find((type) => type.entity === entity);
+
+/** Types de pièce attendus d'un dossier (valeurs de `type_piece`) : leur absence compte comme pièce manquante. */
+export const REQUIRED_PIECE_TYPES = ['facture', 'releve_bancaire', 'justificatif'] as const;
+export type PieceType = (typeof REQUIRED_PIECE_TYPES)[number];

@@ -1,0 +1,143 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type pg from 'pg';
+import { AuditService } from '../audit/audit.service.js';
+import type { AuthContext } from '../auth/auth-context.js';
+import { conflict, forbidden, notFound } from '../common/errors.js';
+import { DbService } from '../db/db.service.js';
+import { evaluateRule, RuleError } from '../rules/decision-table.js';
+import { RULES } from '../rules/registry.js';
+import {
+  assertTransition,
+  WorkflowError,
+  type Scalar,
+  type TransitionDef,
+  type WorkflowDef,
+} from './engine.js';
+
+export type WorkflowTable = 'client_files' | 'reminders' | 'anomalies';
+
+export interface TransitionRequest {
+  def: WorkflowDef;
+  table: WorkflowTable;
+  id: string;
+  key: string;
+  auth: AuthContext;
+  now: Date;
+  /** Entrées de la règle de la transition, calculées depuis l'enregistrement verrouillé. */
+  ruleInputs: (row: Record<string, unknown>, transition: TransitionDef) => Record<string, Scalar>;
+  /** Effets propres à la transition (dates, affectations), dans la même transaction. */
+  effects?: (client: pg.PoolClient, row: Record<string, unknown>) => Promise<void>;
+  details?: Record<string, unknown>;
+}
+
+export interface TransitionResult {
+  from: string;
+  to: string;
+  row: Record<string, unknown>;
+}
+
+const TABLES: Record<WorkflowTable, string> = {
+  client_files: 'client_files',
+  reminders: 'reminders',
+  anomalies: 'anomalies',
+};
+
+/**
+ * Applique une transition de circuit sous verrou de ligne : droit du rôle effectif sur la
+ * transition, règle de décision évaluée côté serveur, changement d'état, historique et journal.
+ */
+@Injectable()
+export class WorkflowService {
+  constructor(
+    @Inject(DbService) private readonly db: DbService,
+    @Inject(AuditService) private readonly audit: AuditService,
+  ) {}
+
+  async apply(request: TransitionRequest): Promise<TransitionResult> {
+    const table = TABLES[request.table];
+    return this.db.transaction(async (client) => {
+      const found = await client.query<Record<string, unknown> & { state: string }>(
+        `SELECT * FROM ${table} WHERE id = $1 FOR UPDATE`,
+        [request.id],
+      );
+      const row = found.rows[0];
+      if (row === undefined) throw notFound();
+      let transition: TransitionDef;
+      try {
+        transition = assertTransition(request.def, row.state, request.key, request.auth.roles);
+      } catch (error) {
+        if (error instanceof WorkflowError) {
+          throw error.code === 'TRANSITION_NOT_ALLOWED'
+            ? forbidden(error.code)
+            : conflict(error.code);
+        }
+        throw error;
+      }
+      if (transition.rule !== undefined) {
+        const rule = RULES[transition.rule.key];
+        if (rule === undefined) throw conflict('RULE_UNKNOWN');
+        try {
+          const outputs = evaluateRule(rule, request.ruleInputs(row, transition));
+          if (outputs[transition.rule.allowKey] !== true) {
+            throw conflict('RULE_NOT_SATISFIED');
+          }
+        } catch (error) {
+          if (error instanceof RuleError) {
+            throw conflict(error.code === 'RULE_INPUT_MISSING' ? error.code : 'RULE_NOT_SATISFIED');
+          }
+          throw error;
+        }
+      }
+      await request.effects?.(client, row);
+      const updated = await client.query<Record<string, unknown>>(
+        `UPDATE ${table} SET state = $2, state_entered_at = $3 WHERE id = $1 RETURNING *`,
+        [request.id, transition.to, request.now],
+      );
+      await client.query(
+        `INSERT INTO workflow_history (workflow_key, entity_id, from_state, to_state, transition_key, actor_id, at, details)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+          request.def.key,
+          request.id,
+          row.state,
+          transition.to,
+          transition.key,
+          request.auth.userId,
+          request.now,
+          JSON.stringify(request.details ?? {}),
+        ],
+      );
+      await this.audit.record(
+        {
+          actorId: request.auth.userId,
+          action: `${request.def.key}.${transition.key}`,
+          entityType: request.def.entity,
+          entityId: request.id,
+          details: { from: row.state, to: transition.to },
+        },
+        client,
+      );
+      return { from: row.state, to: transition.to, row: updated.rows[0] ?? row };
+    });
+  }
+
+  history(
+    workflowKey: string,
+    id: string,
+  ): Promise<
+    {
+      transition_key: string;
+      from_state: string;
+      to_state: string;
+      at: Date;
+      actor_name: string | null;
+    }[]
+  > {
+    return this.db.query(
+      `SELECT h.transition_key, h.from_state, h.to_state, h.at, u.display_name AS actor_name
+       FROM workflow_history h LEFT JOIN users u ON u.id = h.actor_id
+       WHERE h.workflow_key = $1 AND h.entity_id = $2 ORDER BY h.seq`,
+      [workflowKey, id],
+    );
+  }
+}

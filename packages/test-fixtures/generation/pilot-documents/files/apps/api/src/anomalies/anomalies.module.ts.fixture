@@ -1,0 +1,13 @@
+import { Module } from '@nestjs/common';
+import { ExceptionsModule } from '../exceptions/exceptions.module.js';
+import { AnomaliesController } from './anomalies.controller.js';
+import { AnomaliesService } from './anomalies.service.js';
+import { WorkflowService } from '../workflows/workflow.service.js';
+
+@Module({
+  imports: [ExceptionsModule],
+  controllers: [AnomaliesController],
+  providers: [AnomaliesService, WorkflowService],
+  exports: [AnomaliesService],
+})
+export class AnomaliesModule {}

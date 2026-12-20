@@ -1,0 +1,103 @@
+'use client';
+
+// @model app_screen:anomalie_fiche
+import { useParams } from 'next/navigation';
+import { useState } from 'react';
+import { Badge, Button, Loading, Message, PageHeading, TextField } from '../../../../components/ui';
+import { t, tDynamic } from '../../../../i18n';
+import { api, errorText } from '../../../../lib/api';
+import { formatDateTime } from '../../../../lib/format';
+import { useApiData } from '../../../../lib/use-api-data';
+
+interface Detail {
+  anomaly: {
+    dossier_label?: string;
+    description?: string;
+    gravite?: string;
+    resolution?: string | null;
+    state: string;
+  };
+  editable: boolean;
+  transitions: string[];
+  history: { transition_key: string; at: string; actor_name: string | null }[];
+}
+
+const RESOLVING = ['regulariser', 'classer_sans_suite'];
+
+export default function AnomalyPage() {
+  const id = String(useParams<{ id: string }>().id);
+  const detail = useApiData<Detail>(`/anomalies/${id}`);
+  const [resolution, setResolution] = useState('');
+  const [message, setMessage] = useState<{ kind: 'error' | 'success'; text: string } | undefined>();
+
+  async function run(key: string): Promise<void> {
+    setMessage(undefined);
+    try {
+      await api(`/anomalies/${id}/transitions/${key}`, {
+        method: 'POST',
+        body: resolution === '' ? {} : { resolution },
+      });
+      setMessage({ kind: 'success', text: t('business.transitions.done') });
+      detail.reload();
+    } catch (caught) {
+      setMessage({ kind: 'error', text: errorText(caught) });
+    }
+  }
+
+  if (detail.error !== undefined) return <Message kind="error">{errorText(detail.error)}</Message>;
+  if (detail.data === undefined) return <Loading />;
+  const { anomaly, editable, transitions, history } = detail.data;
+  const needsResolution = transitions.some((key) => RESOLVING.includes(key));
+  const title = `${anomaly.dossier_label ?? ''} : ${anomaly.description ?? ''}`;
+  return (
+    <>
+      <title>{title}</title>
+      <PageHeading>{title}</PageHeading>
+      <p>
+        <Badge tone={anomaly.gravite === 'majeure' ? 'warn' : 'neutral'}>
+          {tDynamic('business.anomalies.gravites', anomaly.gravite ?? '', 'common.none')}
+        </Badge>{' '}
+        <Badge tone="ok">{tDynamic('business.states', anomaly.state, 'common.none')}</Badge>
+      </p>
+      <dl className="facts">
+        <dt>{t('business.anomalies.resolution')}</dt>
+        <dd>{anomaly.resolution ?? t('common.none')}</dd>
+      </dl>
+      {message === undefined ? null : <Message kind={message.kind}>{message.text}</Message>}
+      {editable ? (
+        <section className="panel" aria-labelledby="transitions">
+          <h2 id="transitions">{t('business.transitions.title')}</h2>
+          {transitions.length === 0 ? <p>{t('business.transitions.none')}</p> : null}
+          {needsResolution ? (
+            <TextField
+              label={t('business.anomalies.resolution')}
+              value={resolution}
+              onChange={(event) => setResolution(event.target.value)}
+            />
+          ) : null}
+          <ul className="actions">
+            {transitions.map((key) => (
+              <li key={key}>
+                <Button type="button" onClick={() => void run(key)}>
+                  {tDynamic('business.transitions', key, 'common.none')}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      <section aria-labelledby="history">
+        <h2 id="history">{t('business.history.title')}</h2>
+        <ul>
+          {history.map((row) => (
+            <li key={`${row.at}-${row.transition_key}`}>
+              {formatDateTime(row.at)} :{' '}
+              {tDynamic('business.transitions', row.transition_key, 'common.none')} (
+              {row.actor_name ?? t('common.none')})
+            </li>
+          ))}
+        </ul>
+      </section>
+    </>
+  );
+}

@@ -1,0 +1,10 @@
+import { Global, Module } from '@nestjs/common';
+import { AI_PORT } from './ai.port.js';
+import { AiService, createAiPort } from './ai.service.js';
+
+@Global()
+@Module({
+  providers: [{ provide: AI_PORT, useFactory: () => createAiPort() }, AiService],
+  exports: [AiService],
+})
+export class AiModule {}
