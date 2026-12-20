@@ -136,11 +136,7 @@ export class RecetteService implements OnModuleInit {
     if (latest === null) return 'NO_GENERATION';
     if (!latest.gate.allowed) return latest.gate.reason ?? 'NOT_APPROVED';
     const newest = rows[0];
-    if (
-      newest !== undefined &&
-      newest.generationId === latest.id &&
-      newest.revision === latest.gate.revision
-    ) {
+    if (newest !== undefined && newest.revision === latest.gate.revision) {
       return newest.status === 'open' ? 'ALREADY_OPEN' : 'UP_TO_DATE';
     }
     return null;
@@ -433,6 +429,8 @@ export class RecetteService implements OnModuleInit {
       const recette = await this.load(tx, recetteId);
       if (recette.status !== 'open')
         throw new AuthError('CONFLICT', { reason: 'RECETTE_NOT_OPEN' });
+      const latest = await this.generation.latestForRecette(tx);
+      if (latest === null) throw new AuthError('CONFLICT', { reason: 'NO_GENERATION' });
       const open = await tx
         .select()
         .from(appRecetteCorrections)
@@ -454,7 +452,7 @@ export class RecetteService implements OnModuleInit {
           ),
         );
       const byId = new Map(scenarios.map((s) => [s.id, s]));
-      return { recette, open, byId };
+      return { recette, open, byId, generationId: latest.id };
     });
     const lines = prepared.open.map((c) => {
       const scenario = prepared.byId.get(c.scenarioRowId);
@@ -470,7 +468,7 @@ export class RecetteService implements OnModuleInit {
     const generation = await this.generation.requestCorrection(
       ctx,
       userId,
-      prepared.recette.generationId,
+      prepared.generationId,
       message,
       body.capEur,
     );

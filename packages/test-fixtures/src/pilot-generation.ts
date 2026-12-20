@@ -1,4 +1,4 @@
-import { smallModel } from '@processia/model';
+import { appTestId, buildAppException, smallModel, type AppWorkflow } from '@processia/model';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -103,4 +103,42 @@ export function loadPilotGeneration(profile: PilotGenerationProfile = 'pilot'): 
  */
 export function pilotAppModelSnapshot(missionId: string): unknown {
   return { ...structuredClone(smallModel().model), missionId, version: 1 };
+}
+
+/**
+ * Modèle d'application de la recette (WP-37) : le petit modèle de WP-28, avec un second chemin
+ * (refus du dossier) et une exception manuelle, soit trois scénarios de recette. Instantané de la
+ * version 1 d'une mission, posé en base par les tests d'intégration et l'E2E.
+ */
+export function pilotRecetteModelSnapshot(missionId: string): unknown {
+  const { model, ids } = smallModel();
+  const workflow = model.elements[ids['workflow'] as string] as AppWorkflow;
+  const exception = buildAppException({
+    id: appTestId(),
+    key: 'pilote_bloque',
+    label: 'Dossier bloqué par le client',
+    workflowId: workflow.id,
+    trigger: { kind: 'manual' },
+    circuit: [
+      { label: 'Prévenir le chef de mission', roleId: ids['role'] as string, action: 'notify' },
+    ],
+    resumeStateKey: 'ouvert',
+    fromIds: workflow.fromIds,
+  });
+  const extended: AppWorkflow = {
+    ...workflow,
+    states: [...workflow.states, { key: 'refuse', label: 'Refusé', final: true }],
+    transitions: [
+      ...workflow.transitions,
+      {
+        key: 'refuser',
+        label: 'Refuser',
+        from: 'ouvert',
+        to: 'refuse',
+        roleIds: workflow.transitions[0]?.roleIds ?? [],
+      },
+    ],
+  };
+  const elements = { ...model.elements, [workflow.id]: extended, [exception.id]: exception };
+  return { ...structuredClone({ ...model, elements }), missionId, version: 1 };
 }
