@@ -30,6 +30,7 @@ import { endpoints } from '../lib/endpoints';
 import { errorMessage } from '../lib/errors';
 import { formatDateTime } from '../lib/format';
 import { scenarioHeading, stepText } from '../lib/recette-view';
+import { useMode } from '../lib/mode';
 import { useMission } from './mission-frame';
 
 type Loaded =
@@ -103,6 +104,7 @@ export function RecettePage() {
   const { canEdit } = useCollab();
   const isValidator = mission.myRole === 'validator';
   const narrow = useNarrowScreen();
+  const expert = useMode().mode === 'expert';
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   const [tab, setTab] = useState<string>(TAB.scenarios);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -155,11 +157,11 @@ export function RecettePage() {
     document.getElementById('recette-panel')?.focus();
   }, [focusPending]);
 
-  async function run<T>(action: () => Promise<T>, message: string): Promise<T | null> {
+  async function run<T>(action: () => Promise<T>, message: string | null): Promise<T | null> {
     setBusy(true);
     try {
       const result = await action();
-      showToast({ tone: 'success', title: message });
+      if (message !== null) showToast({ tone: 'success', title: message });
       await reload();
       return result;
     } catch (error) {
@@ -184,9 +186,7 @@ export function RecettePage() {
       <div className="stack-lg" data-testid="recette-locked">
         <h1>{t('recette.heading')}</h1>
         <p className="muted">{t('recette.intro')}</p>
-        <Notice tone="info" role="status">
-          {t('errors.PHASE_LOCKED')}
-        </Notice>
+        <Notice tone="info">{t('errors.PHASE_LOCKED')}</Notice>
       </div>
     );
   }
@@ -199,22 +199,27 @@ export function RecettePage() {
   const openCorrections = current?.corrections.filter((c) => c.status === 'open') ?? [];
   const pending =
     current === null ? 0 : current.counts.todo + current.counts.failed + current.counts.blocked;
+  // Version ouverte sur ce code sans correction en cours : l'état de la version suffit, pas d'avis.
+  const showGate =
+    overview !== null && (overview.createBlocker !== 'ALREADY_OPEN' || overview.correctionRunning);
 
   const panel =
     selected === null || current === null ? null : (
       <ScenarioPanel
-        key={`${selected.id}:${selected.status}:${selected.comment ?? ''}`}
+        key={selected.id}
         scenario={selected}
         entity={selected.definition.entityLabel}
         editable={canEdit && open}
+        expert={expert}
         busy={busy}
         onSave={async (status, comment) => {
+          // Confirmation en ligne dans le panneau : pas de notification pour chaque résultat.
           const done = await run(
             () =>
               endpoints.recordRecetteResult(missionId, current.id, selected.id, status, comment),
-            t('recette.result.saved'),
+            null,
           );
-          if (done !== null) setDialogOpen(false);
+          return done !== null;
         }}
       />
     );
@@ -227,9 +232,7 @@ export function RecettePage() {
             {t('recette.scenarios.heading')}
           </h2>
           {current.scenarios.length === 0 ? (
-            <Notice tone="info" role="status">
-              {t('recette.scenarios.empty')}
-            </Notice>
+            <Notice tone="info">{t('recette.scenarios.empty')}</Notice>
           ) : (
             <DataTable caption={t('recette.scenarios.heading')}>
               <thead>
@@ -480,9 +483,11 @@ export function RecettePage() {
           <thead>
             <tr>
               <th scope="col">{t('recette.versions.columns.version')}</th>
-              <th scope="col" className="recette-extra">
-                {t('recette.versions.columns.revision')}
-              </th>
+              {expert ? (
+                <th scope="col" className="recette-extra">
+                  {t('recette.versions.columns.revision')}
+                </th>
+              ) : null}
               <th scope="col">{t('recette.versions.columns.state')}</th>
               <th scope="col">{t('recette.versions.columns.results')}</th>
               <th scope="col" className="recette-extra">
@@ -494,7 +499,7 @@ export function RecettePage() {
             {overview.versions.map((version) => (
               <tr key={version.id} data-testid="recette-version-row">
                 <th scope="row">{version.version}</th>
-                <td className="mono recette-extra">{version.revision}</td>
+                {expert ? <td className="mono recette-extra">{version.revision}</td> : null}
                 <td>
                   <StatusBadge tone={RECETTE_TONES[version.status]}>
                     {t(`recette.status.${version.status}`)}
@@ -523,21 +528,19 @@ export function RecettePage() {
         <p className="muted">{t('recette.intro')}</p>
       </div>
 
-      {loaded.status === 'loading' ? <p role="status">{t('recette.loading')}</p> : null}
+      {loaded.status === 'loading' ? <p>{t('recette.loading')}</p> : null}
       {loaded.status === 'error' ? (
         <Notice tone="danger" role="alert">
           {loaded.message}
         </Notice>
       ) : null}
 
-      {overview !== null ? (
+      {overview !== null && showGate ? (
         <section className="stack-sm" aria-labelledby="recette-gate" data-testid="recette-gate">
           <h2 id="recette-gate">{t('recette.gate.heading')}</h2>
           {overview.canCreate ? (
             <>
-              <Notice tone="success" role="status">
-                {t('recette.gate.ready')}
-              </Notice>
+              <Notice tone="success">{t('recette.gate.ready')}</Notice>
               {canEdit ? (
                 <div className="row">
                   <Button
@@ -554,17 +557,11 @@ export function RecettePage() {
             </>
           ) : overview.createBlocker !== null ? (
             <>
-              <Notice
-                tone={
-                  overview.createBlocker === 'ALREADY_OPEN' ||
-                  overview.createBlocker === 'UP_TO_DATE'
-                    ? 'info'
-                    : 'warning'
-                }
-                role="status"
-              >
-                {t(`recette.gate.${overview.createBlocker}`)}
-              </Notice>
+              {overview.createBlocker === 'ALREADY_OPEN' ? null : (
+                <Notice tone={overview.createBlocker === 'UP_TO_DATE' ? 'info' : 'warning'}>
+                  {t(`recette.gate.${overview.createBlocker}`)}
+                </Notice>
+              )}
               {overview.correctionRunning ? (
                 <p className="muted small">{t('recette.gate.correctionRunning')}</p>
               ) : null}
@@ -597,22 +594,21 @@ export function RecettePage() {
             </StatusBadge>
           </h2>
           <p className="muted small">
-            {t('recette.currentSummary', {
-              revision: current.revision,
-              model: current.modelVersion,
-              status: t(`recette.status.${current.status}`),
-            })}
+            {t('recette.currentSummary', { model: current.modelVersion })}
+            {expert ? ` ${t('recette.currentRevision', { revision: current.revision })}` : ''}
           </p>
-          <Notice tone={current.envStatus === 'unavailable' ? 'warning' : 'info'} role="status">
-            {current.envStatus === 'simulated'
-              ? t('recette.envSimulated')
-              : current.envStatus === 'unavailable'
+          {open ? (
+            <Notice tone={current.envStatus === 'unavailable' ? 'warning' : 'info'}>
+              {current.envStatus === 'unavailable'
                 ? t('recette.envUnavailable')
-                : t('recette.envStopped')}
-          </Notice>
+                : t('recette.envSimulated')}
+            </Notice>
+          ) : null}
           {current.invalidScenarios > 0 ? (
-            <Notice tone="warning" role="status">
-              {t('recette.invalidScenarios', { count: current.invalidScenarios })}
+            <Notice tone="warning">
+              {current.invalidScenarios === 1
+                ? t('recette.invalidScenarios_one')
+                : t('recette.invalidScenarios_other', { count: current.invalidScenarios })}
             </Notice>
           ) : null}
           <p className="small" data-testid="recette-counts">
@@ -665,7 +661,9 @@ export function RecettePage() {
           <p className="muted small">{t('recette.close.intro')}</p>
           {pending > 0 ? (
             <p className="small" data-testid="recette-close-pending">
-              {t('recette.close.pending', { count: pending })}
+              {pending === 1
+                ? t('recette.close.pending_one')
+                : t('recette.close.pending_other', { count: pending })}
             </p>
           ) : null}
           <TextField
@@ -711,23 +709,28 @@ function ScenarioPanel({
   scenario,
   entity,
   editable,
+  expert,
   busy,
   onSave,
 }: {
   scenario: RecetteScenarioDto;
   entity: string;
   editable: boolean;
+  expert: boolean;
   busy: boolean;
-  onSave: (status: RecetteScenarioStatusDto, comment: string) => Promise<void>;
+  onSave: (status: RecetteScenarioStatusDto, comment: string) => Promise<boolean>;
 }) {
   const [status, setStatus] = useState<RecetteScenarioStatusDto>(scenario.status);
   const [comment, setComment] = useState(scenario.comment ?? '');
   const [invalid, setInvalid] = useState(false);
+  const [saved, setSaved] = useState(false);
   const needsComment = NEEDS_COMMENT.includes(status);
 
   return (
     <div className="stack-sm" data-testid="recette-scenario-panel">
-      <p className="muted small">{t('recette.scenarios.marker', { id: scenario.scenarioId })}</p>
+      {expert ? (
+        <p className="muted small">{t('recette.scenarios.marker', { id: scenario.scenarioId })}</p>
+      ) : null}
       {scenario.previousStatus !== null ? (
         <p className="small" data-testid="recette-previous">
           {t('recette.scenarios.previous', {
@@ -741,7 +744,6 @@ function ScenarioPanel({
           <li key={`${step.kind}-${String(index)}`}>{stepText(step, entity)}</li>
         ))}
       </ol>
-      <h3 className="h5">{t('recette.result.heading')}</h3>
       {editable ? (
         <div className="stack-sm">
           <Select
@@ -751,6 +753,7 @@ function ScenarioPanel({
             onChange={(value) => {
               setStatus(value as RecetteScenarioStatusDto);
               setInvalid(false);
+              setSaved(false);
             }}
             placeholder={t('recette.result.state')}
           />
@@ -762,6 +765,7 @@ function ScenarioPanel({
             onChange={(value) => {
               setComment(value);
               setInvalid(false);
+              setSaved(false);
             }}
             isInvalid={invalid}
             errorMessage={invalid ? t('recette.result.commentRequired') : undefined}
@@ -775,15 +779,20 @@ function ScenarioPanel({
                   setInvalid(true);
                   return;
                 }
-                void onSave(status, comment.trim());
+                void onSave(status, comment.trim()).then(setSaved);
               }}
             >
               {t('recette.result.save')}
             </Button>
+            {/* Zone live propre au panneau : présente avant le message, qui s'y inscrit. */}
+            <p className="small" role="status" data-testid="recette-saved">
+              {saved ? t('recette.result.saved') : ''}
+            </p>
           </div>
         </div>
       ) : (
         <>
+          <h3 className="h5">{t('recette.result.heading')}</h3>
           <p>
             <ResultBadge status={scenario.status} />
           </p>

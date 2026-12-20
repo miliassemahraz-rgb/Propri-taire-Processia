@@ -2809,7 +2809,8 @@
     "locked": "La recette s’ouvre avec la phase de génération.",
     "envSimulated": "Environnement de recette simulé : l’application n’est pas démarrée ici, vous déroulez les scénarios et notez les résultats sur la page. Le démarrage réel dans le bac à sable exige des images construites (décision à prendre).",
     "envUnavailable": "Environnement de recette non disponible : les images de l’application ne sont pas encore construites par le bac à sable. Les scénarios, les données et les comptes de test restent consultables.",
-    "invalidScenarios": "Scénario(s) illisible(s) non affiché(s) dans cette version : {{count}}. Signalez-le à l’équipe Processia.",
+    "invalidScenarios_one": "Un scénario de cette version est illisible et n’est pas affiché. Signalez-le à l’équipe Processia.",
+    "invalidScenarios_other": "{count} scénarios de cette version sont illisibles et ne sont pas affichés. Signalez-le à l’équipe Processia.",
     "envStopped": "Environnement arrêté : cette version est terminée.",
     "gate": {
       "heading": "Version de recette",
@@ -2826,7 +2827,8 @@
     "create": "Ouvrir la version {version} de la recette",
     "created": "Version de recette ouverte.",
     "currentHeading": "Version {version}",
-    "currentSummary": "Code {revision}, modèle de l’application v{model}. État : {status}.",
+    "currentSummary": "Modèle de l’application v{model}.",
+    "currentRevision": "Code {revision}.",
     "status": {
       "open": "Ouverte",
       "closed": "Close",
@@ -2968,7 +2970,8 @@
     "close": {
       "heading": "Clôture de la recette",
       "intro": "La recette est close quand tous les scénarios sont réussis ou acceptés avec réserve. La clôture arrête l’environnement.",
-      "pending": "Il reste {count} scénario(s) à dérouler, en échec ou bloqués.",
+      "pending_one": "Il reste 1 scénario à dérouler, en échec ou bloqué.",
+      "pending_other": "Il reste {count} scénarios à dérouler, en échec ou bloqués.",
       "comment": "Commentaire de clôture (facultatif)",
       "action": "Clore la recette",
       "closed": "Recette close.",

@@ -1397,6 +1397,14 @@ p {
   .recette-list .pr-table td {
     padding: 10px 8px;
   }
+  /* « Accepté avec réserve » passe à la ligne au lieu d'élargir la colonne ; bouton plus étroit. */
+  .recette-list .pr-badge {
+    white-space: normal;
+    text-align: center;
+  }
+  .recette-list .pr-button {
+    padding: 0 12px;
+  }
 }
 
 /* Maquettes (WP-30) : cadre isolé, jamais plus large que la page. */

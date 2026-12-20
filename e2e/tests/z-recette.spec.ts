@@ -43,7 +43,9 @@ async function record(page: Page, index: number, status: string, comment?: strin
   if (comment !== undefined)
     await panel.getByRole('textbox', { name: /Commentaire/ }).fill(comment);
   await panel.getByTestId('recette-result-save').click();
-  await expect(page.getByText('Résultat enregistré.').first()).toBeVisible();
+  // Confirmation en ligne dans le panneau, sans notification qui s'empile.
+  await expect(panel.getByTestId('recette-saved')).toHaveText('Résultat enregistré.');
+  await expect(page.getByText('Résultat enregistré.')).toHaveCount(1);
 }
 
 test.describe('Recette', () => {
@@ -139,10 +141,17 @@ test.describe('Recette', () => {
     await expect(page.getByTestId('recette-scenario-row')).toHaveCount(3);
     await expect(page.getByTestId('recette-counts')).toContainText('3 à dérouler sur 3');
 
-    // Étapes lisibles du premier scénario, avec l'identifiant du test automatisé.
+    // Mode Simple : ni identifiant de test ni empreinte du code ; mode Expert : les deux.
     await page.getByTestId('recette-scenario-view').first().click();
     const panel = page.getByTestId('recette-scenario-panel');
+    await expect(panel).not.toContainText('cycle:clore');
+    await expect(panel).not.toContainText('Identifiant de test automatisé');
+    await expect(page.getByTestId('recette-current')).not.toContainText(/Code [0-9a-f]{6}/);
+    await page.getByText('Expert', { exact: true }).click();
     await expect(panel).toContainText('cycle:clore');
+    await expect(page.getByTestId('recette-current')).toContainText(/Code [0-9a-f]{6}/);
+    await page.getByText('Simple', { exact: true }).click();
+    await expect(panel).not.toContainText('cycle:clore');
     await expect(page.getByTestId('recette-steps').locator('li')).toHaveCount(3);
     await expect(page.getByTestId('recette-steps')).toContainText('passe de « Ouvert » à « Clos »');
     await expectNoSeriousViolations(page);
@@ -219,6 +228,16 @@ test.describe('Recette', () => {
     await page.getByTestId('recette-create').click();
     await expect(page.getByTestId('recette-current')).toContainText('Version 2');
     await expect(page.getByTestId('recette-counts')).toContainText('3 à dérouler sur 3');
+    // La notification d'ouverture ne masque jamais le bouton de clôture.
+    await expect(page.getByText('Version de recette ouverte.')).toBeVisible();
+    const closeButton = page.getByTestId('recette-close-action');
+    await closeButton.scrollIntoViewIfNeeded();
+    const covered = await closeButton.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return !(top === el || el.contains(top));
+    });
+    expect(covered).toBe(false);
     await page.getByTestId('recette-scenario-view').nth(1).click();
     await expect(page.getByTestId('recette-previous')).toContainText('Échec');
 
@@ -238,6 +257,9 @@ test.describe('Recette', () => {
     await expect(page.getByTestId('recette-closed')).toContainText('Recette close le');
     await expect(page.getByTestId('recette-current')).toContainText('Close');
     await expect(page.getByTestId('recette-gate')).toContainText('déjà été recetté');
+    // Un seul avis d'état : le badge à côté de la version, l'avis « déjà recetté », pas d'écho.
+    await expect(page.getByTestId('recette-current')).not.toContainText('Environnement arrêté');
+    await expect(page.getByTestId('recette-current')).not.toContainText('État :');
     await expectNoSeriousViolations(page);
     await context.close();
   });
@@ -252,6 +274,12 @@ test.describe('Recette', () => {
     await expect(page.getByTestId('recette-current')).toBeVisible();
     await noHorizontalScroll(page);
     await expectNoSeriousViolations(page);
+    // « Dérouler » du premier scénario est entièrement visible dans la fenêtre.
+    const view = page.getByTestId('recette-scenario-view').first();
+    const box = await view.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(375);
     await page.getByTestId('recette-scenario-view').first().click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await expect(page.getByTestId('recette-steps')).toBeVisible();
@@ -260,6 +288,12 @@ test.describe('Recette', () => {
     await page.keyboard.press('Escape');
     for (const name of ['Comptes de test', 'Données fictives', 'Versions']) {
       await page.getByRole('tab', { name }).click();
+      if (name !== 'Versions') {
+        // Le tableau défile dans son cadre : cadre focusable (clavier) et nommé.
+        const frame = page.locator('.pr-table-wrap[role="region"]').first();
+        await expect(frame).toHaveAttribute('tabindex', '0');
+        await expect(frame).toHaveAttribute('aria-label', /\S/);
+      }
       await noHorizontalScroll(page);
       await expectNoSeriousViolations(page);
     }
