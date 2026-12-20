@@ -24,8 +24,9 @@ import {
   statSync,
   writeFileSync,
   cpSync,
+  mkdtempSync,
 } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as prettier from 'prettier';
 
@@ -33,6 +34,10 @@ const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const SKELETON = join(ROOT, 'templates/app-skeleton');
 const GENERATION = join(ROOT, 'packages/test-fixtures/generation');
 const SKIP = new Set(['node_modules', '.next', 'dist', '.git']);
+/** Fichier déposé par `replay` : seul un dossier qui le porte (ou vide) peut être réécrit. */
+const MARKER = '.recording-replay';
+/** Produits locaux d'un arbre rejoué qui n'appartiennent à aucun enregistrement. */
+const LOCAL = new Set([MARKER, '.env', 'test-results', 'playwright-report', '.turbo']);
 
 const dirOf = (profile) => join(GENERATION, profile);
 const readSpec = (profile) => JSON.parse(readFileSync(join(dirOf(profile), 'spec.json'), 'utf8'));
@@ -55,8 +60,30 @@ function walk(dir, visit, base = dir) {
 }
 
 /** Écrit l'arbre du squelette, puis applique les tâches (jusqu'à `upto` inclus). */
+export function guardDestination(dest) {
+  const target = resolve(dest);
+  for (const path of [ROOT, process.cwd()].map((p) => resolve(p))) {
+    if (path === target || path.startsWith(target + sep) || target === resolve('/')) {
+      throw new Error(
+        `${target} : dossier refusé (racine du dépôt, dossier courant ou l'un de leurs parents)`,
+      );
+    }
+  }
+  if (existsSync(target)) {
+    if (!statSync(target).isDirectory()) throw new Error(`${target} n'est pas un dossier`);
+    if (readdirSync(target).length > 0 && !existsSync(join(target, MARKER))) {
+      throw new Error(
+        `${target} : dossier non vide qui ne vient pas d'un rejeu précédent (pas de fichier ${MARKER}) ; choisir un dossier vide ou inexistant`,
+      );
+    }
+  }
+}
+
 export function replay(profile, dest, upto) {
+  guardDestination(dest);
   rmSync(dest, { recursive: true, force: true });
+  mkdirSync(dest, { recursive: true });
+  writeFileSync(join(dest, MARKER), `rejeu de ${profile}\n`);
   walk(SKELETON, (full, rel) => {
     mkdirSync(dirname(join(dest, rel)), { recursive: true });
     cpSync(full, join(dest, rel));
@@ -149,11 +176,14 @@ async function formatted(profile) {
 
 /** Les opérations `replace` doivent s'appliquer au squelette et aux tâches précédentes. */
 function verify(profile) {
-  const scratch = join(process.env.TMPDIR ?? '/tmp', `recording-verify-${process.pid}`);
+  const scratch = join(
+    mkdtempSync(join(process.env.TMPDIR ?? '/tmp', 'recording-verify-')),
+    'tree',
+  );
   try {
     replay(profile, scratch);
   } finally {
-    rmSync(scratch, { recursive: true, force: true });
+    rmSync(dirname(scratch), { recursive: true, force: true });
   }
 }
 
@@ -198,17 +228,36 @@ async function main() {
     replay(profile, dest, rest.includes('--upto') ? upto : undefined);
     console.info(`arbre écrit dans ${dest}`);
   } else if (command === 'copyback') {
-    let changed = 0;
-    for (const [path, fixture] of writes(profile)) {
-      const source = join(dest, path);
-      if (!existsSync(source)) continue;
-      const next = readFileSync(source, 'utf8');
-      if (readFileSync(fixture, 'utf8') !== next) {
-        writeFileSync(fixture, next);
-        changed += 1;
+    // Compare l'arbre entier à un rejeu frais : tout fichier modifié doit avoir un fixture ici.
+    const fresh = join(
+      mkdtempSync(join(process.env.TMPDIR ?? '/tmp', 'recording-copyback-')),
+      'tree',
+    );
+    try {
+      replay(profile, fresh);
+      const own = writes(profile);
+      const differs = [];
+      walk(dest, (full, rel) => {
+        if (rel.split(sep).some((part) => LOCAL.has(part))) return;
+        const reference = join(fresh, rel);
+        if (
+          !existsSync(reference) ||
+          readFileSync(reference, 'utf8') !== readFileSync(full, 'utf8')
+        )
+          differs.push(rel.split(sep).join('/'));
+      });
+      const orphan = differs.filter((rel) => !own.has(rel));
+      if (orphan.length > 0) {
+        console.error(
+          `Fichiers modifiés sans fixture dans le profil ${profile} (hérités du profil étendu, du squelette, d'une opération replace, ou nouveaux) :\n  ${orphan.join('\n  ')}\nAjouter une opération \`write\` à une tâche de la spec, ou annuler la modification. Rien n'a été copié.`,
+        );
+        process.exit(1);
       }
+      for (const rel of differs) writeFileSync(own.get(rel), readFileSync(join(dest, rel), 'utf8'));
+      console.info(`${differs.length} fixture(s) mis à jour`);
+    } finally {
+      rmSync(dirname(fresh), { recursive: true, force: true });
     }
-    console.info(`${changed} fixture(s) mis à jour`);
   } else {
     console.error(`commande inconnue : ${command}`);
     process.exit(2);
