@@ -11,6 +11,7 @@ blob-report/
 .env
 .env.*
 !.env.example
+!.env.example.fixture
 .DS_Store
 *.log
 
