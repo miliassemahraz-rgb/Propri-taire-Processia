@@ -610,6 +610,11 @@ export function RecettePage() {
                 ? t('recette.envUnavailable')
                 : t('recette.envStopped')}
           </Notice>
+          {current.invalidScenarios > 0 ? (
+            <Notice tone="warning" role="status">
+              {t('recette.invalidScenarios', { count: current.invalidScenarios })}
+            </Notice>
+          ) : null}
           <p className="small" data-testid="recette-counts">
             {t('recette.counts', {
               passed: current.counts.passed,

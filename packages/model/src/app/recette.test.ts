@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildRecetteScenarios,
+  buildRecetteScenariosReport,
+  TestdataContentSchema,
   buildTestdataInput,
   normalizeTestdata,
   RecetteScenarioDefSchema,
@@ -8,6 +10,9 @@ import {
 } from './recette.js';
 import { enumerateProcessScenarios } from './ops/scenarios.js';
 import { smallModel } from './testing/small-model.js';
+import { appTestId, buildAppException } from './testing/factories.js';
+import type { AppModel } from './schema/app-model.js';
+import type { AppWorkflow } from './schema/elements.js';
 
 describe('buildRecetteScenarios', () => {
   const { model } = smallModel();
@@ -72,5 +77,71 @@ describe('données fictives', () => {
     expect(datasets).toHaveLength(input.entities.length);
     expect(datasets[0]?.records[0]?.values).not.toHaveProperty('inconnu');
     for (const dataset of datasets) expect(dataset.records.length).toBeGreaterThan(0);
+  });
+});
+
+describe('buildRecetteScenarios : définitions valides à la construction', () => {
+  const base = smallModel();
+
+  const withException = (over: { workflowId: string; label?: string }): AppModel => {
+    const exception = buildAppException({
+      id: appTestId(),
+      key: 'sans_circuit',
+      label: over.label ?? 'Exception',
+      workflowId: over.workflowId,
+      trigger: { kind: 'manual' },
+      circuit: [{ label: 'Prévenir', roleId: base.ids['role'] as string, action: 'notify' }],
+      fromIds: [],
+    });
+    const model = structuredClone(base.model);
+    model.elements[exception.id] = exception;
+    return model;
+  };
+
+  it('donne un objet de repli à une exception dont le circuit est inconnu', () => {
+    const model = withException({ workflowId: appTestId() });
+    const { scenarios, rejected } = buildRecetteScenariosReport(model);
+    const orphan = scenarios.find((s) => s.scenarioId === 'exception:sans_circuit');
+    expect(rejected).toEqual([]);
+    expect(orphan?.entityLabel.length).toBeGreaterThan(0);
+    for (const scenario of scenarios) RecetteScenarioDefSchema.parse(scenario);
+  });
+
+  it('coupe les libellés trop longs aux limites du schéma de lecture', () => {
+    const model = withException({ workflowId: appTestId(), label: 'x'.repeat(400) });
+    const workflow = Object.values(model.elements).find(
+      (e): e is AppWorkflow => e.kind === 'app_workflow',
+    ) as AppWorkflow;
+    workflow.label = 'y'.repeat(450);
+    const { scenarios } = buildRecetteScenariosReport(model);
+    expect(scenarios.length).toBeGreaterThan(0);
+    for (const scenario of scenarios) {
+      expect(scenario.workflowLabel.length).toBeLessThanOrEqual(300);
+      RecetteScenarioDefSchema.parse(scenario);
+    }
+  });
+
+  it('écarte et signale une définition irrécupérable au lieu de la stocker', () => {
+    const model = structuredClone(base.model);
+    const workflow = Object.values(model.elements).find(
+      (e): e is AppWorkflow => e.kind === 'app_workflow',
+    ) as AppWorkflow;
+    workflow.key = 'z'.repeat(320);
+    const { scenarios, rejected } = buildRecetteScenariosReport(model);
+    expect(rejected.length).toBeGreaterThan(0);
+    for (const scenario of scenarios) RecetteScenarioDefSchema.parse(scenario);
+  });
+});
+
+describe('modèle sans objet', () => {
+  it('ne décrit aucun objet : le pipeline testdata n’a rien à produire', () => {
+    const model = structuredClone(smallModel().model);
+    for (const [id, element] of Object.entries(model.elements)) {
+      if (element.kind === 'app_entity') delete model.elements[id];
+    }
+    const input = buildTestdataInput(model, 'Application');
+    expect(input.entities).toEqual([]);
+    expect(normalizeTestdata(undefined, input)).toEqual([]);
+    expect(TestdataContentSchema.safeParse({ datasets: [] }).success).toBe(false);
   });
 });

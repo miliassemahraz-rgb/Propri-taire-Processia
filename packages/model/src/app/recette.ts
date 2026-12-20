@@ -160,6 +160,62 @@ function exceptionSteps(
  * n'apparaît pas).
  */
 export function buildRecetteScenarios(model: AppModel): RecetteScenarioDef[] {
+  return buildRecetteScenariosReport(model).scenarios;
+}
+
+const cut = (value: string, max: number): string =>
+  value.length > max ? value.slice(0, max) : value;
+
+function fitStep(step: RecetteStep): RecetteStep {
+  const fit = (value: string | undefined, max: number): string | undefined =>
+    value === undefined ? undefined : cut(value, max);
+  const out: RecetteStep = { ...step, roles: step.roles.slice(0, 10).map((r) => cut(r, 300)) };
+  for (const key of ['label', 'fromLabel', 'toLabel', 'stateLabel'] as const) {
+    const value = fit(step[key], 300);
+    if (value === undefined || value === '') delete out[key];
+    else out[key] = value;
+  }
+  const condition = fit(step.condition, 500);
+  if (condition === undefined) delete out.condition;
+  else out.condition = condition;
+  const detail = fit(step.detail, 300);
+  if (detail === undefined) delete out.detail;
+  else out.detail = detail;
+  const action = fit(step.action, 40);
+  if (action === undefined) delete out.action;
+  else out.action = action;
+  return out;
+}
+
+/**
+ * Ramène une définition aux limites de `RecetteScenarioDefSchema` (libellés coupés, objet de repli
+ * quand le circuit n'a pas d'objet) puis la valide. `undefined` si elle reste invalide : elle est
+ * alors écartée et signalée par `buildRecetteScenariosReport`, jamais stockée.
+ */
+export function fitScenarioDef(def: RecetteScenarioDef): RecetteScenarioDef | undefined {
+  const entityLabel = [def.entityLabel, def.workflowLabel, def.workflowCode].find(
+    (candidate) => candidate !== '',
+  );
+  const candidate: RecetteScenarioDef = {
+    ...def,
+    workflowCode: cut(def.workflowCode, 40),
+    workflowLabel: cut(def.workflowLabel, 300),
+    entityLabel: cut(entityLabel ?? def.scenarioId, 300),
+    steps: def.steps.slice(0, 80).map(fitStep),
+    roles: def.roles.slice(0, 20).map((r) => cut(r, 300)),
+  };
+  if (def.exceptionLabel !== undefined) candidate.exceptionLabel = cut(def.exceptionLabel, 300);
+  const parsed = RecetteScenarioDefSchema.safeParse(candidate);
+  return parsed.success ? parsed.data : undefined;
+}
+
+export interface RecetteScenariosReport {
+  scenarios: RecetteScenarioDef[];
+  /** Identifiants des scénarios du modèle qui n'ont pu être mis en forme (définition invalide). */
+  rejected: string[];
+}
+
+export function buildRecetteScenariosReport(model: AppModel): RecetteScenariosReport {
   const out: RecetteScenarioDef[] = [];
   const workflows = new Map<string, AppWorkflow>();
   for (const element of Object.values(model.elements)) {
@@ -202,7 +258,14 @@ export function buildRecetteScenarios(model: AppModel): RecetteScenarioDef[] {
       roles: unique(steps.flatMap((step) => step.roles)),
     });
   }
-  return out;
+  const scenarios: RecetteScenarioDef[] = [];
+  const rejected: string[] = [];
+  for (const def of out) {
+    const fitted = fitScenarioDef(def);
+    if (fitted === undefined) rejected.push(def.scenarioId);
+    else scenarios.push(fitted);
+  }
+  return { scenarios, rejected };
 }
 
 // ---------------------------------------------------------------------- comptes de test

@@ -186,6 +186,61 @@ describe('recette de l’application générée (WP-37)', () => {
     });
   });
 
+  it('une correction restée « en cours » sans nouvelle version revient à ouverte et peut être renvoyée', async () => {
+    const statuses = async (): Promise<string[]> =>
+      ((await consultant.call('GET', `${rec}/${v1.id}`)).body as RecetteDetailDto).corrections.map(
+        (c) => c.status,
+      );
+    expect(await statuses()).toEqual(['dismissed', 'open']);
+
+    // Révision approuvée identique à celle de la recette : la correction n'a rien changé.
+    await admin.query(
+      `update app_recette_corrections set status = 'in_progress' where recette_id = $1 and status = 'open'`,
+      [v1.id],
+    );
+    expect(await statuses()).toEqual(['dismissed', 'open']);
+
+    // La génération de correction a échoué : même retour à ouverte, et le renvoi reste possible.
+    await admin.query(`update app_generations set status = 'failed' where id = $1`, [generationId]);
+    await admin.query(
+      `update app_recette_corrections set status = 'in_progress' where recette_id = $1 and status = 'open'`,
+      [v1.id],
+    );
+    expect(await statuses()).toEqual(['dismissed', 'open']);
+
+    // Demande refusée par la génération : les corrections n'ont pas été marquées en cours.
+    const refused = await consultant.call('POST', `${rec}/${v1.id}/corrections`, {});
+    expect(refused.status).toBe(409);
+    expect(await statuses()).toEqual(['dismissed', 'open']);
+    await admin.query(`update app_generations set status = 'completed' where id = $1`, [
+      generationId,
+    ]);
+  });
+
+  it('une définition de scénario illisible est écartée et signalée, sans casser la page', async () => {
+    const target = v1.scenarios[2];
+    expect(target).toBeDefined();
+    const before = ((await consultant.call('GET', `${rec}/${v1.id}`)).body as RecetteDetailDto)
+      .scenarios.length;
+    await admin.query(
+      `update app_recette_scenarios set definition = jsonb_set(definition, '{entityLabel}', '""') where id = $1`,
+      [target?.id],
+    );
+    const res = await consultant.call('GET', `${rec}/${v1.id}`);
+    expect(res.status).toBe(200);
+    const detail = res.body as RecetteDetailDto;
+    expect(detail.invalidScenarios).toBe(1);
+    expect(detail.scenarios).toHaveLength(before - 1);
+    expect((await consultant.call('GET', rec)).status).toBe(200);
+    await admin.query(
+      `update app_recette_scenarios set definition = jsonb_set(definition, '{entityLabel}', '"Dossier"') where id = $1`,
+      [target?.id],
+    );
+    expect(
+      ((await consultant.call('GET', `${rec}/${v1.id}`)).body as RecetteDetailDto).invalidScenarios,
+    ).toBe(0);
+  });
+
   it('la correction passe par la génération ; la nouvelle révision approuvée donne la version 2', async () => {
     const handled = await consultant.call('POST', `${rec}/${v1.id}/corrections`, {
       message: 'Joindre la pièce à la relance.',
@@ -229,13 +284,19 @@ describe('recette de l’application générée (WP-37)', () => {
       ).status,
     ).toBe(409);
 
-    // Tous réussis, dont un accepté avec réserve : la recette se clôt.
+    // Tous réussis, dont un accepté avec réserve : la recette peut se clore.
+    const url2 = (id: string) => `${rec}/${v2.id}/scenarios/${id}`;
+    const reserve = {
+      status: 'accepted_with_reserve',
+      comment: 'Libellé du bouton à revoir, accepté par le PO.',
+    };
     let last = v2;
     for (const [index, scenario] of v2.scenarios.entries()) {
-      const res = await consultant.call('PUT', `${rec}/${v2.id}/scenarios/${scenario.id}`, {
-        status: index === 0 ? 'accepted_with_reserve' : 'passed',
-        ...(index === 0 ? { comment: 'Libellé du bouton à revoir, accepté par le PO.' } : {}),
-      });
+      const res = await consultant.call(
+        'PUT',
+        url2(scenario.id),
+        index === 0 ? reserve : { status: 'passed' },
+      );
       expect(res.status).toBe(200);
       last = res.body as RecetteDetailDto;
     }
@@ -244,14 +305,45 @@ describe('recette de l’application générée (WP-37)', () => {
       failed: 0,
       acceptedWithReserve: 1,
     });
-    const closed = await consultant.call('POST', `${rec}/${v2.id}/close`, {
-      comment: 'Recette du pilote terminée.',
-    });
-    expect(closed.status).toBe(201);
+
+    // Clôture et nouvel échec en même temps : jamais de recette close avec un scénario en échec.
+    const [first] = v2.scenarios;
+    const [closeRes, failRes] = await Promise.all([
+      consultant.call('POST', `${rec}/${v2.id}/close`, { comment: 'Recette du pilote terminée.' }),
+      consultant.call('PUT', url2(first?.id ?? ''), {
+        status: 'failed',
+        comment: 'Régression de dernière minute.',
+      }),
+    ]);
+    const raced = (await consultant.call('GET', `${rec}/${v2.id}`)).body as RecetteDetailDto;
+    if (raced.status === 'closed') {
+      expect(closeRes.status).toBe(201);
+      expect(failRes.status).toBe(409);
+      expect(raced.counts.failed).toBe(0);
+    } else {
+      expect(closeRes.status).toBe(409);
+      expect(failRes.status).toBe(200);
+      expect(raced.counts.failed).toBe(1);
+      expect((await consultant.call('PUT', url2(first?.id ?? ''), reserve)).status).toBe(200);
+      expect(
+        (
+          await consultant.call('POST', `${rec}/${v2.id}/close`, {
+            comment: 'Recette du pilote terminée.',
+          })
+        ).status,
+      ).toBe(201);
+    }
+    const closed = { body: (await consultant.call('GET', `${rec}/${v2.id}`)).body };
     expect(closed.body as RecetteDetailDto).toMatchObject({
       status: 'closed',
       envStatus: 'stopped',
       closureComment: 'Recette du pilote terminée.',
+    });
+    // Après la clôture, plus aucun résultat ne s'enregistre.
+    const late = await consultant.call('PUT', url2(first?.id ?? ''), { status: 'passed' });
+    expect(late.status).toBe(409);
+    expect((late.body as { details?: unknown }).details).toMatchObject({
+      reason: 'RECETTE_NOT_OPEN',
     });
     expect((await consultant.call('POST', `${rec}/${v2.id}/close`, {})).status).toBe(409);
     // Rien de nouveau à recetter sur la même révision.

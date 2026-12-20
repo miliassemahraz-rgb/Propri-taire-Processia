@@ -2809,6 +2809,7 @@
     "locked": "La recette s’ouvre avec la phase de génération.",
     "envSimulated": "Environnement de recette simulé : l’application n’est pas démarrée ici, vous déroulez les scénarios et notez les résultats sur la page. Le démarrage réel dans le bac à sable exige des images construites (décision à prendre).",
     "envUnavailable": "Environnement de recette non disponible : les images de l’application ne sont pas encore construites par le bac à sable. Les scénarios, les données et les comptes de test restent consultables.",
+    "invalidScenarios": "Scénario(s) illisible(s) non affiché(s) dans cette version : {{count}}. Signalez-le à l’équipe Processia.",
     "envStopped": "Environnement arrêté : cette version est terminée.",
     "gate": {
       "heading": "Version de recette",

@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { testdataPipeline, type FakeScenario } from '@processia/ai';
 import type { Env } from '@processia/config/env';
 import {
@@ -25,7 +25,7 @@ import {
 } from '@processia/db';
 import {
   RecetteScenarioDefSchema,
-  buildRecetteScenarios,
+  buildRecetteScenariosReport,
   buildTestdataInput,
   mockupBranding,
   normalizeTestdata,
@@ -87,6 +87,8 @@ export function isRecetteComplete(counts: RecetteCountsDto): boolean {
  */
 @Injectable()
 export class RecetteService implements OnModuleInit {
+  private readonly logger = new Logger(RecetteService.name);
+
   constructor(
     @Inject(ENV) private readonly env: Env,
     @Inject(AiService) private readonly ai: AiService,
@@ -102,10 +104,56 @@ export class RecetteService implements OnModuleInit {
     }
   }
 
+  private async lockRecette(tx: MissionTx, missionId: string): Promise<void> {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`${missionId}:recette`}, 0))`,
+    );
+  }
+
+  /**
+   * Remet à `open` les corrections `in_progress` que la génération n'a pas menées à une nouvelle
+   * version : la génération de correction a échoué, ou la révision approuvée est celle de la
+   * recette (rien n'a changé). Elles peuvent alors être renvoyées.
+   */
+  private async reconcileCorrections(tx: MissionTx, missionId: string): Promise<void> {
+    const pending = await tx
+      .select({
+        id: appRecetteCorrections.id,
+        recetteId: appRecetteCorrections.recetteId,
+        revision: appRecettes.revision,
+      })
+      .from(appRecetteCorrections)
+      .innerJoin(appRecettes, eq(appRecettes.id, appRecetteCorrections.recetteId))
+      .where(and(eq(appRecetteCorrections.status, 'in_progress'), eq(appRecettes.status, 'open')));
+    if (pending.length === 0) return;
+    const latest = await this.generation.latestForRecette(tx);
+    if (latest === null || latest.active) return;
+    const stale = pending.filter(
+      (row) =>
+        latest.status !== 'completed' ||
+        (latest.gate.allowed && latest.gate.revision === row.revision),
+    );
+    if (stale.length === 0) return;
+    await this.lockRecette(tx, missionId);
+    await tx
+      .update(appRecetteCorrections)
+      .set({ status: 'open', handledBy: null, handledAt: null })
+      .where(
+        and(
+          inArray(
+            appRecetteCorrections.id,
+            stale.map((row) => row.id),
+          ),
+          eq(appRecetteCorrections.status, 'in_progress'),
+        ),
+      );
+  }
+
   // ------------------------------------------------------------------ lecture
 
   async overview(ctx: MissionContext): Promise<RecetteOverviewDto> {
     return ctx.run(async (tx) => {
+      await this.reconcileCorrections(tx, ctx.missionId);
       const latest = await this.generation.latestForRecette(tx);
       const rows = await tx.select().from(appRecettes).orderBy(desc(appRecettes.version));
       const open = rows.find((row) => row.status === 'open');
@@ -126,7 +174,10 @@ export class RecetteService implements OnModuleInit {
   }
 
   async get(ctx: MissionContext, recetteId: string): Promise<RecetteDetailDto> {
-    return ctx.run(async (tx) => this.detail(tx, ctx.missionId, await this.load(tx, recetteId)));
+    return ctx.run(async (tx) => {
+      await this.reconcileCorrections(tx, ctx.missionId);
+      return this.detail(tx, ctx.missionId, await this.load(tx, recetteId));
+    });
   }
 
   private createBlocker(
@@ -210,23 +261,35 @@ export class RecetteService implements OnModuleInit {
     }
     const model = await this.apps.loadModel(tx, missionId, row.modelVersion);
 
-    const scenarioDtos: RecetteScenarioDto[] = scenarios.map((s) => {
+    const scenarioDtos: RecetteScenarioDto[] = [];
+    let invalidScenarios = 0;
+    for (const s of scenarios) {
+      const definition = parseDefinition(s);
+      if (definition === undefined) {
+        invalidScenarios += 1;
+        continue;
+      }
       const open = corrections.find(
         (c) => c.scenarioRowId === s.id && (c.status === 'open' || c.status === 'in_progress'),
       );
-      return {
+      scenarioDtos.push({
         id: s.id,
         seq: s.seq,
         scenarioId: s.scenarioId,
         kind: s.kind as RecetteScenarioDto['kind'],
-        definition: parseDefinition(s),
+        definition,
         status: isStatus(s.status) ? s.status : 'todo',
         comment: s.comment,
         decidedAt: s.decidedAt?.toISOString() ?? null,
         previousStatus: previousStatuses.get(s.scenarioId) ?? null,
         correctionId: open?.id ?? null,
-      };
-    });
+      });
+    }
+    if (invalidScenarios > 0) {
+      this.logger.warn(
+        `Recette ${row.id} : ${String(invalidScenarios)} scénario(s) à définition illisible écarté(s).`,
+      );
+    }
     const titleOf = new Map(
       scenarioDtos.map((s) => [s.id, scenarioTitle(s.definition, s.scenarioId)]),
     );
@@ -237,6 +300,7 @@ export class RecetteService implements OnModuleInit {
         password: recettePassword(this.env.MASTER_KEY, row.id, account.roleCode),
       })),
       scenarios: scenarioDtos,
+      invalidScenarios,
       datasets: datasetsDto(row.datasets, model),
       corrections: corrections.map((c: CorrectionRow): RecetteCorrectionDto => ({
         id: c.id,
@@ -279,15 +343,22 @@ export class RecetteService implements OnModuleInit {
       };
     });
     const input = buildTestdataInput(prepared.model, mockupBranding(prepared.model).appName);
-    const run = await this.ai.run(testdataPipeline, input, { missionId: ctx.missionId, userId });
-    const datasets = normalizeTestdata(run.output, input);
-    const scenarios = buildRecetteScenarios(prepared.model);
+    // Un modèle sans objet n'a aucun jeu de données à produire : pas d'appel à l'IA.
+    const run =
+      input.entities.length === 0
+        ? null
+        : await this.ai.run(testdataPipeline, input, { missionId: ctx.missionId, userId });
+    const datasets = normalizeTestdata(run?.output, input);
+    const { scenarios, rejected } = buildRecetteScenariosReport(prepared.model);
+    if (rejected.length > 0) {
+      this.logger.warn(
+        `Recette : ${String(rejected.length)} scénario(s) du modèle écarté(s) (définition invalide).`,
+      );
+    }
 
     // 2. Écriture, la porte étant revérifiée sous verrou.
     return ctx.run(async (tx) => {
-      await tx.execute(
-        sql`select pg_advisory_xact_lock(hashtextextended(${`${ctx.missionId}:recette`}, 0))`,
-      );
+      await this.lockRecette(tx, ctx.missionId);
       const latest = await this.generation.latestForRecette(tx);
       const rows = await tx.select().from(appRecettes).orderBy(desc(appRecettes.version));
       const blocker = this.createBlocker(latest, rows.slice(0, 1));
@@ -305,7 +376,7 @@ export class RecetteService implements OnModuleInit {
           modelVersion: prepared.modelVersion,
           envStatus: this.env.APPGEN_CHECKS === 'simulated' ? 'simulated' : 'unavailable',
           datasets: datasets as unknown as Record<string, never>[],
-          testdataCallId: run.callId,
+          testdataCallId: run?.callId ?? null,
           createdBy: userId,
         })
         .returning();
@@ -355,6 +426,8 @@ export class RecetteService implements OnModuleInit {
     comment: string | undefined,
   ): Promise<RecetteDetailDto> {
     return ctx.run(async (tx) => {
+      // Même verrou que `create` et `close` : on ne note pas sur une version close ou remplacée.
+      await this.lockRecette(tx, ctx.missionId);
       const recette = await this.load(tx, recetteId);
       if (recette.status !== 'open')
         throw new AuthError('CONFLICT', { reason: 'RECETTE_NOT_OPEN' });
@@ -426,6 +499,8 @@ export class RecetteService implements OnModuleInit {
     body: HandleCorrectionsRequest,
   ): Promise<GenerationDto> {
     const prepared = await ctx.run(async (tx) => {
+      await this.lockRecette(tx, ctx.missionId);
+      await this.reconcileCorrections(tx, ctx.missionId);
       const recette = await this.load(tx, recetteId);
       if (recette.status !== 'open')
         throw new AuthError('CONFLICT', { reason: 'RECETTE_NOT_OPEN' });
@@ -440,7 +515,7 @@ export class RecetteService implements OnModuleInit {
             eq(appRecetteCorrections.status, 'open'),
           ),
         )
-        .orderBy(asc(appRecetteCorrections.createdAt));
+        .orderBy(asc(appRecetteCorrections.createdAt), asc(appRecetteCorrections.id));
       if (open.length === 0) throw new AuthError('CONFLICT', { reason: 'NO_OPEN_CORRECTION' });
       const scenarios = await tx
         .select()
@@ -454,36 +529,44 @@ export class RecetteService implements OnModuleInit {
       const byId = new Map(scenarios.map((s) => [s.id, s]));
       return { recette, open, byId, generationId: latest.id };
     });
-    const lines = prepared.open.map((c) => {
-      const scenario = prepared.byId.get(c.scenarioRowId);
-      return `- Scénario ${scenario?.scenarioId ?? ''} : ${c.message}`;
-    });
-    const message = [
-      `Corrections issues de la recette (version ${String(prepared.recette.version)}) :`,
-      ...lines,
-      ...(body.message === undefined || body.message === '' ? [] : [body.message]),
-    ]
-      .join('\n')
-      .slice(0, 2_000);
-    const generation = await this.generation.requestCorrection(
-      ctx,
-      userId,
-      prepared.generationId,
-      message,
-      body.capEur,
+    const { message, sent } = composeCorrectionMessage(
+      prepared.recette.version,
+      prepared.open.map((c) => ({
+        id: c.id,
+        text: `- Scénario ${prepared.byId.get(c.scenarioRowId)?.scenarioId ?? ''} : ${c.message}`,
+      })),
+      body.message,
     );
+    // Seules les corrections réellement transmises passent en cours ; les autres restent ouvertes.
+    const sentIds = new Set(sent);
     await ctx.run(async (tx) => {
       await tx
         .update(appRecetteCorrections)
         .set({ status: 'in_progress', handledBy: userId, handledAt: this.clock.now() })
-        .where(
-          inArray(
-            appRecetteCorrections.id,
-            prepared.open.map((c) => c.id),
-          ),
-        );
+        .where(inArray(appRecetteCorrections.id, [...sentIds]));
     });
-    return generation;
+    try {
+      return await this.generation.requestCorrection(
+        ctx,
+        userId,
+        prepared.generationId,
+        message,
+        body.capEur,
+      );
+    } catch (error) {
+      await ctx.run(async (tx) => {
+        await tx
+          .update(appRecetteCorrections)
+          .set({ status: 'open', handledBy: null, handledAt: null })
+          .where(
+            and(
+              inArray(appRecetteCorrections.id, [...sentIds]),
+              eq(appRecetteCorrections.status, 'in_progress'),
+            ),
+          );
+      });
+      throw error;
+    }
   }
 
   // ------------------------------------------------------------------ clôture
@@ -496,9 +579,7 @@ export class RecetteService implements OnModuleInit {
     comment: string | undefined,
   ): Promise<RecetteDetailDto> {
     return ctx.run(async (tx) => {
-      await tx.execute(
-        sql`select pg_advisory_xact_lock(hashtextextended(${`${ctx.missionId}:recette`}, 0))`,
-      );
+      await this.lockRecette(tx, ctx.missionId);
       const recette = await this.load(tx, recetteId);
       if (recette.status !== 'open')
         throw new AuthError('CONFLICT', { reason: 'RECETTE_NOT_OPEN' });
@@ -538,8 +619,37 @@ export class RecetteService implements OnModuleInit {
   }
 }
 
-function parseDefinition(row: ScenarioRow): RecetteScenarioDef {
-  return RecetteScenarioDefSchema.parse(row.definition);
+/** Taille maximale du message de correction transmis à la génération. */
+export const CORRECTION_MESSAGE_MAX = 2_000;
+/** Longueur maximale d'une ligne de correction transmise. */
+export const CORRECTION_LINE_MAX = 300;
+
+/**
+ * Message de correction de la génération : en-tête, consigne du consultant (toujours conservée,
+ * 1 000 caractères au plus par contrat) puis une ligne bornée par correction, tant que la place le
+ * permet. Renvoie les identifiants des corrections effectivement transmises.
+ */
+export function composeCorrectionMessage(
+  version: number,
+  corrections: readonly { id: string; text: string }[],
+  instruction: string | undefined,
+): { message: string; sent: string[] } {
+  const head = `Corrections issues de la recette (version ${String(version)}) :`;
+  const tail = instruction === undefined || instruction === '' ? '' : `\n${instruction}`;
+  let message = head;
+  const sent: string[] = [];
+  for (const correction of corrections) {
+    const line = correction.text.slice(0, CORRECTION_LINE_MAX);
+    if (message.length + 1 + line.length + tail.length > CORRECTION_MESSAGE_MAX) break;
+    message += `\n${line}`;
+    sent.push(correction.id);
+  }
+  return { message: message + tail, sent };
+}
+
+function parseDefinition(row: ScenarioRow): RecetteScenarioDef | undefined {
+  const parsed = RecetteScenarioDefSchema.safeParse(row.definition);
+  return parsed.success ? parsed.data : undefined;
 }
 
 /** Titre court d'un scénario pour les listes : circuit, ou exception. */

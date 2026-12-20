@@ -106,6 +106,8 @@ export interface RecetteDetailDto extends RecetteVersionDto {
   scenarios: RecetteScenarioDto[];
   datasets: RecetteDatasetDto[];
   corrections: RecetteCorrectionDto[];
+  /** Scénarios stockés dont la définition est illisible : écartés de la liste, signalés ici. */
+  invalidScenarios: number;
 }
 
 export interface RecetteOverviewDto {
