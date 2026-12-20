@@ -292,7 +292,7 @@ describe('WP-36 : documents, indicateurs, conservation et aide du pilote', () =>
 });
 
 /**
- * Contre-épreuve sur l'application réelle (manuelle, exige les paquets du squelette hors ligne) :
+ * Contre-épreuve sur l'application réelle (manuelle, exige les paquets du squelette hors ligne ; `APPGEN_INT_DATABASE_URL` ajoute les tests d'intégration) :
  * `APPGEN_FUNCTIONS_INT=1 pnpm exec vitest run packages/appgen/src/acceptance-documents.test.ts`.
  * L'arbre généré est installé, puis lint, typecheck et tests du projet généré sont lancés. Les
  * scénarios Playwright (P03 à P13, GED, aide) se jouent ensuite sur services partagés (RUNBOOK).
@@ -314,6 +314,25 @@ describe.skipIf(process.env['APPGEN_FUNCTIONS_INT'] !== '1')(
         run('lint');
         run('typecheck');
         run('test');
+        // Tests d'intégration de l'arbre généré (base dédiée, services partagés : RUNBOOK) : seulement
+        // si `APPGEN_INT_DATABASE_URL` désigne une base à usage exclusif de cette exécution.
+        const databaseUrl = process.env['APPGEN_INT_DATABASE_URL'];
+        if (databaseUrl !== undefined && databaseUrl !== '') {
+          execFileSync('pnpm', ['test:int'], {
+            cwd: root,
+            stdio: 'pipe',
+            timeout: 600_000,
+            env: {
+              ...process.env,
+              DATABASE_URL: databaseUrl,
+              S3_ENDPOINT: process.env['APPGEN_INT_S3_ENDPOINT'] ?? 'http://localhost:9000',
+              S3_ACCESS_KEY: process.env['APPGEN_INT_S3_ACCESS_KEY'] ?? 'processia',
+              S3_SECRET_KEY: process.env['APPGEN_INT_S3_SECRET_KEY'] ?? 'processia-dev-secret',
+              SMTP_PORT: process.env['APPGEN_INT_SMTP_PORT'] ?? '1025',
+              MAILPIT_UI_PORT: process.env['APPGEN_INT_MAILPIT_UI_PORT'] ?? '8025',
+            },
+          });
+        }
       } finally {
         rmSync(root, { recursive: true, force: true });
       }

@@ -135,6 +135,10 @@
           {
             "path": "apps/api/src/users/users.service.ts",
             "action": "modify"
+          },
+          {
+            "path": "apps/api/src/app.int.test.ts",
+            "action": "modify"
           }
         ],
         "readFiles": ["CONVENTIONS.md"],
@@ -646,6 +650,18 @@
           "path": "apps/api/src/users/users.service.ts",
           "search": "const INTERNAL_ROLES = ['admin', 'manager', 'collaborator'];",
           "replacement": "const INTERNAL_ROLES = [\n  'admin',\n  'manager',\n  'collaborator',\n  'expert_comptable',\n  'chef_de_mission',\n  'collaborateur_comptable',\n  'assistant_administratif',\n];"
+        },
+        {
+          "op": "replace",
+          "path": "apps/api/src/app.int.test.ts",
+          "search": "import { totpCode } from './auth/totp.js';\n",
+          "replacement": "import { totpCode } from './auth/totp.js';\nimport { ROLE_PERMISSIONS } from './policy/permissions.js';\n"
+        },
+        {
+          "op": "replace",
+          "path": "apps/api/src/app.int.test.ts",
+          "search": "    expect((await client.get<{ permissions: string[] }>('/auth/me')).body.permissions).toEqual([\n      'case.read',\n      'document.read',\n      'document.upload',\n    ]);\n",
+          "replacement": "    // Les droits du client suivent la matrice (`policy/permissions.ts`, actions métier comprises) ; aucun droit d'administration.\n    const me = await client.get<{ permissions: string[] }>('/auth/me');\n    expect([...me.body.permissions].sort()).toEqual([...ROLE_PERMISSIONS.client].sort());\n    expect(me.body.permissions).not.toContain('user.manage');\n"
         }
       ]
     },
