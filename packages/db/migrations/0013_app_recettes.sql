@@ -62,7 +62,7 @@ CREATE INDEX "app_recette_corrections_idx" ON "app_recette_corrections" USING bt
 CREATE UNIQUE INDEX "app_recette_scenarios_uq" ON "app_recette_scenarios" USING btree ("recette_id","scenario_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "app_recettes_version_uq" ON "app_recettes" USING btree ("mission_id","version");
 -- ===== Contraintes des valeurs et cloisonnement par mission (RLS), comme 0010 =====
-ALTER TABLE "app_recettes" ADD CONSTRAINT "app_recettes_status_chk" CHECK ("status" IN ('open', 'closed'));
+ALTER TABLE "app_recettes" ADD CONSTRAINT "app_recettes_status_chk" CHECK ("status" IN ('open', 'closed', 'superseded'));
 --> statement-breakpoint
 ALTER TABLE "app_recettes" ADD CONSTRAINT "app_recettes_env_status_chk" CHECK ("env_status" IN ('simulated', 'unavailable', 'stopped'));
 --> statement-breakpoint

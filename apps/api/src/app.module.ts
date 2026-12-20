@@ -11,6 +11,7 @@ import { DiagnosticModule } from './diagnostic/diagnostic.module.js';
 import { OptimisationsModule } from './optimisations/optimisations.module.js';
 import { DialogueModule } from './dialogue/dialogue.module.js';
 import { GenerationModule } from './generation/generation.module.js';
+import { RecetteModule } from './recette/recette.module.js';
 import { ExportsModule } from './exports/exports.module.js';
 import { JobsModule } from './jobs/jobs.module.js';
 import { HealthModule } from './health/health.module.js';
@@ -48,6 +49,7 @@ import { ValidationModule } from './validation/validation.module.js';
     OptimisationsModule,
     ApplicationModule,
     GenerationModule,
+    RecetteModule,
     RetentionModule,
     HealthModule,
   ],

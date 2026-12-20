@@ -804,7 +804,7 @@ export const appGenerationApprovals = pgTable(
 
 // ===================== Recette (WP-37, ADR 0053) =====================
 
-export const RECETTE_STATUSES = ['open', 'closed'] as const;
+export const RECETTE_STATUSES = ['open', 'closed', 'superseded'] as const;
 export const RECETTE_ENV_STATUSES = ['simulated', 'unavailable', 'stopped'] as const;
 export const RECETTE_SCENARIO_STATUSES = [
   'todo',
@@ -813,7 +813,12 @@ export const RECETTE_SCENARIO_STATUSES = [
   'blocked',
   'accepted_with_reserve',
 ] as const;
-export const RECETTE_CORRECTION_STATUSES = ['open', 'in_progress', 'resolved', 'dismissed'] as const;
+export const RECETTE_CORRECTION_STATUSES = [
+  'open',
+  'in_progress',
+  'resolved',
+  'dismissed',
+] as const;
 
 /**
  * Version de recette d'une génération : un code approuvé (révision relue), ses jeux de données

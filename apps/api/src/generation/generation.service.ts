@@ -469,6 +469,33 @@ export class GenerationService implements OnModuleInit {
   }
 
   /**
+   * Génération la plus récente de la mission avec la porte de la recette (WP-37) : la recette
+   * porte toujours sur la génération de tête. `active` : un worker travaille encore dessus.
+   */
+  async latestForRecette(tx: MissionTx): Promise<{
+    id: string;
+    modelVersion: number;
+    status: string;
+    active: boolean;
+    gate: RecetteGateDto;
+  } | null> {
+    const [row] = await tx
+      .select()
+      .from(appGenerations)
+      .orderBy(desc(appGenerations.createdAt), desc(appGenerations.id))
+      .limit(1);
+    if (row === undefined) return null;
+    const { reviews, approvals } = await this.reviewState(tx, row.id);
+    return {
+      id: row.id,
+      modelVersion: row.modelVersion,
+      status: row.status,
+      active: (ACTIVE_STATUSES as readonly string[]).includes(row.status),
+      gate: recetteGate(row, reviews, approvals),
+    };
+  }
+
+  /**
    * Garde de la recette (WP-37) : à appeler avant toute création d'environnement de recette. Sans
    * l'approbation du consultant sur la dernière révision relue, rien ne part en recette.
    */
