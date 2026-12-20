@@ -156,7 +156,7 @@ test.describe('Recette', () => {
     await expectNoSeriousViolations(page);
     await page.getByRole('tab', { name: 'Données fictives' }).click();
     await expect(page.getByTestId('recette-dataset')).toHaveCount(1);
-    await expect(page.getByTestId('recette-dataset')).toContainText('exemple');
+    await expect(page.getByTestId('recette-dataset')).toContainText('Société Exemple');
     await expectNoSeriousViolations(page);
     await page.getByRole('tab', { name: 'Scénarios' }).click();
 
