@@ -8,33 +8,19 @@
         "title": "Droits, migration et configuration de l’IA",
         "description": "Tables des pièces, de la GED, des écritures, des anomalies, des contrôles et des demandes de droits ; actions de la matrice ; variables de configuration du fournisseur d’IA ; extension du moteur de circuits aux anomalies.",
         "covers": [
-          "app_permission:prm_01",
-          "app_permission:prm_02",
-          "app_permission:prm_03",
-          "app_permission:prm_04",
-          "app_permission:prm_05",
-          "app_permission:prm_06",
-          "app_permission:prm_07",
-          "app_permission:prm_08",
-          "app_permission:prm_09",
-          "app_permission:prm_10",
-          "app_permission:prm_11",
-          "app_permission:prm_12",
-          "app_permission:prm_13",
-          "app_permission:prm_14",
-          "app_permission:prm_15",
-          "app_permission:prm_16",
-          "app_permission:prm_17",
-          "app_permission:prm_18",
-          "app_permission:prm_19",
-          "app_permission:prm_20",
-          "app_permission:prm_21",
-          "app_permission:prm_22",
-          "app_permission:prm_23",
-          "app_permission:prm_24",
-          "app_permission:prm_25",
-          "app_permission:prm_26",
-          "app_permission:prm_27"
+          "app_permission:PRM-11",
+          "app_permission:PRM-12",
+          "app_permission:PRM-13",
+          "app_permission:PRM-14",
+          "app_permission:PRM-15",
+          "app_permission:PRM-20",
+          "app_permission:PRM-21",
+          "app_permission:PRM-22",
+          "app_permission:PRM-23",
+          "app_permission:PRM-24",
+          "app_permission:PRM-25",
+          "app_permission:PRM-26",
+          "app_permission:PRM-27"
         ],
         "files": [
           {
@@ -136,7 +122,6 @@
         "title": "GED et pièces comptables",
         "description": "Documents versionnés, recherche plein texte, OCR par l’IA configurée, génération des PDF (lettre de relance, compte rendu), pièces et décompte des pièces manquantes lu dans la GED.",
         "covers": [
-          "app_entity:dossier",
           "app_document_type:piece_comptable",
           "app_document_type:lettre_relance",
           "app_document_type:compte_rendu_controle",
@@ -225,8 +210,6 @@
         "description": "Objet écriture, import CSV tout ou rien et règle regle_controle_ecriture qui crée les anomalies.",
         "covers": [
           "app_entity:ecriture",
-          "app_rule:regle_pieces_completes",
-          "app_rule:regle_escalade_relance",
           "app_rule:regle_separation_taches",
           "app_rule:regle_controle_ecriture"
         ],
@@ -273,10 +256,7 @@
         "covers": [
           "app_entity:anomalie",
           "app_exception:anomalie_majeure",
-          "app_exception:pieces_non_fournies",
-          "app_exception:situation_imprevue",
           "app_workflow:cycle_anomalie",
-          "app_workflow:cycle_dossier",
           "app_screen:anomalie_fiche",
           "app_screen:anomalie_liste",
           "app_screen:anomalie_formulaire"
@@ -357,11 +337,6 @@
         "title": "Indicateurs, tableaux de bord et notifications",
         "description": "Six indicateurs calculés depuis l’historique des circuits, seuils d’alerte, notifications de retard, de corrections, de validation et de pièce reçue.",
         "covers": [
-          "app_notification:relance_client",
-          "app_notification:dossier_affecte",
-          "app_notification:rappel_collecte",
-          "app_notification:escalade_collecte",
-          "app_notification:escalade_relance",
           "app_notification:retard_production",
           "app_notification:corrections_demandees",
           "app_notification:validation_requise",
@@ -415,10 +390,10 @@
         "title": "Conservation et droits des personnes",
         "description": "Durées de conservation du modèle, tâche de conservation, export et effacement des données d’une personne, fiche de registre.",
         "covers": [
-          "app_retention:ret_01",
-          "app_retention:ret_02",
-          "app_retention:ret_03",
-          "app_retention:ret_04"
+          "app_retention:RET-01",
+          "app_retention:RET-02",
+          "app_retention:RET-03",
+          "app_retention:RET-04"
         ],
         "files": [
           {
@@ -483,7 +458,6 @@
           "app_screen:controle_qualite_fiche",
           "app_screen:controle_qualite_liste",
           "app_screen:controle_qualite_formulaire",
-          "app_screen:dossier_fiche",
           "app_screen:ecriture_fiche",
           "app_screen:ecriture_liste",
           "app_screen:ecriture_formulaire",
@@ -492,8 +466,6 @@
           "app_screen:piece_fiche",
           "app_screen:piece_liste",
           "app_screen:piece_formulaire",
-          "app_screen:taches_dossiers",
-          "app_screen:taches_relances",
           "app_screen:taches_anomalies"
         ],
         "files": [

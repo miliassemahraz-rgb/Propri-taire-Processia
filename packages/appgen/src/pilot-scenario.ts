@@ -40,9 +40,30 @@ const FUNCTIONS_MARKER = 'cycle_relance';
 const isFunctionsPlan = (elements: { kind: string; key?: string }[]): boolean =>
   elements.some((e) => e.kind === 'app_workflow' && e.key === FUNCTIONS_MARKER);
 
+/** Le plan des documents (WP-36) s'applique dès que le modèle porte l'objet « Pièce comptable ». */
+const DOCUMENTS_MARKER = 'piece';
+const isDocumentsPlan = (elements: { kind: string; key?: string }[]): boolean =>
+  elements.some((e) => e.kind === 'app_entity' && e.key === DOCUMENTS_MARKER);
+
+/**
+ * Éléments du modèle que réalise l'enregistrement `pilot-documents` (WP-36) : ce qui est nouveau
+ * depuis les fonctions métier de WP-35. Sert à rejouer l'un ou l'autre périmètre (génération
+ * incrémentale : le modèle antérieur porte déjà ces éléments, ou ne les porte pas encore).
+ */
+export function pilotDocumentsCodes(
+  elements: { kind: string; key?: string; code: string }[],
+): Set<string> {
+  return new Set(
+    loadPilotGeneration('pilot-documents').plan.tasks.flatMap((task) =>
+      resolveCovers(task.covers, elements),
+    ),
+  );
+}
+
 export function pilotCodeScenarios(): Record<string, FakeScenario> {
   const base = loadPilotGeneration();
   const functions = loadPilotGeneration('pilot-functions');
+  const documents = loadPilotGeneration('pilot-documents');
   // Les tâches T01.. des deux enregistrements portent les mêmes clés : le plan reçu décide du jeu,
   // la tâche d'écriture se reconnaît à sa clé et à son titre.
   const recording = base;
@@ -54,21 +75,28 @@ export function pilotCodeScenarios(): Record<string, FakeScenario> {
         key?: string;
         code: string;
       }[];
-      const chosen = isFunctionsPlan(elements) ? functions : base;
-      const tasks: PlanTask[] = chosen.plan.tasks.map((task) => ({
-        ...task,
-        covers: resolveCovers(task.covers, elements),
-      }));
-      return { summary: chosen.plan.summary, tasks };
+      const withFunctions = isFunctionsPlan(elements);
+      const withDocuments = isDocumentsPlan(elements);
+      // Génération complète : les tâches de WP-35 puis celles de WP-36 ; incrémentale : celles qui manquent.
+      const chosen = [...(withFunctions ? [functions] : []), ...(withDocuments ? [documents] : [])];
+      const plans = chosen.length === 0 ? [base] : chosen;
+      const tasks: PlanTask[] = plans.flatMap((generation) =>
+        generation.plan.tasks.map((task) => ({
+          ...task,
+          covers: resolveCovers(task.covers, elements),
+        })),
+      );
+      return { summary: plans.map((generation) => generation.plan.summary).join(' '), tasks };
     },
     'code.write': (req) => {
       const task = JSON.parse(tag(content(req as RequestLike), 'tache') ?? '{}') as {
         key?: string;
         title?: string;
       };
-      const chosen = functions.plan.tasks.some((t) => t.key === task.key && t.title === task.title)
-        ? functions
-        : base;
+      const chosen =
+        [documents, functions].find((generation) =>
+          generation.plan.tasks.some((t) => t.key === task.key && t.title === task.title),
+        ) ?? base;
       const recorded = task.key === undefined ? undefined : chosen.tasks[task.key];
       if (recorded === undefined)
         throw new Error(`Tâche absente de la génération enregistrée : ${task.key}`);
@@ -79,7 +107,7 @@ export function pilotCodeScenarios(): Record<string, FakeScenario> {
       };
     },
     'code.review': (req) => {
-      if (content(req as RequestLike).includes('apps/api/src/workflows/')) {
+      if (/apps\/api\/src\/(workflows|ged|gdpr|indicators)\//.test(content(req as RequestLike))) {
         return {
           summary:
             'Les fonctions métier suivent le modèle : droits par objet, par champ et par enregistrement évalués côté serveur, circuits sous verrou, requêtes paramétrées, journal sans contenu. Aucune remarque bloquante.',

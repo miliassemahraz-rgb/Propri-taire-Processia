@@ -37,6 +37,9 @@ export const INVENTORY_KINDS = [
   'app_permission',
   'app_notification',
   'app_exception',
+  'app_document_type',
+  'app_indicator',
+  'app_retention',
 ] as const;
 
 /** Familles inventoriées avant WP-35 : seules exigées d'un projet antérieur. */
@@ -134,6 +137,28 @@ function detailsOf(element: AppElement, model: AppModel): Detail[] {
         what: 'étape',
         name: roleKey(step.roleId),
       }));
+    case 'app_document_type':
+      return element.acceptedMimes.map((mime) => ({
+        code: 'DOCUMENT_MIME_MISSING' as const,
+        what: 'format accepté',
+        name: mime,
+      }));
+    case 'app_indicator':
+      return [element.fromStateKey, element.toStateKey, element.stateKey]
+        .filter((state): state is string => state !== undefined)
+        .map((state) => ({
+          code: 'INDICATOR_STATE_MISSING' as const,
+          what: 'état observé',
+          name: state,
+        }));
+    case 'app_retention':
+      return [
+        {
+          code: 'RETENTION_ACTION_MISSING' as const,
+          what: 'action à l’échéance',
+          name: element.onExpiry,
+        },
+      ];
     default:
       return [];
   }
@@ -215,8 +240,16 @@ export function checkConformity(
   return outcome('conformity', findings);
 }
 
-/** Familles apparues avec WP-35 (droits, règles, notifications, exceptions). */
-const NEW_KINDS = new Set(['app_rule', 'app_permission', 'app_notification', 'app_exception']);
+/** Familles apparues avec WP-35 (droits, règles, notifications, exceptions) et WP-36 (documents, indicateurs, conservation). */
+const NEW_KINDS = new Set([
+  'app_rule',
+  'app_permission',
+  'app_notification',
+  'app_exception',
+  'app_document_type',
+  'app_indicator',
+  'app_retention',
+]);
 
 /**
  * Un projet est antérieur à WP-35 quand le plan courant ne couvre aucune famille nouvelle et que le

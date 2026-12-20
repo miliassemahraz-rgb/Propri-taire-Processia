@@ -17,7 +17,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { SimulatedCheckRunner } from './checks.js';
 import { planGeneration, runGeneration, type EngineDeps } from './engine.js';
 import { MemoryGenerationStore } from './memory-store.js';
-import { pilotCodeScenarios } from './pilot-scenario.js';
+import { pilotCodeScenarios, pilotDocumentsCodes } from './pilot-scenario.js';
 import type { AiPort } from './types.js';
 import { GitWorkspace } from './workspace.js';
 
@@ -63,6 +63,18 @@ const model = buildPilotAppModel(
   },
 );
 
+/**
+ * Périmètre de WP-35 : le modèle antérieur porte déjà les éléments que WP-36 réalise (documents,
+ * écritures, anomalies, contrôles, indicateurs, conservation), seuls ceux de WP-35 sont à générer.
+ */
+const wp36 = pilotDocumentsCodes(Object.values(model.elements));
+const previousModel = {
+  ...emptyAppModel('mission-app-test'),
+  elements: Object.fromEntries(
+    Object.entries(model.elements).filter(([, element]) => wp36.has(element.code)),
+  ),
+} as typeof model;
+
 async function generate() {
   const workspace = await GitWorkspace.open({ branch: 'gen/v1', skeletonDir: SKELETON });
   workspaces.push(workspace);
@@ -74,7 +86,7 @@ async function generate() {
     workspace,
     checks: { run: () => simulated.check() },
     model,
-    previousModel: emptyAppModel('mission-app-test'),
+    previousModel,
     persist: async () => undefined,
     staticChecks: { reference: await loadReference(SKELETON), conformityScope: 'planned' },
   };
@@ -94,7 +106,7 @@ describe('WP-35 : fonctions métier générées du pilote (P03, P04)', () => {
       workspace,
       checks: null,
       model,
-      previousModel: emptyAppModel('mission-app-test'),
+      previousModel,
       persist: async () => undefined,
     } as EngineDeps;
     await planGeneration(deps, () => null);
