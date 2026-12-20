@@ -206,7 +206,8 @@
       "conception": "Conception",
       "generation": "Génération",
       "exports": "Exports",
-      "mockups": "Maquettes"
+      "mockups": "Maquettes",
+      "recette": "Recette"
     },
     "mode": {
       "label": "Mode d’affichage",
@@ -267,7 +268,8 @@
     "missionConception": "Conception de l’application de la mission",
     "missionGeneration": "Génération de l’application de la mission",
     "missionExports": "Exports de la mission",
-    "missionMockups": "Maquettes de l’application de la mission"
+    "missionMockups": "Maquettes de l’application de la mission",
+    "missionRecette": "Recette de l’application"
   },
   "notFound": {
     "heading": "Page introuvable",
@@ -2377,7 +2379,12 @@
       "GENERATION_NOT_REVIEWABLE": "Le code ne peut être relu ou approuvé qu’une fois la génération terminée.",
       "FINDINGS_NOT_ACKNOWLEDGED": "Prenez connaissance des constats critiques ou élevés avant d’approuver.",
       "GENERATION_NOT_CORRECTABLE": "Seule une génération terminée peut recevoir une demande de correction.",
-      "CODE_NOT_APPROVED": "Le code n’est pas approuvé : la recette est impossible."
+      "CODE_NOT_APPROVED": "Le code n’est pas approuvé : la recette est impossible.",
+      "RECETTE_NOT_ALLOWED": "Aucune version de recette ne peut être créée maintenant : le code doit être terminé, relu et approuvé, et différer de la dernière version recettée.",
+      "RECETTE_NOT_OPEN": "Cette version de recette n’est plus ouverte : ses résultats ne se modifient plus.",
+      "RECETTE_SCENARIOS_PENDING": "La recette ne peut pas être close : des scénarios restent à dérouler, en échec ou bloqués.",
+      "NO_OPEN_CORRECTION": "Aucune demande de correction ouverte à traiter.",
+      "NO_GENERATION": "Aucune génération du code n’est disponible."
     }
   },
   "optimisations": {
@@ -2793,5 +2800,178 @@
     "designValidated": "Conception validée : la génération est ouverte.",
     "goValidation": "Suivre la validation",
     "goGeneration": "Aller à la génération"
+  },
+  "recette": {
+    "heading": "Recette de l’application",
+    "intro": "Vous déroulez les scénarios du processus sur l’application générée, avec des données fictives. Chaque scénario suit un chemin du circuit validé (exceptions comprises) : vous notez le résultat, un échec ouvre une demande de correction que vous traitez par la génération. La recette est close quand tous les scénarios sont réussis ou acceptés avec réserve.",
+    "loading": "Chargement de la recette…",
+    "validatorNotice": "La recette est réservée aux consultants de la mission.",
+    "locked": "La recette s’ouvre avec la phase de génération.",
+    "envSimulated": "Environnement de recette simulé : l’application n’est pas démarrée ici, vous déroulez les scénarios et notez les résultats sur la page. Le démarrage réel dans le bac à sable exige des images construites (décision à prendre).",
+    "envUnavailable": "Environnement de recette non disponible : les images de l’application ne sont pas encore construites par le bac à sable. Les scénarios, les données et les comptes de test restent consultables.",
+    "envStopped": "Environnement arrêté : cette version est terminée.",
+    "gate": {
+      "heading": "Version de recette",
+      "NO_GENERATION": "Aucune génération du code : lancez-la depuis la page Génération.",
+      "NOT_COMPLETED": "Le code n’est pas terminé : attendez la fin des contrôles.",
+      "NOT_REVIEWED": "Le code n’a pas encore été relu.",
+      "NOT_APPROVED": "Le code n’est pas approuvé : relisez-le et approuvez-le depuis la page Génération.",
+      "ALREADY_OPEN": "Une version de recette est ouverte sur ce code.",
+      "UP_TO_DATE": "Ce code a déjà été recetté : une correction approuvée ouvrira la version suivante.",
+      "ready": "Le code est approuvé : vous pouvez ouvrir une version de recette.",
+      "goGeneration": "Aller à la Génération",
+      "correctionRunning": "Une génération est en cours (correction ou nouvelle écriture) : la version suivante s’ouvrira après son approbation."
+    },
+    "create": "Ouvrir la version {version} de la recette",
+    "created": "Version de recette ouverte.",
+    "currentHeading": "Version {version}",
+    "currentSummary": "Code {revision}, modèle de l’application v{model}. État : {status}.",
+    "status": {
+      "open": "Ouverte",
+      "closed": "Close",
+      "superseded": "Remplacée"
+    },
+    "env": {
+      "simulated": "Simulé",
+      "unavailable": "Indisponible",
+      "stopped": "Arrêté"
+    },
+    "counts": "{passed} réussis, {reserve} avec réserve, {failed} en échec, {blocked} bloqués, {todo} à dérouler sur {total}.",
+    "progressLabel": "Avancement de la recette",
+    "tabs": {
+      "label": "Parties de la recette",
+      "scenarios": "Scénarios",
+      "accounts": "Comptes de test",
+      "data": "Données fictives",
+      "corrections": "Corrections",
+      "versions": "Versions"
+    },
+    "scenarios": {
+      "heading": "Scénarios à dérouler",
+      "empty": "Le modèle de l’application n’a aucun circuit : aucun scénario n’est à dérouler.",
+      "columns": {
+        "scenario": "Scénario",
+        "type": "Type",
+        "roles": "Rôles",
+        "state": "Résultat",
+        "action": "Action"
+      },
+      "view": "Dérouler",
+      "viewLabel": "Dérouler le scénario : {title}",
+      "select": "Choisissez un scénario pour lire ses étapes et noter son résultat.",
+      "previous": "À la version précédente : {status}.",
+      "path": "{workflow}, chemin : {route}",
+      "exception": "{workflow}, exception : {exception}",
+      "kind": {
+        "path": "Chemin",
+        "exception": "Exception"
+      },
+      "marker": "Identifiant de test automatisé : {id}"
+    },
+    "step": {
+      "heading": "Étapes",
+      "start": "Ouvrir un objet « {entity} » à l’état « {state} ».",
+      "transition": "{roles} : « {label} ». L’objet « {entity} » passe de « {from} » à « {to} ».",
+      "transitionCondition": " Condition : {condition}.",
+      "anyone": "Une personne autorisée",
+      "end": "Vérifier que l’objet est à l’état final « {state} ».",
+      "triggerManual": "Signaler l’exception à la main depuis la fiche de l’objet « {entity} ».",
+      "triggerOverdue": "Laisser l’état « {state} » dépasser {days} jours : le rappel automatique doit le détecter.",
+      "triggerEvent": "Provoquer l’événement : {event}.",
+      "exceptionStep": "{roles} : « {label} » ({action}).",
+      "resume": "Vérifier que l’objet reprend à l’état « {state} »."
+    },
+    "action": {
+      "notify": "notifier",
+      "escalate": "escalader",
+      "reassign": "réaffecter",
+      "block": "bloquer",
+      "resume": "reprendre"
+    },
+    "result": {
+      "heading": "Résultat",
+      "state": "Résultat du scénario",
+      "comment": "Commentaire",
+      "commentHelp": "Exigé pour un échec, un blocage ou une réserve.",
+      "commentRequired": "Décrivez le constat pour un échec, un blocage ou une réserve.",
+      "save": "Enregistrer le résultat",
+      "saved": "Résultat enregistré.",
+      "readOnly": "Cette version n’est plus ouverte : les résultats sont en lecture seule.",
+      "status": {
+        "todo": "À dérouler",
+        "passed": "Réussi",
+        "failed": "Échec",
+        "blocked": "Bloqué",
+        "accepted_with_reserve": "Accepté avec réserve"
+      }
+    },
+    "accounts": {
+      "heading": "Comptes de test par rôle",
+      "intro": "Un compte fictif par rôle du modèle pour se connecter à l’application de recette. Ces identifiants n’ont aucune valeur en dehors de cette recette.",
+      "columns": {
+        "role": "Rôle",
+        "email": "Identifiant",
+        "password": "Mot de passe",
+        "connection": "Connexion"
+      },
+      "caption": "Comptes de test",
+      "authentication": {
+        "password_totp": "Mot de passe et second facteur",
+        "password": "Mot de passe"
+      },
+      "external": "externe",
+      "administrator": "administrateur"
+    },
+    "data": {
+      "heading": "Jeux de données fictifs",
+      "intro": "Données inventées pour la recette, une série par objet. Aucune donnée réelle ne passe par la plateforme.",
+      "empty": "Aucune donnée fictive pour cette version.",
+      "caption": "Données fictives : {entity}",
+      "label": "Enregistrement"
+    },
+    "corrections": {
+      "heading": "Demandes de correction",
+      "intro": "Un scénario en échec ouvre une demande. Vous les traitez ensemble : la génération corrige le code, le relit, puis vous approuvez la nouvelle révision et ouvrez la version suivante de la recette.",
+      "none": "Aucune demande de correction.",
+      "columns": {
+        "scenario": "Scénario",
+        "message": "Constat",
+        "state": "État"
+      },
+      "caption": "Demandes de correction",
+      "status": {
+        "open": "Ouverte",
+        "in_progress": "En cours de traitement",
+        "resolved": "Reprise",
+        "dismissed": "Sans suite"
+      },
+      "resolvedIn": "Reprise à la version {version}.",
+      "extra": "Consigne complémentaire (facultative)",
+      "handle": "Traiter les corrections ouvertes",
+      "handled": "Correction demandée à la génération.",
+      "goGeneration": "Suivre la correction dans la Génération"
+    },
+    "versions": {
+      "heading": "Versions de recette",
+      "caption": "Versions de recette",
+      "columns": {
+        "version": "Version",
+        "revision": "Code",
+        "state": "État",
+        "results": "Résultats",
+        "date": "Ouverte le"
+      },
+      "none": "Aucune version de recette.",
+      "results": "{passed} réussis, {failed} en échec, {todo} à dérouler"
+    },
+    "close": {
+      "heading": "Clôture de la recette",
+      "intro": "La recette est close quand tous les scénarios sont réussis ou acceptés avec réserve. La clôture arrête l’environnement.",
+      "pending": "Il reste {count} scénario(s) à dérouler, en échec ou bloqués.",
+      "comment": "Commentaire de clôture (facultatif)",
+      "action": "Clore la recette",
+      "closed": "Recette close.",
+      "doneAt": "Recette close le {date}."
+    }
   }
 }

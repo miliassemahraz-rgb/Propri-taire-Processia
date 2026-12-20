@@ -45,7 +45,10 @@ import {
   type DiagnosticOverviewDto,
   type GenerationDetailDto,
   type GenerationDiffDto,
+  type RecetteDetailDto,
   type RecetteGateDto,
+  type RecetteOverviewDto,
+  type RecetteScenarioStatusDto,
   type GenerationDto,
   type GenerationOverviewDto,
   type OptimisationsOverviewDto,
@@ -432,6 +435,44 @@ export const endpoints = {
       method: 'POST',
       body: {},
       schema: typed<GenerationDto>(),
+    }),
+
+  // Recette de l'application générée (WP-37)
+  recetteOverview: (id: string) =>
+    apiRequest(`/missions/${id}/application/recette`, { schema: typed<RecetteOverviewDto>() }),
+  recette: (id: string, recetteId: string) =>
+    apiRequest(`/missions/${id}/application/recette/${recetteId}`, {
+      schema: typed<RecetteDetailDto>(),
+    }),
+  createRecette: (id: string) =>
+    apiRequest(`/missions/${id}/application/recette`, {
+      method: 'POST',
+      body: {},
+      schema: typed<RecetteDetailDto>(),
+    }),
+  recordRecetteResult: (
+    id: string,
+    recetteId: string,
+    scenarioId: string,
+    status: RecetteScenarioStatusDto,
+    comment: string,
+  ) =>
+    apiRequest(`/missions/${id}/application/recette/${recetteId}/scenarios/${scenarioId}`, {
+      method: 'PUT',
+      body: comment === '' ? { status } : { status, comment },
+      schema: typed<RecetteDetailDto>(),
+    }),
+  handleRecetteCorrections: (id: string, recetteId: string, message: string) =>
+    apiRequest(`/missions/${id}/application/recette/${recetteId}/corrections`, {
+      method: 'POST',
+      body: message === '' ? {} : { message },
+      schema: typed<GenerationDto>(),
+    }),
+  closeRecette: (id: string, recetteId: string, comment: string) =>
+    apiRequest(`/missions/${id}/application/recette/${recetteId}/close`, {
+      method: 'POST',
+      body: comment === '' ? {} : { comment },
+      schema: typed<RecetteDetailDto>(),
     }),
 
   // Optimisations du TO-BE (WP-22)

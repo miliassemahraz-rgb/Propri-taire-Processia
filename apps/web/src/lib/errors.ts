@@ -62,6 +62,11 @@ const GENERATION_REASON_KEYS = {
   FINDINGS_NOT_ACKNOWLEDGED: 'generation.errors.FINDINGS_NOT_ACKNOWLEDGED',
   GENERATION_NOT_CORRECTABLE: 'generation.errors.GENERATION_NOT_CORRECTABLE',
   CODE_NOT_APPROVED: 'generation.errors.CODE_NOT_APPROVED',
+  RECETTE_NOT_ALLOWED: 'generation.errors.RECETTE_NOT_ALLOWED',
+  RECETTE_NOT_OPEN: 'generation.errors.RECETTE_NOT_OPEN',
+  RECETTE_SCENARIOS_PENDING: 'generation.errors.RECETTE_SCENARIOS_PENDING',
+  NO_OPEN_CORRECTION: 'generation.errors.NO_OPEN_CORRECTION',
+  NO_GENERATION: 'generation.errors.NO_GENERATION',
 } as const satisfies Record<string, MessageKey>;
 
 /** Message affichable pour une erreur quelconque (jamais le texte brut du serveur). */
