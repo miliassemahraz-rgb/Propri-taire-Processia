@@ -1,3 +1,4 @@
+import { controlNeeded } from './control.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { AccessService } from '../access/access.service.js';
 import { hideFields, lockedFields } from '../access/field-access.js';
@@ -134,6 +135,10 @@ export class EcrituresService {
     if (!current.editable) throw forbidden();
     const rights = await this.access.rights(auth, 'ecriture');
     if (lockedFields(input, rights.restrictions).length > 0) throw forbidden('FIELD_READONLY');
+    const before = await this.db.one<{ statut_rapprochement: string; montant: string }>(
+      'SELECT statut_rapprochement, montant::text AS montant FROM ecritures WHERE id = $1',
+      [id],
+    );
     const updated = await this.db.one<{
       file_id: string;
       statut_rapprochement: string;
@@ -161,14 +166,23 @@ export class EcrituresService {
       entityId: id,
       details: { fields: Object.keys(input) },
     });
-    await this.control(
-      id,
-      updated.file_id,
-      updated.statut_rapprochement,
-      Number(updated.montant),
-      auth.userId,
-      now,
-    );
+    // La règle ne se relance que si le montant ou le statut de rapprochement change.
+    if (
+      before === undefined ||
+      controlNeeded(
+        { montant: Number(before.montant), statut_rapprochement: before.statut_rapprochement },
+        { montant: Number(updated.montant), statut_rapprochement: updated.statut_rapprochement },
+      )
+    ) {
+      await this.control(
+        id,
+        updated.file_id,
+        updated.statut_rapprochement,
+        Number(updated.montant),
+        auth.userId,
+        now,
+      );
+    }
     return this.get(auth, id);
   }
 

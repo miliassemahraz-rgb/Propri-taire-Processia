@@ -1,0 +1,19 @@
+export interface ExistingAnomaly {
+  gravite: 'mineure' | 'majeure';
+  state: string;
+}
+
+/**
+ * Que faire quand la règle de contrôle détecte un écart sur une écriture ?
+ * - aucune anomalie : en créer une ;
+ * - une anomalie déjà résolue ou classée sans suite (état final) : ne pas la rouvrir ni en recréer une ;
+ * - une anomalie ouverte : la passer en « majeure » si l'écart franchit le seuil, sinon la laisser.
+ */
+export function detectAction(
+  existing: ExistingAnomaly | undefined,
+  gravite: 'mineure' | 'majeure',
+): 'create' | 'escalate' | 'skip' {
+  if (existing === undefined) return 'create';
+  if (existing.state === 'resolue') return 'skip';
+  return existing.gravite === 'mineure' && gravite === 'majeure' ? 'escalate' : 'skip';
+}

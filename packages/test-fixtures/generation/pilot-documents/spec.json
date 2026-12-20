@@ -218,6 +218,14 @@
       "ops": [
         {
           "op": "write",
+          "path": "apps/api/src/ecritures/control.test.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ecritures/control.ts"
+        },
+        {
+          "op": "write",
           "path": "apps/api/src/ecritures/ecriture.schema.test.ts"
         },
         {
@@ -273,6 +281,14 @@
         {
           "op": "write",
           "path": "apps/api/src/anomalies/anomaly.schema.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/anomalies/detect.test.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/anomalies/detect.ts"
         },
         {
           "op": "write",
@@ -358,6 +374,10 @@
         {
           "op": "write",
           "path": "apps/api/src/indicators/indicators.controller.ts"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/indicators/indicators.int.test.ts"
         },
         {
           "op": "write",

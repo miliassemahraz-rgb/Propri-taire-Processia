@@ -1,0 +1,9 @@
+/** Le contrôle (RUL-04) ne se relance que si `montant` ou `statut_rapprochement` change. */
+export function controlNeeded(
+  before: { montant: number; statut_rapprochement: string },
+  after: { montant: number; statut_rapprochement: string },
+): boolean {
+  return (
+    before.montant !== after.montant || before.statut_rapprochement !== after.statut_rapprochement
+  );
+}

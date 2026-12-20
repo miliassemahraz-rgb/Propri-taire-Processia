@@ -1,3 +1,4 @@
+import { detectAction } from './detect.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { AccessService } from '../access/access.service.js';
 import { hideFields } from '../access/field-access.js';
@@ -108,12 +109,29 @@ export class AnomaliesService {
     actorId: string | null;
     now: Date;
   }): Promise<string | null> {
-    const open = await this.db.one(
-      `SELECT 1 FROM anomalies WHERE ecriture_id = $1 AND state <> 'resolue'`,
+    const existing = await this.db.one<{
+      id: string;
+      gravite: 'mineure' | 'majeure';
+      state: string;
+    }>(
+      `SELECT id, gravite, state FROM anomalies WHERE ecriture_id = $1 ORDER BY created_at DESC LIMIT 1`,
       [input.ecritureId],
     );
-    if (open !== undefined) return null;
-    return this.insert(input);
+    const action = detectAction(existing, input.gravite);
+    if (action === 'create') return this.insert(input);
+    if (action === 'escalate' && existing !== undefined) {
+      // L'écart franchit le seuil : l'anomalie ouverte devient majeure et ouvre l'exception.
+      await this.db.query(`UPDATE anomalies SET gravite = 'majeure' WHERE id = $1`, [existing.id]);
+      await this.audit.record({
+        actorId: input.actorId,
+        action: 'anomalie.escalated',
+        entityType: 'anomalie',
+        entityId: existing.id,
+        details: { gravite: 'majeure' },
+      });
+      await this.openMajorException(input.fileId, input.now, input.actorId);
+    }
+    return null;
   }
 
   private async insert(input: {
@@ -138,19 +156,27 @@ export class AnomaliesService {
       details: { gravite: input.gravite },
     });
     if (input.gravite === 'majeure') {
-      const file = await this.db.one<{ state: string }>(
-        'SELECT state FROM client_files WHERE id = $1',
-        [input.fileId],
-      );
-      await this.exceptions.open({
-        key: 'anomalie_majeure',
-        fileId: input.fileId,
-        state: file?.state ?? 'revision',
-        enteredAt: input.now,
-        actorId: input.actorId,
-      });
+      await this.openMajorException(input.fileId, input.now, input.actorId);
     }
     return id;
+  }
+
+  private async openMajorException(
+    fileId: string,
+    now: Date,
+    actorId: string | null,
+  ): Promise<void> {
+    const file = await this.db.one<{ state: string }>(
+      'SELECT state FROM client_files WHERE id = $1',
+      [fileId],
+    );
+    await this.exceptions.open({
+      key: 'anomalie_majeure',
+      fileId,
+      state: file?.state ?? 'revision',
+      enteredAt: now,
+      actorId,
+    });
   }
 
   async transition(

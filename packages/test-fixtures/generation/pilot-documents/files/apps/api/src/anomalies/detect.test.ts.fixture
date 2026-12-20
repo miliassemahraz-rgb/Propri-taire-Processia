@@ -1,0 +1,27 @@
+import { describe, expect, it } from 'vitest';
+import { detectAction } from './detect.js';
+
+describe('détection d’anomalie sur une écriture', () => {
+  it('crée une anomalie quand il n’y en a pas', () => {
+    expect(detectAction(undefined, 'mineure')).toBe('create');
+    expect(detectAction(undefined, 'majeure')).toBe('create');
+  });
+
+  it('ne rouvre jamais une anomalie résolue ou classée sans suite', () => {
+    expect(detectAction({ gravite: 'mineure', state: 'resolue' }, 'majeure')).toBe('skip');
+    expect(detectAction({ gravite: 'majeure', state: 'resolue' }, 'majeure')).toBe('skip');
+  });
+
+  it('passe une anomalie mineure ouverte en majeure quand l’écart franchit le seuil', () => {
+    expect(detectAction({ gravite: 'mineure', state: 'detectee' }, 'majeure')).toBe('escalate');
+    expect(detectAction({ gravite: 'mineure', state: 'en_regularisation' }, 'majeure')).toBe(
+      'escalate',
+    );
+  });
+
+  it('laisse une anomalie ouverte telle quelle sinon', () => {
+    expect(detectAction({ gravite: 'mineure', state: 'detectee' }, 'mineure')).toBe('skip');
+    expect(detectAction({ gravite: 'majeure', state: 'detectee' }, 'mineure')).toBe('skip');
+    expect(detectAction({ gravite: 'majeure', state: 'detectee' }, 'majeure')).toBe('skip');
+  });
+});

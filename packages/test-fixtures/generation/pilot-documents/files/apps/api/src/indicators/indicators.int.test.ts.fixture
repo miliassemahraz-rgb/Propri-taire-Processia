@@ -1,0 +1,68 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DbService } from '../db/db.service.js';
+import { startHarness, type Harness } from '../testing/harness.js';
+import { INDICATORS } from './registry.js';
+import { IndicatorsService } from './indicators.service.js';
+
+let harness: Harness;
+let db: DbService;
+let service: IndicatorsService;
+
+beforeAll(async () => {
+  harness = await startHarness();
+  db = new DbService();
+  service = new IndicatorsService(db);
+}, 60_000);
+
+afterAll(async () => {
+  await db.onModuleDestroy();
+  await harness.close();
+});
+
+const indicator = (key: string) => {
+  const found = INDICATORS.find((candidate) => candidate.key === key);
+  if (found === undefined) throw new Error(key);
+  return found;
+};
+
+async function history(entity: string, from: string, to: string, at: string): Promise<void> {
+  await harness.pool.query(
+    `INSERT INTO workflow_history (workflow_key, entity_id, from_state, to_state, transition_key, at)
+     VALUES ('cycle_dossier', $1, $2, $3, 'test', $4)`,
+    [entity, from, to, at],
+  );
+}
+
+describe('indicateurs rejoués à une date (asOf, PO-446)', () => {
+  it('reconstitue l’état depuis l’historique : en retard, durée et taux de rejet ignorent l’avenir', async () => {
+    const late = randomUUID();
+    const moved = randomUUID();
+    // `late` entre en production le 10 janvier et y reste ; `moved` y entre le 10 janvier, en sort le 1er février.
+    await history(late, 'collecte', 'production', '2027-01-10T08:00:00Z');
+    await history(moved, 'collecte', 'production', '2027-01-10T08:00:00Z');
+    await history(moved, 'production', 'revision', '2027-02-01T08:00:00Z');
+    const overdue = indicator('dossiers_en_retard');
+    const at = (iso: string) => service.compute(overdue, new Date(iso));
+    // Avant l'échéance (15 jours) : aucun dossier en retard.
+    expect((await at('2027-01-20T08:00:00Z')).value).toBe(0);
+    // Le 26 janvier les deux sont en production depuis plus de 15 jours.
+    expect((await at('2027-01-26T08:00:00Z')).value).toBe(2);
+    // Le 10 février, `moved` a quitté la production : il n'est plus compté.
+    expect((await at('2027-02-10T08:00:00Z')).value).toBe(1);
+    // Avant toute entrée dans l'état, rien.
+    expect((await at('2027-01-01T08:00:00Z')).value).toBe(0);
+
+    // Durée collecte -> production : une entrée dans l'avenir n'y compte pas.
+    const duration = indicator('delai_collecte');
+    await history(late, 'collecte', 'collecte', '2027-01-02T08:00:00Z');
+    await harness.pool.query(
+      `UPDATE workflow_history SET to_state = 'collecte' WHERE entity_id = $1 AND from_state = 'collecte' AND transition_key = 'test' AND at = '2027-01-02T08:00:00Z'`,
+      [late],
+    );
+    const before = await service.compute(duration, new Date('2027-01-05T08:00:00Z'));
+    expect(before.value).toBeNull();
+    const after = await service.compute(duration, new Date('2027-01-30T08:00:00Z'));
+    expect(after.value).not.toBeNull();
+  });
+});

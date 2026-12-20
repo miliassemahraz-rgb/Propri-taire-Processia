@@ -5,6 +5,7 @@ import {
   DAY_MS,
   fileInProduction,
   get,
+  patch,
   post,
   createTeam,
   visit,
@@ -139,6 +140,45 @@ test('P05 : le chef de mission classe une anomalie sans suite ; l’assistant ne
   ).toBe('resolue');
   // Droits par objet : l'assistant n'a aucun droit sur les écritures.
   expect((await attempt(team.assistant, 'GET', '/ecritures')).status).toBe(403);
+});
+
+test('P05 : la modification d’une écriture escalade l’anomalie ouverte, sans rouvrir ni dupliquer', async () => {
+  const id = await fileInProduction(team);
+  await post(team.collab, '/ecritures/import', {
+    dossier: id,
+    csv: `${CSV_HEADER}\nbanque;Écart croissant;250;2027-01-10;ecart`,
+  });
+  const ecritureId =
+    (await get<Ecritures>(team.collab, `/ecritures?dossier=${id}`)).ecritures[0]?.id ?? '';
+  const exceptionOpen = async (): Promise<boolean> =>
+    (
+      await get<{ exceptions: { exception_key: string; status: string }[] }>(
+        team.chef,
+        `/client-files/${id}`,
+      )
+    ).exceptions.some((row) => row.exception_key === 'anomalie_majeure' && row.status === 'open');
+  const anomalies = async () =>
+    (await get<Anomalies>(team.chef, `/anomalies?dossier=${id}`)).anomalies;
+  expect((await anomalies()).map((row) => row.gravite)).toEqual(['mineure']);
+  expect(await exceptionOpen()).toBe(false);
+  // Un champ sans lien avec la règle ne relance pas le contrôle.
+  await patch(team.collab, `/ecritures/${ecritureId}`, { libelle: 'Écart croissant (précisé)' });
+  expect((await anomalies()).map((row) => row.gravite)).toEqual(['mineure']);
+  // L'écart franchit le seuil : la même anomalie devient majeure et ouvre l'exception.
+  await patch(team.collab, `/ecritures/${ecritureId}`, { montant: 2500 });
+  const escalated = await anomalies();
+  expect(escalated.map((row) => row.gravite)).toEqual(['majeure']);
+  expect(await exceptionOpen()).toBe(true);
+  // Résolue, l'anomalie n'est ni rouverte ni dupliquée par une nouvelle modification du montant.
+  const anomalyId = escalated[0]?.id ?? '';
+  await post(team.collab, `/anomalies/${anomalyId}/transitions/prendre_en_charge`);
+  await post(team.collab, `/anomalies/${anomalyId}/transitions/regulariser`, {
+    resolution: 'Écriture corrigée',
+  });
+  await patch(team.collab, `/ecritures/${ecritureId}`, { montant: 3000 });
+  const final = await anomalies();
+  expect(final).toHaveLength(1);
+  expect(final[0]?.state).toBe('resolue');
 });
 
 test('P05 : les indicateurs reflètent le circuit et les seuils (cabinet et relances)', async () => {

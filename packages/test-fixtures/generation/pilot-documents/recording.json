@@ -215,6 +215,14 @@
         ],
         "files": [
           {
+            "path": "apps/api/src/ecritures/control.test.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/ecritures/control.ts",
+            "action": "create"
+          },
+          {
             "path": "apps/api/src/ecritures/ecriture.schema.test.ts",
             "action": "create"
           },
@@ -245,6 +253,7 @@
         ],
         "readFiles": ["CONVENTIONS.md"],
         "tests": [
+          "apps/api/src/ecritures/control.test.ts",
           "apps/api/src/ecritures/ecriture.schema.test.ts",
           "apps/api/src/rules/registry.test.ts"
         ]
@@ -279,6 +288,14 @@
             "action": "create"
           },
           {
+            "path": "apps/api/src/anomalies/detect.test.ts",
+            "action": "create"
+          },
+          {
+            "path": "apps/api/src/anomalies/detect.ts",
+            "action": "create"
+          },
+          {
             "path": "apps/api/src/exceptions/exceptions.service.ts",
             "action": "modify"
           },
@@ -304,7 +321,7 @@
           }
         ],
         "readFiles": ["CONVENTIONS.md"],
-        "tests": []
+        "tests": ["apps/api/src/anomalies/detect.test.ts"]
       },
       {
         "key": "T18",
@@ -366,6 +383,10 @@
             "action": "create"
           },
           {
+            "path": "apps/api/src/indicators/indicators.int.test.ts",
+            "action": "create"
+          },
+          {
             "path": "apps/api/src/indicators/indicators.module.ts",
             "action": "create"
           },
@@ -383,7 +404,10 @@
           }
         ],
         "readFiles": ["CONVENTIONS.md"],
-        "tests": ["apps/api/src/indicators/registry.test.ts"]
+        "tests": [
+          "apps/api/src/indicators/indicators.int.test.ts",
+          "apps/api/src/indicators/registry.test.ts"
+        ]
       },
       {
         "key": "T20",
@@ -799,6 +823,16 @@
       "changes": [
         {
           "op": "write",
+          "path": "apps/api/src/ecritures/control.test.ts",
+          "contentFile": "files/apps/api/src/ecritures/control.test.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/ecritures/control.ts",
+          "contentFile": "files/apps/api/src/ecritures/control.ts.fixture"
+        },
+        {
+          "op": "write",
           "path": "apps/api/src/ecritures/ecriture.schema.test.ts",
           "contentFile": "files/apps/api/src/ecritures/ecriture.schema.test.ts.fixture"
         },
@@ -856,6 +890,16 @@
           "op": "write",
           "path": "apps/api/src/anomalies/anomaly.schema.ts",
           "contentFile": "files/apps/api/src/anomalies/anomaly.schema.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/anomalies/detect.test.ts",
+          "contentFile": "files/apps/api/src/anomalies/detect.test.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/anomalies/detect.ts",
+          "contentFile": "files/apps/api/src/anomalies/detect.ts.fixture"
         },
         {
           "op": "write",
@@ -936,6 +980,11 @@
           "op": "write",
           "path": "apps/api/src/indicators/indicators.controller.ts",
           "contentFile": "files/apps/api/src/indicators/indicators.controller.ts.fixture"
+        },
+        {
+          "op": "write",
+          "path": "apps/api/src/indicators/indicators.int.test.ts",
+          "contentFile": "files/apps/api/src/indicators/indicators.int.test.ts.fixture"
         },
         {
           "op": "write",

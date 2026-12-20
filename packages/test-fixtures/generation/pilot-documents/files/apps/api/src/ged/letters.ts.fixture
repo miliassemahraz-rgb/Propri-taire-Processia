@@ -6,7 +6,8 @@ export interface RelanceLetterData {
   exercice: number;
   numero: number;
   motif: string;
-  dateLimite: string;
+  /** Date limite de réponse ; absente, la ligne correspondante est omise. */
+  dateLimite?: string | null;
   cabinet: string;
   date: string;
 }
@@ -28,8 +29,9 @@ export function relanceLetter(data: RelanceLetterData): Buffer {
     "Pour poursuivre l'établissement de vos comptes, il nous manque les éléments suivants :",
     `  ${data.motif}`,
     '',
-    `Merci de les déposer avant le ${frDate(data.dateLimite)}.`,
-    '',
+    ...(data.dateLimite === undefined || data.dateLimite === null || data.dateLimite === ''
+      ? []
+      : [`Merci de les déposer avant le ${frDate(data.dateLimite)}.`, '']),
     'Cordialement,',
     data.cabinet,
   ]);

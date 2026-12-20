@@ -17,6 +17,15 @@ export interface IndicatorValue {
   breakdown?: { name: string; value: number }[];
 }
 
+/**
+ * Dernier état connu de chaque enregistrement d'un circuit à la date $2 (paramètres : $1 circuit,
+ * $2 date) ; un enregistrement sans historique à cette date n'y figure pas.
+ */
+const STATE_AT = `WITH state_at AS (
+  SELECT DISTINCT ON (entity_id) entity_id, to_state, at FROM workflow_history
+  WHERE workflow_key = $1 AND at <= $2 ORDER BY entity_id, at DESC, seq DESC
+)`;
+
 const round = (value: number): number => Math.round(value * 10) / 10;
 
 /** Calcul des indicateurs du modèle, sans donnée personnelle de client (agrégats). */
@@ -54,16 +63,17 @@ export class IndicatorsService {
              WHERE x.workflow_key = h.workflow_key AND x.entity_id = h.entity_id
                AND x.to_state = $2 AND x.at <= h.at ORDER BY x.seq DESC LIMIT 1
            ) s ON true
-           WHERE h.workflow_key = $1 AND h.to_state = $3`,
-          [indicator.workflow, indicator.fromState, indicator.toState],
+           WHERE h.workflow_key = $1 AND h.to_state = $3 AND h.at <= $4`,
+          [indicator.workflow, indicator.fromState, indicator.toState, now],
         );
         value = row?.days === null || row?.days === undefined ? null : round(Number(row.days));
         break;
       }
       case 'overdue_count': {
+        // État du dossier à la date demandée, reconstitué depuis l'historique du circuit (PO-446).
         const rows = await this.db.query<{ state: string; state_entered_at: Date }>(
-          `SELECT state, state_entered_at FROM client_files WHERE state = $1`,
-          [indicator.state],
+          `${STATE_AT} SELECT to_state AS state, at AS state_entered_at FROM state_at WHERE to_state = $3`,
+          [indicator.workflow, now, indicator.state],
         );
         value = rows.filter(
           (row) =>
@@ -74,8 +84,8 @@ export class IndicatorsService {
       case 'rejection_rate': {
         const row = await this.db.one<{ rejected: number; decided: number }>(
           `SELECT count(*) FILTER (WHERE to_state = 'corrections')::int AS rejected, count(*)::int AS decided
-           FROM workflow_history WHERE workflow_key = $1 AND from_state = $2`,
-          [indicator.workflow, indicator.state],
+           FROM workflow_history WHERE workflow_key = $1 AND from_state = $2 AND at <= $3`,
+          [indicator.workflow, indicator.state, now],
         );
         value =
           row === undefined || row.decided === 0 ? null : round((row.rejected / row.decided) * 100);
@@ -83,9 +93,13 @@ export class IndicatorsService {
       }
       case 'load_per_assignee': {
         const rows = await this.db.query<{ name: string; load: number }>(
-          `SELECT u.display_name AS name, count(*)::int AS load
+          `${STATE_AT}
+           SELECT u.display_name AS name, count(*)::int AS load
            FROM client_files f JOIN users u ON u.id = f.collaborateur_id
-           WHERE f.state <> 'clos' GROUP BY u.display_name ORDER BY load DESC, name`,
+           LEFT JOIN state_at s ON s.entity_id = f.id
+           WHERE f.created_at <= $2 AND COALESCE(s.to_state, 'ouvert') <> 'clos'
+           GROUP BY u.display_name ORDER BY load DESC, name`,
+          [indicator.workflow, now],
         );
         breakdown = rows.map((row) => ({ name: row.name, value: row.load }));
         value = rows.length === 0 ? null : (rows[0]?.load ?? null);
@@ -93,8 +107,8 @@ export class IndicatorsService {
       }
       case 'count_in_state': {
         const row = await this.db.one<{ n: number }>(
-          `SELECT count(*)::int AS n FROM reminders WHERE state = $1`,
-          [indicator.state],
+          `${STATE_AT} SELECT count(*)::int AS n FROM state_at WHERE to_state = $3`,
+          [indicator.workflow, now, indicator.state],
         );
         value = row?.n ?? 0;
         break;

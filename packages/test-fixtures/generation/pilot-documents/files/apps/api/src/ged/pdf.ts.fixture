@@ -37,9 +37,34 @@ export function pdfString(text: string): string {
 }
 
 const LINES_PER_PAGE = 46;
+/** Largeur d'une ligne en caractères (Helvetica 11 pt sur 483 pt utiles). */
+export const MAX_LINE_CHARS = 90;
+
+/** Normalise les fins de ligne et les tabulations, puis coupe chaque ligne à la largeur de la page. */
+export function wrapLines(lines: readonly string[], width = MAX_LINE_CHARS): string[] {
+  const out: string[] = [];
+  for (const raw of lines) {
+    const physical = raw.replace(/\r\n?/g, '\n').replace(/\t/g, '    ').split('\n');
+    for (const line of physical) {
+      let rest = line;
+      const indent = /^ */.exec(line)?.[0] ?? '';
+      let first = true;
+      while (rest.length > width) {
+        let cut = rest.lastIndexOf(' ', width);
+        if (cut <= indent.length) cut = width;
+        out.push(rest.slice(0, cut).trimEnd());
+        rest = (first ? indent : indent) + rest.slice(cut).trimStart();
+        first = false;
+      }
+      out.push(rest);
+    }
+  }
+  return out;
+}
 
 /** Document de plusieurs lignes ; la première est le titre (gras). */
-export function buildPdf(lines: readonly string[]): Buffer {
+export function buildPdf(source: readonly string[]): Buffer {
+  const lines = wrapLines(source);
   const pages: string[][] = [];
   for (let index = 0; index < Math.max(lines.length, 1); index += LINES_PER_PAGE) {
     pages.push(lines.slice(index, index + LINES_PER_PAGE));

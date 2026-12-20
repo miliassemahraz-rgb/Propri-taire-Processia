@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { pdfTexts } from '../ai/fake-ai.js';
 import { controlReport, relanceLetter } from './letters.js';
-import { buildPdf, pdfString } from './pdf.js';
+import { buildPdf, MAX_LINE_CHARS, pdfString, wrapLines } from './pdf.js';
 
 describe('PDF généré', () => {
   it('échappe les parenthèses et écrit les accents en latin-1', () => {
@@ -53,5 +53,39 @@ describe('PDF généré', () => {
     ).join('\n');
     expect(report).toContain('non conforme');
     expect(report).toContain('Écart de caisse');
+  });
+
+  it('coupe les lignes longues à la largeur de la page, sans couper un mot court', () => {
+    const long = Array.from({ length: 40 }, (_, i) => `mot${String(i)}`).join(' ');
+    const lines = wrapLines([long]);
+    expect(lines.length).toBeGreaterThan(2);
+    expect(lines.every((line) => line.length <= MAX_LINE_CHARS)).toBe(true);
+    expect(lines.join(' ')).toBe(long);
+    expect(wrapLines(['x'.repeat(200)]).every((line) => line.length <= MAX_LINE_CHARS)).toBe(true);
+    expect(pdfTexts(buildPdf(['Titre', long])).length).toBe(lines.length + 1);
+  });
+
+  it('normalise les fins de ligne CRLF, CR et les tabulations', () => {
+    expect(wrapLines(['a\r\nb\rc\td'])).toEqual(['a', 'b', 'c    d']);
+    const text = buildPdf(['T', 'un\r\ndeux\tfin']).toString('latin1');
+    expect(text).not.toContain('?');
+    expect(pdfTexts(buildPdf(['T', 'un\r\ndeux\tfin']))).toEqual(['T', 'un', 'deux    fin']);
+  });
+
+  it('la lettre sans date limite omet la ligne de date', () => {
+    const base = {
+      raisonSociale: 'Société Dupont',
+      exercice: 2026,
+      numero: 1,
+      motif: 'Relevés',
+      cabinet: 'Cabinet Test',
+      date: '2027-02-01',
+    };
+    for (const dateLimite of [undefined, null]) {
+      const letter = pdfTexts(relanceLetter({ ...base, dateLimite })).join('\n');
+      expect(letter).toContain('Société Dupont');
+      expect(letter).not.toContain('avant le');
+      expect(letter).not.toContain('undefined');
+    }
   });
 });

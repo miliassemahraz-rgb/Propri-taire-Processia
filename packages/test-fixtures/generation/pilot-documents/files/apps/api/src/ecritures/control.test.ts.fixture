@@ -1,0 +1,13 @@
+import { describe, expect, it } from 'vitest';
+import { controlNeeded } from './control.js';
+
+describe('relance du contrôle d’une écriture', () => {
+  const before = { montant: 100, statut_rapprochement: 'rapprochee' };
+  it('ne relance pas la règle quand ni le montant ni le statut ne changent', () => {
+    expect(controlNeeded(before, { ...before })).toBe(false);
+  });
+  it('relance la règle quand le montant ou le statut change', () => {
+    expect(controlNeeded(before, { ...before, montant: 1500 })).toBe(true);
+    expect(controlNeeded(before, { ...before, statut_rapprochement: 'ecart' })).toBe(true);
+  });
+});
