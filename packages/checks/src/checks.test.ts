@@ -394,6 +394,42 @@ describe('conformité au modèle', () => {
     });
   });
 
+  describe('types de documents (WP-36)', () => {
+    const doc = {
+      ...Object.values(model.elements)[0],
+      id: 'doc-test-id',
+      code: 'DOC-99',
+      kind: 'app_document_type',
+      key: 'piece_test',
+      acceptedMimes: ['image/svg+xml', 'text/x-c++', 'application/(x'],
+    };
+    const withDoc = { ...model, elements: { ...model.elements, [doc.id]: doc } } as typeof model;
+    const docMarker = '// @model app_document_type:piece_test';
+    const quotedMimes = (mimes: string[]) =>
+      `export const MIMES = [${mimes.map((m) => `'${m}'`).join(', ')}];`;
+
+    it('les métacaractères des formats MIME sont échappés (+, *, parenthèse)', () => {
+      const files = project({
+        'apps/api/src/model.ts': markers,
+        'apps/api/src/doc.ts': `${docMarker}\n${quotedMimes(doc.acceptedMimes)}`,
+      });
+      expect(checkConformity(files, withDoc).status).toBe('passed');
+      const missing = project({
+        'apps/api/src/model.ts': markers,
+        'apps/api/src/doc.ts': `${docMarker}\n${quotedMimes(['image/svg+xml', 'text/x-c++'])}`,
+      });
+      expect(codesOf(checkConformity(missing, withDoc))).toEqual(['DOCUMENT_MIME_MISSING']);
+    });
+
+    it('un projet de WP-35 n’est pas jugé sur les types de WP-36 en portée complète', () => {
+      const files = project({ 'apps/api/src/model.ts': markers });
+      expect(checkConformity(files, withDoc).status).toBe('passed');
+      // Le plan qui les couvre les exige.
+      const planned = checkConformity(files, withDoc, { codes: new Set(['DOC-99']) });
+      expect(codesOf(planned)).toEqual(['ELEMENT_MISSING']);
+    });
+  });
+
   it('le périmètre des scénarios peut être limité à ceux du plan', () => {
     const files = project({ 'apps/api/src/model.ts': markers });
     const result = checkConformity(files, model, { scenarios: true, scenarioCodes: new Set() });

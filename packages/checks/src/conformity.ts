@@ -81,8 +81,10 @@ export function collectScenarioMarkers(files: FileMap): Set<string> {
   return found;
 }
 
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&');
+
 const quoted = (name: string, text: string): boolean =>
-  new RegExp(`['"\`]${name}['"\`]`).test(text);
+  new RegExp(`['"\`]${escapeRegExp(name)}['"\`]`).test(text);
 
 export interface ConformityOptions {
   /**
@@ -179,6 +181,9 @@ function permissionDetails(element: AppPermission, roleKey: (id: string) => stri
   ];
 }
 
+/** Familles apparues avec WP-36. */
+const WP36_KINDS: readonly string[] = ['app_document_type', 'app_indicator', 'app_retention'];
+
 export function checkConformity(
   files: FileMap,
   model: AppModel,
@@ -186,7 +191,15 @@ export function checkConformity(
 ): StaticCheckOutcome {
   const sites = collectMarkers(files);
   const findings: Finding[] = [];
-  const kinds: readonly string[] = options.legacy === true ? LEGACY_KINDS : INVENTORY_KINDS;
+  // Sans plan (portée complète), les familles de WP-36 ne sont exigées que si le code en porte déjà
+  // les marqueurs : un projet de WP-35 n'a jamais reçu l'ordre de les réaliser.
+  const present = new Set(sites.map((site) => site.kind));
+  const kinds: readonly string[] =
+    options.legacy === true
+      ? LEGACY_KINDS
+      : options.codes !== undefined
+        ? INVENTORY_KINDS
+        : INVENTORY_KINDS.filter((kind) => !WP36_KINDS.includes(kind) || present.has(kind));
   const elements = Object.values(model.elements)
     .filter((element) => kinds.includes(element.kind))
     .filter((element) => options.codes === undefined || options.codes.has(element.code))
