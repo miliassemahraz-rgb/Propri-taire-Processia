@@ -32,6 +32,11 @@ describe('ordre de purge', () => {
       ['app_generation_reviews', 'ai_calls'],
       ['app_generation_approvals', 'app_generations'],
       ['app_generation_tasks', 'app_generations'],
+      ['app_recettes', 'app_generations'],
+      ['app_recettes', 'ai_calls'],
+      ['app_recette_scenarios', 'app_recettes'],
+      ['app_recette_corrections', 'app_recette_scenarios'],
+      ['app_recette_corrections', 'app_recettes'],
       ['app_generation_tasks', 'ai_calls'],
       ['change_proposals', 'ai_calls'],
     ];

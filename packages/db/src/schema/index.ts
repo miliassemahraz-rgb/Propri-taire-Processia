@@ -802,6 +802,102 @@ export const appGenerationApprovals = pgTable(
   (t) => [index('app_generation_approvals_idx').on(t.generationId, t.createdAt)],
 );
 
+// ===================== Recette (WP-37, ADR 0053) =====================
+
+export const RECETTE_STATUSES = ['open', 'closed'] as const;
+export const RECETTE_ENV_STATUSES = ['simulated', 'unavailable', 'stopped'] as const;
+export const RECETTE_SCENARIO_STATUSES = [
+  'todo',
+  'passed',
+  'failed',
+  'blocked',
+  'accepted_with_reserve',
+] as const;
+export const RECETTE_CORRECTION_STATUSES = ['open', 'in_progress', 'resolved', 'dismissed'] as const;
+
+/**
+ * Version de recette d'une génération : un code approuvé (révision relue), ses jeux de données
+ * fictifs, son environnement. Chaque correction approuvée ouvre une nouvelle version.
+ */
+export const appRecettes = pgTable(
+  'app_recettes',
+  {
+    id: pk(),
+    missionId: missionId(),
+    generationId: uuid('generation_id')
+      .notNull()
+      .references(() => appGenerations.id, { onDelete: 'cascade' }),
+    version: integer('version').notNull(),
+    /** Révision (commit) du code recetté. */
+    revision: text('revision').notNull(),
+    modelVersion: integer('model_version').notNull(),
+    status: text('status').notNull().default('open'),
+    /** Environnement : simulé (bac à sable local) ou indisponible (images non construites). */
+    envStatus: text('env_status').notNull(),
+    /** Jeux de données fictifs, par objet (sortie normalisée du pipeline `testdata`). */
+    datasets: jsonb('datasets').$type<Json>().notNull().default([]),
+    testdataCallId: uuid('testdata_call_id').references(() => aiCalls.id, {
+      onDelete: 'set null',
+    }),
+    createdBy: uuid('created_by').references(() => users.id),
+    createdAt: createdAt(),
+    closedAt: tstz('closed_at'),
+    closedBy: uuid('closed_by').references(() => users.id),
+    closureComment: text('closure_comment'),
+  },
+  (t) => [uniqueIndex('app_recettes_version_uq').on(t.missionId, t.version)],
+);
+
+/** Scénario d'une version de recette et son état, rempli par le recetteur. */
+export const appRecetteScenarios = pgTable(
+  'app_recette_scenarios',
+  {
+    id: pk(),
+    missionId: missionId(),
+    recetteId: uuid('recette_id')
+      .notNull()
+      .references(() => appRecettes.id, { onDelete: 'cascade' }),
+    seq: integer('seq').notNull(),
+    /** Identifiant stable : celui du marqueur `@scenario` des tests générés. */
+    scenarioId: text('scenario_id').notNull(),
+    kind: text('kind').notNull(),
+    /** Définition lisible (`RecetteScenarioDef`). */
+    definition: jsonb('definition').$type<Json>().notNull(),
+    status: text('status').notNull().default('todo'),
+    comment: text('comment'),
+    decidedBy: uuid('decided_by').references(() => users.id),
+    decidedAt: tstz('decided_at'),
+  },
+  (t) => [uniqueIndex('app_recette_scenarios_uq').on(t.recetteId, t.scenarioId)],
+);
+
+/** Demande de correction ouverte par l'échec d'un scénario. */
+export const appRecetteCorrections = pgTable(
+  'app_recette_corrections',
+  {
+    id: pk(),
+    missionId: missionId(),
+    recetteId: uuid('recette_id')
+      .notNull()
+      .references(() => appRecettes.id, { onDelete: 'cascade' }),
+    scenarioRowId: uuid('scenario_row_id')
+      .notNull()
+      .references(() => appRecetteScenarios.id, { onDelete: 'cascade' }),
+    /** Constat du recetteur (du contenu : jamais journalisé). */
+    message: text('message').notNull(),
+    status: text('status').notNull().default('open'),
+    handledBy: uuid('handled_by').references(() => users.id),
+    handledAt: tstz('handled_at'),
+    /** Version de recette qui a repris le scénario après la correction. */
+    resolvedInRecetteId: uuid('resolved_in_recette_id').references(() => appRecettes.id, {
+      onDelete: 'set null',
+    }),
+    createdBy: uuid('created_by').references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index('app_recette_corrections_idx').on(t.recetteId, t.createdAt)],
+);
+
 /**
  * Tables cloisonnées par RLS (politique sur `mission_id`). Liste partagée par la migration RLS
  * (vérifiée par test) et par le test paramétré d'isolation.
@@ -815,6 +911,9 @@ export const MISSION_SCOPED_TABLES = [
   'app_generation_checks',
   'app_generation_reviews',
   'app_generation_approvals',
+  'app_recettes',
+  'app_recette_scenarios',
+  'app_recette_corrections',
   'model_version_elements',
   'change_proposals',
   'dialogue_messages',

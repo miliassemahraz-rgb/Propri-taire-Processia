@@ -13,3 +13,4 @@ export * from './pilot-app.js';
 export * from './pilot-generation.js';
 export * from './pilot-app-design.js';
 export * from './pilot-mockup.js';
+export * from './pilot-testdata.js';

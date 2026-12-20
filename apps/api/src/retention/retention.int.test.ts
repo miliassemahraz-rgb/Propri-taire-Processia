@@ -145,6 +145,18 @@ async function populate(missionId: string, suffix: string): Promise<void> {
     [missionId, id(5)],
   );
   await q(
+    `insert into app_recettes (id, mission_id, generation_id, version, revision, model_version, env_status, testdata_call_id) values ($1, $2, $3, 1, 'abc', 1, 'simulated', $4)`,
+    [id(7), missionId, id(5), id(2)],
+  );
+  await q(
+    `insert into app_recette_scenarios (id, mission_id, recette_id, seq, scenario_id, kind, definition) values ($1, $2, $3, 1, 'cycle:a', 'path', '{}')`,
+    [id(8), missionId, id(7)],
+  );
+  await q(
+    `insert into app_recette_corrections (mission_id, recette_id, scenario_row_id, message) values ($1, $2, $3, 'Écart')`,
+    [missionId, id(7), id(8)],
+  );
+  await q(
     `insert into model_version_elements (mission_id, version, element_id, change) values ($1, 9001, 'E1', 'added')`,
     [missionId],
   );

@@ -64,6 +64,34 @@ async function seedMission(missionId: string, label: string): Promise<void> {
     revision: 'abc',
     decision: 'approved',
   });
+  const [recette] = await admin
+    .insert(s.appRecettes)
+    .values({
+      missionId,
+      generationId: generation?.id ?? '',
+      version: 1,
+      revision: 'abc',
+      modelVersion: 1,
+      envStatus: 'simulated',
+    })
+    .returning({ id: s.appRecettes.id });
+  const [recetteScenario] = await admin
+    .insert(s.appRecetteScenarios)
+    .values({
+      missionId,
+      recetteId: recette?.id ?? '',
+      seq: 1,
+      scenarioId: 'cycle:a>b',
+      kind: 'path',
+      definition: {},
+    })
+    .returning({ id: s.appRecetteScenarios.id });
+  await admin.insert(s.appRecetteCorrections).values({
+    missionId,
+    recetteId: recette?.id ?? '',
+    scenarioRowId: recetteScenario?.id ?? '',
+    message: label,
+  });
   await admin
     .insert(s.changeProposals)
     .values({ missionId, baseVersion: 1, instruction: label, changeSet: {} });
@@ -184,7 +212,7 @@ describe('migrations et rôles', () => {
     await migrateDatabase(urls);
     await migrateDatabase(urls);
     expect(await applied()).toBe(before);
-    expect(before).toBe(13);
+    expect(before).toBe(14);
   });
 
   it("l'application utilise un rôle non propriétaire, sans SUPERUSER ni BYPASSRLS", async () => {
