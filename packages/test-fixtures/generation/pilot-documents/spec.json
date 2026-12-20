@@ -333,9 +333,7 @@
           "path": "apps/api/src/controles/controles.service.ts"
         }
       ],
-      "covers": [
-        "app_entity:controle_qualite"
-      ]
+      "covers": ["app_entity:controle_qualite"]
     },
     {
       "key": "T19",
