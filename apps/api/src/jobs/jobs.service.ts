@@ -19,6 +19,8 @@ export const JOB_QUEUES = {
   exportCreate: 'export.create',
   /** Génération du code d'une application (plan, écriture, contrôles) : WP-33. */
   appgenGenerate: 'appgen.generate',
+  /** Construction et signature du paquet de l'application (WP-38). */
+  appPackage: 'app.package',
   /** Tâches du runner (WP-32) : le producteur crée la file avec les mêmes options que le runner. */
   appgenRun: 'appgen.run',
 } as const;
@@ -94,7 +96,7 @@ export class JobsService implements OnModuleDestroy {
         queue,
         queue === JOB_QUEUES.appgenGenerate
           ? { retryLimit: 0, expireInSeconds: generationJobExpirySeconds(this.env) }
-          : queue === JOB_QUEUES.appgenRun
+          : queue === JOB_QUEUES.appgenRun || queue === JOB_QUEUES.appPackage
             ? { retryLimit: 0, expireInSeconds: 4 * 3600 }
             : { retryLimit: 2, retryDelay: 5, retryBackoff: true },
       );

@@ -1,3 +1,4 @@
+import { createReadStream } from 'node:fs';
 import {
   DeleteObjectCommand,
   DeleteObjectsCommand,
@@ -107,6 +108,27 @@ export class StorageService implements OnModuleDestroy {
         Bucket: this.artifactsBucket,
         Key: key,
         Body: body,
+        ContentType: contentType,
+      }),
+    );
+  }
+
+  /**
+   * Écrit un gros fichier (paquet de l'application) sans le charger en mémoire : lecture en flux,
+   * taille annoncée. Limite d'un envoi simple : 5 Gio.
+   */
+  async putArtifactFile(
+    key: string,
+    path: string,
+    sizeBytes: number,
+    contentType: string,
+  ): Promise<void> {
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.artifactsBucket,
+        Key: key,
+        Body: createReadStream(path),
+        ContentLength: sizeBytes,
         ContentType: contentType,
       }),
     );

@@ -59,6 +59,9 @@ importers:
       '@processia/appgen':
         specifier: workspace:*
         version: link:../../packages/appgen
+      '@processia/apppack':
+        specifier: workspace:*
+        version: link:../../packages/apppack
       '@processia/bpmn':
         specifier: workspace:*
         version: link:../../packages/bpmn

@@ -8,3 +8,7 @@ export * from './build.js';
 export * from './verify.js';
 export * from './compose.js';
 export * from './tool.js';
+export * from './assemble.js';
+export * from './cli/exec.js';
+export { backupId } from './cli/backup.js';
+export * from './source.js';

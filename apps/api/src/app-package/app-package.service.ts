@@ -1,0 +1,437 @@
+import { createHash, createPublicKey } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import {
+  BuildError,
+  ImagesError,
+  SignatureError,
+  TarError,
+  assemblePackage,
+  buildAppImages,
+  buildToolArchive,
+  keyIdOf,
+  loadPrivateKey,
+  publicKeyPemOf,
+  readSourceArchive,
+  realExec,
+  type SourceFile,
+} from '@processia/apppack';
+import type { Env } from '@processia/config/env';
+import {
+  PRESIGNED_URL_TTL_SECONDS,
+  type AppPackageDownloadDto,
+  type AppPackageDto,
+  type AppPackageErrorCodeDto,
+  type AppPackageStatusDto,
+  type AppPackageTrustDto,
+  type AppPackagesOverviewDto,
+} from '@processia/contracts';
+import {
+  appGenerations,
+  appPackages,
+  withMission,
+  type Database,
+  type MissionTx,
+} from '@processia/db';
+import { mockupBranding } from '@processia/model';
+import { desc, eq, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { AppModelService } from '../application/app-model.service.js';
+import { AuthError } from '../auth/errors.js';
+import { AuditService, CLOCK, type Clock } from '../auth/services.js';
+import { DB } from '../db/db.module.js';
+import { ENV } from '../env.js';
+import { GenerationService, generationSkeletonDir } from '../generation/generation.service.js';
+import { openMissionWorkspace } from '../generation/workspace-store.js';
+import { JOB_QUEUES, JobsService } from '../jobs/jobs.service.js';
+import type { MissionContext } from '../policy/mission-context.js';
+import { StorageService } from '../storage/storage.service.js';
+
+type PackageRow = typeof appPackages.$inferSelect;
+
+const jobDataSchema = z.object({ missionId: z.string().uuid(), packageId: z.string().uuid() });
+
+const slugify = (name: string): string => {
+  const slug = name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+  return slug.length === 0 ? 'application' : slug;
+};
+
+export function packageFilename(slug: string, version: string): string {
+  return `${slug}-${version}.tar`;
+}
+
+/** Version du paquet : version du modèle, puis rang de reconstruction du même modèle (`x.y.0`). */
+export function packageVersion(modelVersion: number, existingForModel: number): string {
+  return `${String(modelVersion)}.${String(existingForModel)}.0`;
+}
+
+function toDto(row: PackageRow): AppPackageDto {
+  return {
+    id: row.id,
+    version: row.version,
+    modelVersion: row.modelVersion,
+    revision: row.revision.slice(0, 12),
+    status: row.status as AppPackageStatusDto,
+    imagesIncluded: row.imagesIncluded,
+    sizeBytes: row.sizeBytes,
+    sha256: row.sha256,
+    signerKeyId: row.signerKeyId,
+    errorCode: row.errorCode as AppPackageErrorCodeDto | null,
+    createdAt: row.createdAt.toISOString(),
+    completedAt: row.completedAt?.toISOString() ?? null,
+  };
+}
+
+/** Code d'échec stable d'une erreur de construction : jamais de message (aucun contenu, aucune clé). */
+export function errorCodeOf(error: unknown): AppPackageErrorCodeDto {
+  if (error instanceof BuildError)
+    return error.code === 'SECRET_REFUSED' ? 'SECRET_REFUSED' : 'INTERNAL';
+  if (error instanceof ImagesError) return error.code;
+  if (error instanceof SignatureError) return 'SIGNING_FAILED';
+  if (error instanceof TarError) return 'SOURCE_UNAVAILABLE';
+  return 'INTERNAL';
+}
+
+async function sha256OfFile(path: string): Promise<string> {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer);
+  return hash.digest('hex');
+}
+
+/**
+ * Paquet signé de l'application générée (WP-38, ADR 0054). L'API crée la ligne et pose le job ;
+ * le worker lit le code approuvé dans le dépôt de la mission, assemble et signe le paquet
+ * (`@processia/apppack`), l'écrit dans S3, puis marque la ligne prête. La clé privée vient de
+ * `APP_PACKAGE_SIGNING_KEY` : elle n'est ni stockée, ni journalisée, ni renvoyée.
+ */
+@Injectable()
+export class AppPackageService implements OnModuleInit {
+  private readonly logger = new Logger(AppPackageService.name);
+  /** Clé publique et empreinte, dérivées une fois ; `null` : clé absente ou illisible. */
+  private readonly signer: { keyId: string; publicKeyPem: string } | null;
+
+  constructor(
+    @Inject(DB) private readonly db: Database,
+    @Inject(ENV) private readonly env: Env,
+    @Inject(JobsService) private readonly jobs: JobsService,
+    @Inject(StorageService) private readonly storage: StorageService,
+    @Inject(GenerationService) private readonly generation: GenerationService,
+    @Inject(AppModelService) private readonly apps: AppModelService,
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(CLOCK) private readonly clock: Clock,
+  ) {
+    this.signer = this.deriveSigner();
+  }
+
+  onModuleInit(): void {
+    this.jobs.addConsumer(JOB_QUEUES.appPackage, (data) => this.process(data));
+  }
+
+  private deriveSigner(): { keyId: string; publicKeyPem: string } | null {
+    if (this.env.APP_PACKAGE_SIGNING_KEY === undefined) return null;
+    try {
+      const privateKey = loadPrivateKey(this.env.APP_PACKAGE_SIGNING_KEY);
+      return {
+        keyId: keyIdOf(createPublicKey(privateKey)),
+        publicKeyPem: publicKeyPemOf(privateKey),
+      };
+    } catch {
+      // Jamais la valeur : seulement le fait que la clé est inutilisable.
+      this.logger.error(
+        'APP_PACKAGE_SIGNING_KEY est illisible : construction de paquets désactivée.',
+      );
+      return null;
+    }
+  }
+
+  // ------------------------------------------------------------------ lecture
+
+  async overview(ctx: MissionContext): Promise<AppPackagesOverviewDto> {
+    return ctx.run(async (tx) => {
+      const latest = await this.generation.latestForRecette(tx);
+      const rows = await tx
+        .select()
+        .from(appPackages)
+        .orderBy(desc(appPackages.createdAt), desc(appPackages.id));
+      return {
+        signingConfigured: this.signer !== null,
+        signerKeyId: this.signer?.keyId ?? null,
+        imagesMode: this.env.APP_PACKAGE_IMAGES,
+        gate: latest?.gate ?? { allowed: false, reason: 'NOT_COMPLETED', revision: null },
+        packages: rows.map(toDto),
+      };
+    });
+  }
+
+  async get(ctx: MissionContext, packageId: string): Promise<AppPackageDto> {
+    return ctx.run(async (tx) => toDto(await this.load(tx, packageId)));
+  }
+
+  private async load(tx: MissionTx, packageId: string): Promise<PackageRow> {
+    const [row] = await tx.select().from(appPackages).where(eq(appPackages.id, packageId));
+    if (row === undefined) throw new AuthError('NOT_FOUND');
+    return row;
+  }
+
+  /** Ancre de confiance : clé publique et empreinte (aucun secret). */
+  trust(): AppPackageTrustDto {
+    if (this.signer === null) {
+      throw new AuthError('CONFLICT', { reason: 'SIGNING_KEY_MISSING' });
+    }
+    return {
+      algorithm: 'ed25519',
+      keyId: this.signer.keyId,
+      publicKeyPem: this.signer.publicKeyPem,
+    };
+  }
+
+  /** Archive de l'outil `processia-app` (premier téléchargement) avec la clé publique de la plateforme. */
+  async toolArchive(): Promise<{ data: Buffer; filename: string; sha256: string }> {
+    const trust = this.trust();
+    const dir = await mkdtemp(join(this.workRoot(), 'tool-'));
+    try {
+      const file = join(dir, 'processia-app.tar');
+      await buildToolArchive({
+        outFile: file,
+        publicKeyPem: trust.publicKeyPem,
+        createdAt: this.clock.now(),
+      });
+      const data = await readFile(file);
+      return {
+        data,
+        filename: 'processia-app-outil.tar',
+        sha256: createHash('sha256').update(data).digest('hex'),
+      };
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  async download(
+    ctx: MissionContext,
+    userId: string,
+    packageId: string,
+  ): Promise<AppPackageDownloadDto> {
+    const row = await ctx.run((tx) => this.load(tx, packageId));
+    if (
+      row.status !== 'ready' ||
+      row.storageKey === null ||
+      row.sha256 === null ||
+      row.sizeBytes === null
+    ) {
+      throw new AuthError('CONFLICT', { reason: 'PACKAGE_NOT_READY' });
+    }
+    const filename = row.storageKey.split('/').pop() ?? `application-${row.version}.tar`;
+    const url = await this.storage.presignArtifactDownload(
+      row.storageKey,
+      filename,
+      'application/x-tar',
+    );
+    await this.audit.record({
+      actorId: userId,
+      action: 'app_package.downloaded',
+      target: ctx.missionId,
+      payload: { packageId: row.id, version: row.version },
+    });
+    return {
+      url,
+      expiresInSeconds: PRESIGNED_URL_TTL_SECONDS,
+      filename,
+      sha256: row.sha256,
+      sizeBytes: row.sizeBytes,
+    };
+  }
+
+  // ------------------------------------------------------------------ création
+
+  private async lockPackages(tx: MissionTx, missionId: string): Promise<void> {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`${missionId}:package`}, 0))`,
+    );
+  }
+
+  /** Crée la ligne (`building`) et pose le job : le code doit être approuvé (ADR 0050). */
+  async create(ctx: MissionContext, userId: string): Promise<AppPackageDto> {
+    if (this.signer === null) throw new AuthError('CONFLICT', { reason: 'SIGNING_KEY_MISSING' });
+    const row = await ctx.run(async (tx) => {
+      await this.lockPackages(tx, ctx.missionId);
+      const latest = await this.generation.latestForRecette(tx);
+      if (latest === null || !latest.gate.allowed || latest.gate.revision === null) {
+        throw new AuthError('CONFLICT', {
+          reason: 'PACKAGE_NOT_ALLOWED',
+          blocker: latest?.gate.reason ?? 'NO_GENERATION',
+        });
+      }
+      const rows = await tx.select().from(appPackages).orderBy(desc(appPackages.createdAt));
+      if (rows.some((r) => r.status === 'building')) {
+        throw new AuthError('CONFLICT', { reason: 'PACKAGE_BUILDING' });
+      }
+      const revision = latest.gate.revision;
+      if (rows.some((r) => r.status === 'ready' && r.revision === revision)) {
+        throw new AuthError('CONFLICT', { reason: 'PACKAGE_UP_TO_DATE' });
+      }
+      const sameModel = rows.filter((r) => r.modelVersion === latest.modelVersion).length;
+      const [created] = await tx
+        .insert(appPackages)
+        .values({
+          missionId: ctx.missionId,
+          generationId: latest.id,
+          version: packageVersion(latest.modelVersion, sameModel),
+          modelVersion: latest.modelVersion,
+          revision,
+          imagesIncluded: this.env.APP_PACKAGE_IMAGES === 'build',
+          createdBy: userId,
+        })
+        .returning();
+      if (created === undefined) throw new Error('Paquet non créé.');
+      return created;
+    });
+    await this.audit.record({
+      actorId: userId,
+      action: 'app_package.requested',
+      target: ctx.missionId,
+      payload: { packageId: row.id, version: row.version },
+    });
+    try {
+      await this.jobs.send(JOB_QUEUES.appPackage, { missionId: ctx.missionId, packageId: row.id });
+    } catch (error) {
+      await this.fail(ctx.missionId, row.id, 'INTERNAL');
+      throw error;
+    }
+    return toDto(row);
+  }
+
+  // ------------------------------------------------------------------ construction (worker)
+
+  private workRoot(): string {
+    return this.env.APP_PACKAGE_WORK_DIR ?? tmpdir();
+  }
+
+  private async fail(
+    missionId: string,
+    packageId: string,
+    code: AppPackageErrorCodeDto,
+  ): Promise<void> {
+    await withMission(this.db, missionId, (tx) =>
+      tx
+        .update(appPackages)
+        .set({ status: 'failed', errorCode: code, completedAt: this.clock.now() })
+        .where(eq(appPackages.id, packageId)),
+    );
+  }
+
+  /** Consommateur de `app.package` : assemble, signe, envoie, marque prêt. */
+  async process(data: unknown): Promise<void> {
+    const { missionId, packageId } = jobDataSchema.parse(data);
+    const row = await withMission(this.db, missionId, async (tx) => {
+      const [found] = await tx.select().from(appPackages).where(eq(appPackages.id, packageId));
+      return found;
+    });
+    if (row === undefined || row.status !== 'building') {
+      this.logger.warn(`Paquet ${packageId} ignoré : état ${row?.status ?? 'absent'}.`);
+      return;
+    }
+    const key = this.env.APP_PACKAGE_SIGNING_KEY;
+    if (key === undefined || this.signer === null) {
+      await this.fail(missionId, packageId, 'SIGNING_FAILED');
+      return;
+    }
+    const work = await mkdtemp(join(this.workRoot(), 'app-package-'));
+    try {
+      const { generation, appModel } = await withMission(this.db, missionId, async (tx) => {
+        const [gen] = await tx
+          .select()
+          .from(appGenerations)
+          .where(eq(appGenerations.id, row.generationId));
+        const model = await this.apps.loadModel(tx, missionId, row.modelVersion);
+        return { generation: gen, appModel: model };
+      });
+      const appName = mockupBranding(appModel).appName;
+      if (generation === undefined) throw new TarError('TAR_TRUNCATED', 'génération absente');
+
+      const workspace = await openMissionWorkspace(this.storage, missionId, {
+        branch: generation.branch,
+        baseBranch: null,
+        skeletonDir: generationSkeletonDir(this.env),
+        fresh: false,
+      });
+      let sourceFiles: SourceFile[];
+      try {
+        sourceFiles = await readSourceArchive(await workspace.archive(row.revision));
+      } finally {
+        await workspace.dispose();
+      }
+
+      const slug = slugify(appName);
+      const outFile = join(work, packageFilename(slug, row.version));
+      const buildImages = this.env.APP_PACKAGE_IMAGES === 'build';
+      if (buildImages) {
+        const sourceDir = join(work, 'source');
+        for (const file of sourceFiles) {
+          const target = join(sourceDir, file.path);
+          await mkdir(dirname(target), { recursive: true });
+          await writeFile(target, file.data, { mode: file.executable === true ? 0o755 : 0o644 });
+        }
+        await buildAppImages({ exec: realExec, sourceDir, slug, version: row.version });
+      }
+      const manifest = await assemblePackage({
+        outFile,
+        privateKeyPem: key,
+        app: { slug, name: appName, version: row.version },
+        model: { version: row.modelVersion, revision: row.revision.slice(0, 12) },
+        createdAt: this.clock.now(),
+        sourceFiles,
+        extraFiles: [
+          {
+            path: 'model/app-model.json',
+            data: Buffer.from(`${JSON.stringify(appModel, null, 2)}\n`),
+          },
+        ],
+        images: buildImages
+          ? { exec: realExec, workDir: work, includeInfra: this.env.APP_PACKAGE_INFRA_IMAGES }
+          : null,
+        composeProject: `processia-${slug}`.slice(0, 60),
+      });
+      const info = await stat(outFile);
+      const sha256 = await sha256OfFile(outFile);
+      const storageKey = `missions/${missionId}/packages/${packageId}/${packageFilename(slug, row.version)}`;
+      try {
+        await this.storage.putArtifactFile(storageKey, outFile, info.size, 'application/x-tar');
+      } catch {
+        await this.fail(missionId, packageId, 'STORAGE_FAILED');
+        return;
+      }
+      await withMission(this.db, missionId, (tx) =>
+        tx
+          .update(appPackages)
+          .set({
+            status: 'ready',
+            sha256,
+            sizeBytes: info.size,
+            storageKey,
+            signerKeyId: manifest.signer.keyId,
+            imagesIncluded: manifest.images.length > 0,
+            completedAt: this.clock.now(),
+          })
+          .where(eq(appPackages.id, packageId)),
+      );
+      this.logger.log(`Paquet ${packageId} prêt (${String(info.size)} octets).`);
+    } catch (error) {
+      const code = errorCodeOf(error);
+      // Le code seulement : le message peut citer un chemin ou, pour une clé, un fragment.
+      this.logger.error(`Paquet ${packageId} en échec : ${code}`);
+      await this.fail(missionId, packageId, code);
+    } finally {
+      await rm(work, { recursive: true, force: true });
+    }
+  }
+}

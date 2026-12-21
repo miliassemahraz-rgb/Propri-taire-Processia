@@ -400,3 +400,19 @@ describe('PackageError', () => {
     expect(new PackageError('HASH_MISMATCH', 'x').code).toBe('HASH_MISMATCH');
   });
 });
+
+describe('archive source (git archive)', () => {
+  it('lit les fichiers d’une archive tar.gz et refuse un lien', async () => {
+    const { gzipSync } = await import('node:zlib');
+    const { readSourceArchive } = await import('./source.js');
+    const file = join(dir, `src-${(counter += 1)}.tar`);
+    const writer = await TarWriter.create(file);
+    await writer.addBuffer('a/b.txt', Buffer.from('bonjour'));
+    await writer.addBuffer('run.sh', Buffer.from('#!/bin/sh\n'), 0o755);
+    await writer.finish();
+    const files = await readSourceArchive(gzipSync(await readFile(file)));
+    expect(files.map((f) => f.path).sort()).toEqual(['a/b.txt', 'run.sh']);
+    expect(files.find((f) => f.path === 'run.sh')?.executable).toBe(true);
+    expect(files.find((f) => f.path === 'a/b.txt')?.data.toString()).toBe('bonjour');
+  });
+});

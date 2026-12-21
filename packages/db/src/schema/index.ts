@@ -903,6 +903,42 @@ export const appRecetteCorrections = pgTable(
   (t) => [index('app_recette_corrections_idx').on(t.recetteId, t.createdAt)],
 );
 
+export const APP_PACKAGE_STATUSES = ['building', 'ready', 'failed'] as const;
+
+/**
+ * Paquet signé de l'application générée (WP-38, ADR 0054) : une ligne par construction, du code
+ * approuvé (révision) à l'archive stockée dans S3. Le fichier n'est jamais dans la base ; seuls
+ * l'empreinte, la taille et la clé de stockage le sont. Aucun secret ici.
+ */
+export const appPackages = pgTable(
+  'app_packages',
+  {
+    id: pk(),
+    missionId: missionId(),
+    generationId: uuid('generation_id')
+      .notNull()
+      .references(() => appGenerations.id, { onDelete: 'cascade' }),
+    /** Version du paquet (`x.y.0`) : version du modèle, puis rang de reconstruction. */
+    version: text('version').notNull(),
+    modelVersion: integer('model_version').notNull(),
+    /** Révision (commit) du code empaqueté. */
+    revision: text('revision').notNull(),
+    status: text('status').notNull().default('building'),
+    /** Images exportées dans l'archive (sinon construites à l'installation). */
+    imagesIncluded: boolean('images_included').notNull().default(false),
+    sha256: text('sha256'),
+    sizeBytes: bigint('size_bytes', { mode: 'number' }),
+    storageKey: text('storage_key'),
+    /** Empreinte de la clé publique qui a signé (information, jamais la clé privée). */
+    signerKeyId: text('signer_key_id'),
+    errorCode: text('error_code'),
+    createdBy: uuid('created_by').references(() => users.id),
+    createdAt: createdAt(),
+    completedAt: tstz('completed_at'),
+  },
+  (t) => [uniqueIndex('app_packages_version_uq').on(t.missionId, t.version)],
+);
+
 /**
  * Tables cloisonnées par RLS (politique sur `mission_id`). Liste partagée par la migration RLS
  * (vérifiée par test) et par le test paramétré d'isolation.
@@ -919,6 +955,7 @@ export const MISSION_SCOPED_TABLES = [
   'app_recettes',
   'app_recette_scenarios',
   'app_recette_corrections',
+  'app_packages',
   'model_version_elements',
   'change_proposals',
   'dialogue_messages',

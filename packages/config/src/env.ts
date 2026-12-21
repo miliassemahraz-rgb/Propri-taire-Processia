@@ -141,6 +141,19 @@ export const envSchema = z.object({
   /** Conformité au modèle : éléments couverts par le plan (`planned`) ou tout le modèle (`full`) [PO-411]. */
   APPGEN_CONFORMITY_SCOPE: z.enum(['planned', 'full']).default('planned'),
 
+  // Paquet de l'application générée (WP-38, ADR 0054).
+  /**
+   * Clé privée Ed25519 (PEM PKCS#8, `\n` littéraux ou base64) qui signe les paquets. Jamais dans
+   * git ni dans les journaux ; absente, la construction d'un paquet est refusée (503).
+   */
+  APP_PACKAGE_SIGNING_KEY: z.string().min(40).optional(),
+  /** Images : `none` (construites à l'installation) ; `build` (docker build sur l'hôte du worker, puis export). */
+  APP_PACKAGE_IMAGES: z.enum(['none', 'build']).default('none'),
+  /** Joint PostgreSQL, MinIO et Mailpit au paquet (installation hors ligne) quand les images sont exportées. */
+  APP_PACKAGE_INFRA_IMAGES: envBoolean.default(true),
+  /** Dossier de travail du worker pour construire un paquet ; absent : dossier temporaire du système. */
+  APP_PACKAGE_WORK_DIR: z.string().min(1).optional(),
+
   // Export PDF (WP-15) : Chromium du worker. Absent : celui que Playwright a installé.
   PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: z.string().min(1).optional(),
 });
