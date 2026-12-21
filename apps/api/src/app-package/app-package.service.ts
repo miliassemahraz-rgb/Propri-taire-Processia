@@ -10,7 +10,7 @@ import {
   SignatureError,
   TarError,
   assemblePackage,
-  buildAppImages,
+  packageImageUnique,
   buildToolArchive,
   keyIdOf,
   loadPrivateKey,
@@ -37,7 +37,7 @@ import {
   type MissionTx,
 } from '@processia/db';
 import { mockupBranding } from '@processia/model';
-import { desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { AppModelService } from '../application/app-model.service.js';
 import { AuthError } from '../auth/errors.js';
@@ -46,7 +46,7 @@ import { DB } from '../db/db.module.js';
 import { ENV } from '../env.js';
 import { GenerationService, generationSkeletonDir } from '../generation/generation.service.js';
 import { openMissionWorkspace } from '../generation/workspace-store.js';
-import { JOB_QUEUES, JobsService } from '../jobs/jobs.service.js';
+import { APP_JOB_EXPIRY_SECONDS, JOB_QUEUES, JobsService } from '../jobs/jobs.service.js';
 import type { MissionContext } from '../policy/mission-context.js';
 import { StorageService } from '../storage/storage.service.js';
 
@@ -155,8 +155,23 @@ export class AppPackageService implements OnModuleInit {
 
   // ------------------------------------------------------------------ lecture
 
+  /**
+   * Reprise : une ligne `building` plus ancienne que l'expiration du job (crash du worker,
+   * redéploiement, job expiré) ne sera jamais terminée : elle passe à `failed`
+   * (`BUILD_ABANDONED`), sans quoi chaque création répondrait `PACKAGE_BUILDING`.
+   */
+  private async expireAbandoned(tx: MissionTx): Promise<void> {
+    const now = this.clock.now();
+    const limit = new Date(now.getTime() - (APP_JOB_EXPIRY_SECONDS + 300) * 1000);
+    await tx
+      .update(appPackages)
+      .set({ status: 'failed', errorCode: 'BUILD_ABANDONED', completedAt: now })
+      .where(and(eq(appPackages.status, 'building'), lt(appPackages.createdAt, limit)));
+  }
+
   async overview(ctx: MissionContext): Promise<AppPackagesOverviewDto> {
     return ctx.run(async (tx) => {
+      await this.expireAbandoned(tx);
       const latest = await this.generation.latestForRecette(tx);
       const rows = await tx
         .select()
@@ -264,6 +279,7 @@ export class AppPackageService implements OnModuleInit {
     if (this.signer === null) throw new AuthError('CONFLICT', { reason: 'SIGNING_KEY_MISSING' });
     const row = await ctx.run(async (tx) => {
       await this.lockPackages(tx, ctx.missionId);
+      await this.expireAbandoned(tx);
       const latest = await this.generation.latestForRecette(tx);
       if (latest === null || !latest.gate.allowed || latest.gate.revision === null) {
         throw new AuthError('CONFLICT', {
@@ -381,7 +397,6 @@ export class AppPackageService implements OnModuleInit {
           await mkdir(dirname(target), { recursive: true });
           await writeFile(target, file.data, { mode: file.executable === true ? 0o755 : 0o644 });
         }
-        await buildAppImages({ exec: realExec, sourceDir, slug, version: row.version });
       }
       const manifest = await assemblePackage({
         outFile,
@@ -397,7 +412,13 @@ export class AppPackageService implements OnModuleInit {
           },
         ],
         images: buildImages
-          ? { exec: realExec, workDir: work, includeInfra: this.env.APP_PACKAGE_INFRA_IMAGES }
+          ? {
+              exec: realExec,
+              workDir: work,
+              includeInfra: this.env.APP_PACKAGE_INFRA_IMAGES,
+              unique: packageImageUnique(missionId, packageId),
+              sourceDir: join(work, 'source'),
+            }
           : null,
         composeProject: `processia-${slug}`.slice(0, 60),
       });
@@ -422,7 +443,7 @@ export class AppPackageService implements OnModuleInit {
             imagesIncluded: manifest.images.length > 0,
             completedAt: this.clock.now(),
           })
-          .where(eq(appPackages.id, packageId)),
+          .where(and(eq(appPackages.id, packageId), eq(appPackages.status, 'building'))),
       );
       this.logger.log(`Paquet ${packageId} prêt (${String(info.size)} octets).`);
     } catch (error) {

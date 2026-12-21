@@ -339,4 +339,30 @@ describe.skipIf(!enabled)('paquet sur machine vierge (Docker réel)', () => {
     const page = await fetch(`http://127.0.0.1:${PORT}/connexion`);
     expect(page.status).toBe(200);
   }, 1_200_000);
+
+  it('un rollback qui échoue remet la version courante en service', async () => {
+    const up = await vierge(`${tool()} update ${work}/app-1.1.0.tar --dir ${inst('app')}`);
+    expect(up.code, up.out).toBe(0);
+    await pgScalar("insert into wp38_marker values ('courante')");
+    // Les images 1.0.0 deviennent défaillantes (elles quittent aussitôt) : le retour arrière échoue.
+    await tagFrom('node:22-bookworm-slim', '1.0.0');
+    const back = await vierge(`${tool()} rollback --yes --dir ${inst('app')}`);
+    expect(back.code, back.out).toBe(1);
+    const state = JSON.parse(
+      await readFile(join(inst('app'), '.processia', 'state.json'), 'utf8'),
+    ) as {
+      current: { version: string };
+      lastOperation: { kind: string; outcome: string };
+      backups: { id: string }[];
+    };
+    expect(state.current.version).toBe('1.1.0');
+    expect(state.lastOperation).toMatchObject({ kind: 'rollback', outcome: 'failed_restored' });
+    expect(state.backups.some((b) => b.id.includes('-rollback-'))).toBe(true);
+    // Les données de la version courante sont intactes et l'application répond.
+    expect(await pgScalar("select string_agg(v, ',' order by v) from wp38_marker")).toContain(
+      'courante',
+    );
+    const page = await fetch(`http://127.0.0.1:${PORT}/connexion`);
+    expect(page.status).toBe(200);
+  }, 1_200_000);
 });

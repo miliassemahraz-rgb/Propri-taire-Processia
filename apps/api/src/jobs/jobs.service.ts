@@ -6,6 +6,9 @@ import { ENV } from '../env.js';
 import { generationJobExpirySeconds } from '../generation/timing.js';
 
 /** Nom des files pg-boss (une par type de tâche, spécification 1.3 `JobsModule`). */
+/** Expiration des jobs de génération et de paquet : au-delà, la ligne en cours est considérée abandonnée. */
+export const APP_JOB_EXPIRY_SECONDS = 4 * 3600;
+
 export const JOB_QUEUES = {
   ingestDocument: 'ingest.document',
   analysisExtraction: 'analysis.extraction',
@@ -97,7 +100,7 @@ export class JobsService implements OnModuleDestroy {
         queue === JOB_QUEUES.appgenGenerate
           ? { retryLimit: 0, expireInSeconds: generationJobExpirySeconds(this.env) }
           : queue === JOB_QUEUES.appgenRun || queue === JOB_QUEUES.appPackage
-            ? { retryLimit: 0, expireInSeconds: 4 * 3600 }
+            ? { retryLimit: 0, expireInSeconds: APP_JOB_EXPIRY_SECONDS }
             : { retryLimit: 2, retryDelay: 5, retryBackoff: true },
       );
       if (queue === JOB_QUEUES.appgenGenerate) {

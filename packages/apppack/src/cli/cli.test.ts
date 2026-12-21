@@ -348,7 +348,71 @@ describe('update', () => {
   });
 });
 
+describe('update --allow-downgrade : la version précédente n’est jamais perdue', () => {
+  it('un paquet altéré de la version précédente est refusé et laisse releases/<précédente> intact', async () => {
+    await installed();
+    await cli(['update', await makePackage('1.1.0')]);
+    const state0 = await readState();
+    expect(state0.previous?.version).toBe('1.0.0');
+    const pkg = await makePackage('1.0.0');
+    const data = await readFile(pkg);
+    data[data.length - 3000] = 0x58;
+    await writeFile(`${pkg}.x`, data);
+    logs = [];
+    expect(await cli(['update', `${pkg}.x`, '--allow-downgrade'])).toBe(3);
+    await expect(stat(join(dir, 'releases', '1.0.0', 'compose.yaml'))).resolves.toBeDefined();
+    await expect(readdir(join(dir, 'releases'))).resolves.toEqual(['1.0.0', '1.1.0']);
+    // La version précédente reste utilisable : le retour arrière fonctionne.
+    expect(await cli(['rollback', '--yes']), logs.join('\n')).toBe(0);
+    expect((await readState()).current.version).toBe('1.0.0');
+  });
+
+  it('un paquet valide de la version précédente la remplace après extraction réussie', async () => {
+    await installed();
+    await cli(['update', await makePackage('1.1.0')]);
+    logs = [];
+    expect(await cli(['update', await makePackage('1.0.0'), '--allow-downgrade'])).toBe(0);
+    const state = await readState();
+    expect(state.current.version).toBe('1.0.0');
+    expect(await readdir(join(dir, 'releases'))).toEqual(['1.0.0', '1.1.0']);
+  });
+});
+
 describe('rollback, backup, status', () => {
+  it('un rollback qui échoue remet la version courante en service et garde la sauvegarde de sécurité', async () => {
+    await installed();
+    await cli(['update', await makePackage('1.1.0')]);
+    logs = [];
+    docker.failUp.add('1.0.0');
+    expect(await cli(['rollback', '--yes'])).toBe(1);
+    const state = await readState();
+    expect(state.current.version).toBe('1.1.0');
+    expect(state.previous?.version).toBe('1.0.0');
+    expect(state.lastOperation).toMatchObject({
+      kind: 'rollback',
+      outcome: 'failed_restored',
+      step: 'start',
+    });
+    // La sauvegarde de sécurité est inscrite dans l'état et a servi à la restauration.
+    expect(state.backups.map((b) => b.id.split('-')[1])).toEqual(['update', 'rollback']);
+    expect(docker.restored).toEqual(['dump de 1.0.0', 'dump de 1.1.0']);
+    expect(docker.running).toBe('1.1.0');
+    expect(docker.calls.slice(-2)).toEqual(['pg_restore:1.1.0', 'up:1.1.0']);
+  });
+
+  it('si la reprise du rollback échoue aussi : code 2, état failed, sauvegardes conservées', async () => {
+    await installed();
+    await cli(['update', await makePackage('1.1.0')]);
+    docker.failUp.add('1.0.0');
+    docker.failUp.add('1.1.0');
+    expect(await cli(['rollback', '--yes'])).toBe(2);
+    expect((await readState()).lastOperation).toMatchObject({
+      kind: 'rollback',
+      outcome: 'failed',
+    });
+    expect((await readdir(join(dir, 'backups'))).length).toBe(2);
+  });
+
   it('rollback exige --yes puis restaure la sauvegarde précédant la mise à jour', async () => {
     await installed();
     await cli(['update', await makePackage('1.1.0')]);

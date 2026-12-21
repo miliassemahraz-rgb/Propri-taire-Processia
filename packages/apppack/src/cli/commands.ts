@@ -1,10 +1,10 @@
-import { cp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { compareVersions } from '../manifest.js';
 import { loadPublicKey } from '../sign.js';
 import { extractPackage, verifyPackage, type VerifiedPackage } from '../verify.js';
-import { createBackup, restoreBackup, type BackupContext } from './backup.js';
+import { createBackup, restoreBackup, verifyBackup, type BackupContext } from './backup.js';
 import { Compose, checkDocker, tail } from './docker.js';
 import { CliError } from './errors.js';
 import type { Exec } from './exec.js';
@@ -340,12 +340,19 @@ export async function update(deps: CliDeps, options: UpdateOptions): Promise<App
     const newDir = releaseDirOf(root, newVersion);
     if (newVersion === oldVersion) throw new CliError('NOT_NEWER');
     deps.log(M.stepExtract);
-    await rm(newDir, { recursive: true, force: true });
+    // Extraction dans un dossier de préparation : un dossier de version existant (la version
+    // précédente de l'état, par exemple) n'est remplacé qu'une fois le nouveau paquet extrait et
+    // revérifié ; un échec le laisse intact.
+    const incoming = join(root, 'releases', `.incoming-${newVersion}`);
+    await rm(incoming, { recursive: true, force: true });
     try {
-      await extractPackage(options.packageFile, keyPem, newDir);
+      await extractPackage(options.packageFile, keyPem, incoming);
     } catch (error) {
+      await rm(incoming, { recursive: true, force: true });
       return asVerificationError(error);
     }
+    await rm(newDir, { recursive: true, force: true });
+    await rename(incoming, newDir);
     const newCompose = composeFor(
       deps,
       root,
@@ -392,6 +399,7 @@ export async function update(deps: CliDeps, options: UpdateOptions): Promise<App
       );
       if (failure.detail !== undefined) deps.log(failure.detail);
       await recoverAfterFailure(deps, {
+        kind: 'update',
         root,
         state,
         step,
@@ -423,6 +431,7 @@ export async function update(deps: CliDeps, options: UpdateOptions): Promise<App
 }
 
 interface RecoverInput {
+  kind: 'update' | 'rollback';
   root: string;
   state: AppState;
   step: string;
@@ -442,7 +451,7 @@ async function recoverAfterFailure(deps: CliDeps, input: RecoverInput): Promise<
     writeState(root, {
       ...state,
       lastOperation: {
-        kind: 'update',
+        kind: input.kind,
         at: deps.now().toISOString(),
         outcome,
         version: input.newVersion,
@@ -524,20 +533,53 @@ export async function rollback(deps: CliDeps, options: RollbackOptions): Promise
     const toolImage = await readToolImage(root, state.current.version);
     const backupCtx = { ...ctx(currentCompose), toolImage };
 
-    // Filet de sécurité : l'état actuel est sauvegardé avant d'être remplacé.
-    deps.log(M.stepQuiesce);
-    await currentCompose.stop(SERVICES_APP);
-    deps.log(M.stepBackup);
-    const safety = await createBackup(backupCtx, state.current.version, 'rollback');
-    state.backups.push(safety);
-    deps.log(`  sauvegarde ${safety.id}`);
+    // Filet de sécurité : l'état actuel est sauvegardé avant d'être remplacé ; il est inscrit dans
+    // l'état tout de suite, pour qu'un échec ultérieur le retrouve.
+    // La sauvegarde cible est vérifiée avant d'arrêter quoi que ce soit.
+    await verifyBackup(root, target);
+    let step = 'quiesce';
+    let safety: BackupRef | null = null;
+    try {
+      deps.log(M.stepQuiesce);
+      await currentCompose.stop(SERVICES_APP);
+      step = 'backup';
+      deps.log(M.stepBackup);
+      safety = await createBackup(backupCtx, state.current.version, 'rollback');
+      state.backups.push(safety);
+      await writeState(root, state);
+      deps.log(`  sauvegarde ${safety.id}`);
 
-    deps.log(M.stepRestore);
-    await currentCompose.down();
-    await restoreBackup({ ...backupCtx, compose: prevCompose }, target);
-    deps.log(M.stepRestart);
-    await prevCompose.up(STARTUP_TIMEOUT_SECONDS);
-    await checkHealth(deps, prevCompose, previous.version);
+      step = 'restore';
+      deps.log(M.stepRestore);
+      await currentCompose.down();
+      await restoreBackup({ ...backupCtx, compose: prevCompose }, target);
+      step = 'start';
+      deps.log(M.stepRestart);
+      await prevCompose.up(STARTUP_TIMEOUT_SECONDS);
+      step = 'health';
+      await checkHealth(deps, prevCompose, previous.version);
+    } catch (error) {
+      const failure =
+        error instanceof CliError ? error : new CliError('START_FAILED', 'erreur inattendue');
+      deps.log(
+        `ÉCHEC à l'étape « ${step} » (${failure.code}) : retour à la version ${state.current.version}.`,
+      );
+      if (failure.detail !== undefined) deps.log(failure.detail);
+      await recoverAfterFailure(deps, {
+        kind: 'rollback',
+        root,
+        state,
+        step,
+        failure,
+        backup: safety,
+        oldCompose: currentCompose,
+        newCompose: prevCompose,
+        backupCtx,
+        oldVersion: state.current.version,
+        newVersion: previous.version,
+      });
+      throw new CliError(failure.code, failure.detail, 1);
+    }
 
     const at = deps.now().toISOString();
     const next: AppState = {
@@ -549,7 +591,7 @@ export async function rollback(deps: CliDeps, options: RollbackOptions): Promise
     await installTool(root, releaseDirOf(root, previous.version), await loadTrustedKey(root));
     await writeState(root, next);
     deps.log(
-      `Retour à la version ${previous.version} terminé (état précédent conservé : ${safety.id}).`,
+      `Retour à la version ${previous.version} terminé (état précédent conservé : ${safety?.id ?? '-'}).`,
     );
     return next;
   });

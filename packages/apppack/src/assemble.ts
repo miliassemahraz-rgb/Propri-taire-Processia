@@ -14,7 +14,7 @@ import { collectToolInputs } from './tool.js';
 
 export class ImagesError extends Error {
   constructor(
-    readonly code: 'IMAGE_BUILD_FAILED' | 'IMAGE_EXPORT_FAILED',
+    readonly code: 'IMAGE_BUILD_FAILED' | 'IMAGE_EXPORT_FAILED' | 'IMAGE_PULL_FAILED',
     detail: string,
   ) {
     super(`${code} : ${detail}`);
@@ -30,10 +30,12 @@ export async function buildAppImages(options: {
   sourceDir: string;
   slug: string;
   version: string;
+  /** Suffixe unique du paquet (voir `appImageRefs`). */
+  unique?: string;
   /** Dossier de certificats pour un proxy d'entreprise (facultatif). */
   extraCaDir?: string;
 }): Promise<void> {
-  const refs = appImageRefs(options.slug, options.version);
+  const refs = appImageRefs(options.slug, options.version, options.unique);
   for (const target of ['api', 'worker', 'web'] as const) {
     const args = ['build', '--target', target, '-t', refs[target]];
     if (options.extraCaDir !== undefined)
@@ -46,15 +48,35 @@ export async function buildAppImages(options: {
   }
 }
 
-/** Exporte les images dans une seule archive `docker save` (les couches communes sont partagées). */
+/** Supprime des tags (`docker rmi`), sans jamais échouer : nettoyage après export ou échec. */
+export async function removeImages(exec: Exec, refs: readonly string[]): Promise<void> {
+  for (const ref of refs) {
+    try {
+      await exec('docker', ['rmi', ref]);
+    } catch {
+      /* nettoyage au mieux */
+    }
+  }
+}
+
+/**
+ * Exporte les images dans une seule archive `docker save` (les couches communes sont partagées). */
 export async function exportImages(
   exec: Exec,
-  images: readonly { service: string; ref: string }[],
+  images: readonly { service: string; ref: string; pull?: boolean }[],
   outFile: string,
 ): Promise<ManifestImage[]> {
   const described: ManifestImage[] = [];
   for (const image of images) {
-    const inspect = await exec('docker', ['image', 'inspect', '--format', '{{.Id}}', image.ref]);
+    const inspectArgs = ['image', 'inspect', '--format', '{{.Id}}', image.ref];
+    let inspect = await exec('docker', inspectArgs);
+    if (inspect.code !== 0 && image.pull === true) {
+      // Image d'infrastructure absente en local : tirée avant l'export.
+      const pulled = await exec('docker', ['pull', image.ref]);
+      if (pulled.code !== 0)
+        throw new ImagesError('IMAGE_PULL_FAILED', `${image.ref} : ${last(pulled.stderr)}`);
+      inspect = await exec('docker', inspectArgs);
+    }
     if (inspect.code !== 0)
       throw new ImagesError('IMAGE_EXPORT_FAILED', `image absente : ${image.ref}`);
     described.push({ service: image.service, ref: image.ref, id: inspect.stdout.trim() });
@@ -79,8 +101,13 @@ export interface AssembleOptions {
     exec: Exec;
     /** Dossier de travail où écrire l'archive d'images (supprimée après la construction). */
     workDir: string;
-    /** Inclure PostgreSQL, MinIO et Mailpit (paquet hors ligne). */
+    /** Inclure PostgreSQL, MinIO et Mailpit (paquet hors ligne) ; tirées si absentes. */
     includeInfra: boolean;
+    /** Suffixe unique du paquet pour les tags (mission et paquet). */
+    unique?: string;
+    /** Si présent, les images applicatives sont construites ici puis leurs tags supprimés. */
+    sourceDir?: string;
+    extraCaDir?: string;
   };
   composeProject: string;
   toolLibDir?: string;
@@ -105,7 +132,7 @@ Paquet signé produit par Processia. Prérequis : Docker et Docker Compose v2.
  */
 export async function assemblePackage(options: AssembleOptions): Promise<PackageManifest> {
   const { app } = options;
-  const appRefs = appImageRefs(app.slug, app.version);
+  const appRefs = appImageRefs(app.slug, app.version, options.images?.unique);
   const all: ComposeImages = { ...appRefs, ...INFRA_IMAGES };
   const compose = renderPackageCompose({ version: app.version, images: all });
 
@@ -126,16 +153,31 @@ export async function assemblePackage(options: AssembleOptions): Promise<Package
 
   let images: ManifestImage[] = [];
   let workDir: string | null = null;
+  let built = false;
   try {
     if (options.images !== null) {
       workDir = join(options.images.workDir, `images-${app.slug}-${app.version}`);
       await rm(workDir, { recursive: true, force: true });
       await mkdir(workDir, { recursive: true, mode: 0o700 });
-      const wanted: { service: string; ref: string }[] = Object.entries(appRefs).map(
-        ([service, ref]) => ({ service, ref }),
-      );
+      if (options.images.sourceDir !== undefined) {
+        built = true;
+        await buildAppImages({
+          exec: options.images.exec,
+          sourceDir: options.images.sourceDir,
+          slug: app.slug,
+          version: app.version,
+          ...(options.images.unique === undefined ? {} : { unique: options.images.unique }),
+          ...(options.images.extraCaDir === undefined
+            ? {}
+            : { extraCaDir: options.images.extraCaDir }),
+        });
+      }
+      const wanted: { service: string; ref: string; pull?: boolean }[] = Object.entries(
+        appRefs,
+      ).map(([service, ref]) => ({ service, ref }));
       if (options.images.includeInfra) {
-        for (const [service, ref] of Object.entries(INFRA_IMAGES)) wanted.push({ service, ref });
+        for (const [service, ref] of Object.entries(INFRA_IMAGES))
+          wanted.push({ service, ref, pull: true });
       }
       const archive = join(workDir, 'images.tar');
       images = await exportImages(options.images.exec, wanted, archive);
@@ -153,6 +195,9 @@ export async function assemblePackage(options: AssembleOptions): Promise<Package
       inputs,
     });
   } finally {
+    // Tags temporaires propres au paquet : retirés après l'export, y compris en cas d'échec.
+    if (built && options.images !== null)
+      await removeImages(options.images.exec, Object.values(appRefs));
     if (workDir !== null) await rm(workDir, { recursive: true, force: true });
   }
 }

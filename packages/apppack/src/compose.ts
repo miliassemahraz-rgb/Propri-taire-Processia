@@ -16,16 +16,33 @@ export interface ComposeImages {
   mailpit: string;
 }
 
-/** Références des images applicatives : une par cible du Dockerfile, étiquetées par la version. */
+/**
+ * Références des images applicatives : une par cible du Dockerfile, étiquetées par la version.
+ * `unique` (mission et paquet) s'intercale dans le nom du dépôt : deux missions qui nomment leur
+ * application pareil ne partagent jamais un tag, donc jamais le code de l'une dans le paquet de
+ * l'autre (ADR 0003, ADR 0054). Sans `unique`, le nom ne dépend que du slug (outil, tests).
+ */
 export function appImageRefs(
   slug: string,
   version: string,
+  unique?: string,
 ): Pick<ComposeImages, 'api' | 'worker' | 'web'> {
+  const base = `processia-app/${slug}${unique === undefined ? '' : `-${unique}`}`;
   return {
-    api: `processia-app/${slug}-api:${version}`,
-    worker: `processia-app/${slug}-worker:${version}`,
-    web: `processia-app/${slug}-web:${version}`,
+    api: `${base}-api:${version}`,
+    worker: `${base}-worker:${version}`,
+    web: `${base}-web:${version}`,
   };
+}
+
+/** Suffixe unique d'un paquet : début des identifiants de mission et de paquet (hexadécimal). */
+export function packageImageUnique(missionId: string, packageId: string): string {
+  const short = (id: string): string =>
+    id
+      .replace(/[^0-9a-f]/gi, '')
+      .toLowerCase()
+      .slice(0, 12);
+  return `${short(missionId)}-${short(packageId)}`;
 }
 
 export function manifestImages(images: ComposeImages): Omit<ManifestImage, 'id'>[] {

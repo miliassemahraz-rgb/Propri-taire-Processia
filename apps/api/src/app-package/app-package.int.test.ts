@@ -249,4 +249,42 @@ describe('paquet signé de l’application générée (WP-38)', () => {
     const own = await admin.query(`select count(*)::int as n from app_packages`);
     expect((own.rows[0] as { n: number }).n).toBe(1);
   });
+
+  it('reprise : une construction abandonnée passe à failed et ne bloque plus la création', async () => {
+    const generationId = (
+      (
+        await admin.query(`select generation_id from app_packages where mission_id = $1 limit 1`, [
+          MISSION,
+        ])
+      ).rows[0] as { generation_id: string }
+    ).generation_id;
+    const insert = (version: string, age: string) =>
+      admin.query(
+        `insert into app_packages (mission_id, generation_id, version, model_version, revision, status, created_at)
+         values ($1, $2, $3, 1, 'abc', 'building', now() - $4::interval) returning id`,
+        [MISSION, generationId, version, age],
+      );
+    // Récente : bloque encore la création.
+    const fresh = (await insert('9.1.0', '1 minute')).rows[0] as { id: string };
+    const blocked = await consultant.call('POST', pk, {});
+    expect(blocked.status).toBe(409);
+    expect((blocked.body as { details?: unknown }).details).toMatchObject({
+      reason: 'PACKAGE_BUILDING',
+    });
+    await admin.query(`delete from app_packages where id = $1`, [fresh.id]);
+    // Abandonnée (plus vieille que l'expiration du job) : reprise dans la création.
+    const stale = (await insert('9.2.0', '5 hours')).rows[0] as { id: string };
+    const after = await consultant.call('POST', pk, {});
+    expect((after.body as { details?: unknown }).details).not.toMatchObject({
+      reason: 'PACKAGE_BUILDING',
+    });
+    // Et dans la vue d'ensemble.
+    const stale2 = (await insert('9.3.0', '6 hours')).rows[0] as { id: string };
+    const overview = (await consultant.call('GET', pk)).body as AppPackagesOverviewDto;
+    for (const id of [stale.id, stale2.id]) {
+      const row = overview.packages.find((p) => p.id === id);
+      expect(row).toMatchObject({ status: 'failed', errorCode: 'BUILD_ABANDONED' });
+    }
+    await admin.query(`delete from app_packages where id = any($1)`, [[stale.id, stale2.id]]);
+  });
 });
