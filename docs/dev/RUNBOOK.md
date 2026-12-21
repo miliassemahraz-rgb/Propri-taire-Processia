@@ -266,6 +266,16 @@ L'enregistrement `packages/test-fixtures/generation/pilot-functions` (12 tâches
 - Tests : `pnpm exec vitest run packages/model/src/app/recette.test.ts packages/appgen/src/acceptance-recette.test.ts apps/web/src/lib/recette-view.test.ts` ; intégration `apps/api/src/recette/recette.int.test.ts` (base dédiée) ; E2E `tests/z-recette.spec.ts` (capture : `E2E_SCREENSHOT=1`, écrit `docs/wp/WP-37-recette.png`), qui joue génération, approbation, échec, correction, version 2 et clôture. Les E2E partagent `processia_test` : sous `flock /tmp/processia-e2e.lock`.
 - Migration : `pnpm db:migrate` lit aussi `DATABASE_OWNER_URL` et `DATABASE_APP_URL` du `.env` : avec une base dédiée, surcharger les trois (ou les poser dans `.env`), sinon la base de développement est migrée.
 
+## Paquet de l'application générée (WP-38)
+
+- Clé de signature de Processia : `APP_PACKAGE_SIGNING_KEY` (PEM Ed25519 PKCS#8, `\n` littéraux ou base64), jamais dans git ni dans les journaux. Sans clé, la création d'un paquet répond `409 SIGNING_KEY_MISSING`. Générer une clé de développement locale : `node -e "const c=require('node:crypto');const k=c.generateKeyPairSync('ed25519');console.log(k.privateKey.export({type:'pkcs8',format:'pem'}).toString('base64'))"` puis poser le résultat dans `.env` (non versionné). Aucune clé de développement n'est fournie.
+- Autres variables : `APP_PACKAGE_IMAGES` (`none` par défaut ; `build` construit et exporte les images, hôte Docker exigé), `APP_PACKAGE_INFRA_IMAGES` (inclure postgres, minio, mailpit), `APP_PACKAGE_WORK_DIR`.
+- Routes sous `/missions/<id>/application/packages` (vue d'ensemble, création, téléchargement par URL signée de 5 minutes, outil `processia-app`, clé publique). Pas d'écran avant WP-39.
+- Côté machine cible : Docker seul suffit. `processia-app install <paquet.tar> --root <dossier>`, puis `update`, `rollback --yes`, `backup`, `status [--json]`. Le dossier d'installation contient `releases/`, `backups/`, `.env` (0600, secrets générés sur place) et `.processia/` (état, verrou, clé de confiance). Codes de sortie : 0 ok, 1 échec, 2 restauration impossible, 3 signature ou clé refusée, 64 usage.
+- Tests : `pnpm exec vitest run packages/apppack` (65 tests, sans Docker) ; `apps/api/src/app-package/app-package.int.test.ts` (base dédiée) ; acceptation Docker « machine vierge » : `APP_PACKAGE_DOCKER_INT=1 pnpm exec vitest run --config vitest.int.config.ts packages/apppack/src/docker.int.test.ts` (environ 4 minutes, projets `wp38-*`, nettoie ses conteneurs, volumes, réseaux et images).
+- Les tests d'intégration de l'API lisent `packages/apppack/dist` (l'outil livré) : lancer d'abord `pnpm --filter @processia/apppack build` (ou `pnpm typecheck`).
+- Les tests d'export (PDF) exigent `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` dans l'environnement des agents.
+
 ## Squelette des applications générées (WP-31)
 
 Projet autonome dans `templates/app-skeleton/` (ADR 0040 et 0041), hors du workspace, du lint et des tests de Processia. Il a son `pnpm install`, son lockfile et ses commandes :
