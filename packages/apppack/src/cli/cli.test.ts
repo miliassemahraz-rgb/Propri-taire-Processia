@@ -77,9 +77,10 @@ class FakeDocker {
     if (first === 'volume') return ok();
     if (first === 'run') {
       this.calls.push('run-volume');
-      const mount = args.find((a) => a.endsWith(':/backup') || a.endsWith(':/backup:ro'));
-      if (mount !== undefined && mount.endsWith(':/backup')) {
-        await writeFile(join(mount.replace(':/backup', ''), 'files.tar.gz'), 'documents');
+      const mount = args.find((a) => a.startsWith('type=bind,') && a.endsWith('dst=/backup'));
+      if (mount !== undefined) {
+        const src = /src=([^,]+)/.exec(mount)?.[1] ?? '';
+        await writeFile(join(src, 'files.tar.gz'), 'documents');
       }
       return ok();
     }
