@@ -18,6 +18,7 @@ export const allowedDependencies = {
   'packages/ai': ['model', 'test-fixtures'],
   'packages/checks': ['model', 'test-fixtures'],
   'packages/appgen': ['ai', 'checks', 'contracts', 'model', 'test-fixtures'],
+  'packages/apppack': [],
   'packages/ingest': ['model', 'test-fixtures'],
   'packages/bpmn': ['model', 'test-fixtures'],
   'packages/diagnostic': ['model', 'test-fixtures'],
@@ -28,6 +29,7 @@ export const allowedDependencies = {
   'apps/api': [
     'ai',
     'appgen',
+    'apppack',
     'bpmn',
     'checks',
     'config',
@@ -49,6 +51,7 @@ export const allowedDependencies = {
 export const workspacePackages = [
   'ai',
   'appgen',
+  'apppack',
   'bpmn',
   'checks',
   'config',

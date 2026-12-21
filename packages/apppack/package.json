@@ -1,0 +1,21 @@
+{
+  "name": "@processia/apppack",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Paquet signé de l'application générée et commande processia-app : archive tar, signature Ed25519, installation, mise à jour, retour arrière, sauvegarde (WP-38)",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@processia/config": "workspace:*"
+  }
+}

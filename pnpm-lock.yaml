@@ -384,6 +384,12 @@ importers:
         specifier: workspace:*
         version: link:../config
 
+  packages/apppack:
+    devDependencies:
+      '@processia/config':
+        specifier: workspace:*
+        version: link:../config
+
   packages/bpmn:
     dependencies:
       '@processia/model':
