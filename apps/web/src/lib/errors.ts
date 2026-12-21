@@ -69,6 +69,21 @@ const GENERATION_REASON_KEYS = {
   NO_GENERATION: 'generation.errors.NO_GENERATION',
 } as const satisfies Record<string, MessageKey>;
 
+/** Causes de conflit des versions de l'application et des paquets (WP-38, WP-39). */
+const VERSIONS_REASON_KEYS = {
+  NO_BASELINE: 'versions.errors.NO_BASELINE',
+  NO_TARGET: 'versions.errors.NO_TARGET',
+  PLAN_EXISTS: 'versions.errors.PLAN_EXISTS',
+  REVISION_CONFLICT: 'versions.errors.REVISION_CONFLICT',
+  PLAN_INVALID: 'versions.errors.PLAN_INVALID',
+  VERSION_PLAN_REQUIRED: 'versions.errors.VERSION_PLAN_REQUIRED',
+  PACKAGE_NOT_ALLOWED: 'versions.errors.PACKAGE_NOT_ALLOWED',
+  PACKAGE_BUILDING: 'versions.errors.PACKAGE_BUILDING',
+  PACKAGE_UP_TO_DATE: 'versions.errors.PACKAGE_UP_TO_DATE',
+  SIGNING_KEY_MISSING: 'versions.errors.SIGNING_KEY_MISSING',
+  PACKAGE_NOT_READY: 'versions.errors.PACKAGE_NOT_READY',
+} as const satisfies Record<string, MessageKey>;
+
 /** Message affichable pour une erreur quelconque (jamais le texte brut du serveur). */
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiRequestError) {
@@ -122,6 +137,9 @@ export function errorMessage(error: unknown): string {
       reason in GENERATION_REASON_KEYS
     ) {
       return t(GENERATION_REASON_KEYS[reason as keyof typeof GENERATION_REASON_KEYS]);
+    }
+    if (error.code === 'CONFLICT' && typeof reason === 'string' && reason in VERSIONS_REASON_KEYS) {
+      return t(VERSIONS_REASON_KEYS[reason as keyof typeof VERSIONS_REASON_KEYS]);
     }
     if (error.code === 'CONFLICT' && typeof reason === 'string' && reason in TOBE_REASON_KEYS) {
       return t(TOBE_REASON_KEYS[reason as keyof typeof TOBE_REASON_KEYS]);

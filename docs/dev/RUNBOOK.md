@@ -270,11 +270,21 @@ L'enregistrement `packages/test-fixtures/generation/pilot-functions` (12 tâches
 
 - Clé de signature de Processia : `APP_PACKAGE_SIGNING_KEY` (PEM Ed25519 PKCS#8, `\n` littéraux ou base64), jamais dans git ni dans les journaux. Sans clé, la création d'un paquet répond `409 SIGNING_KEY_MISSING`. Générer une clé de développement locale : `node -e "const c=require('node:crypto');const k=c.generateKeyPairSync('ed25519');console.log(k.privateKey.export({type:'pkcs8',format:'pem'}).toString('base64'))"` puis poser le résultat dans `.env` (non versionné). Aucune clé de développement n'est fournie.
 - Autres variables : `APP_PACKAGE_IMAGES` (`none` par défaut ; `build` construit et exporte les images, hôte Docker exigé), `APP_PACKAGE_INFRA_IMAGES` (inclure postgres, minio, mailpit), `APP_PACKAGE_WORK_DIR`.
-- Routes sous `/missions/<id>/application/packages` (vue d'ensemble, création, téléchargement par URL signée de 5 minutes, outil `processia-app`, clé publique). Pas d'écran avant WP-39.
+- Routes sous `/missions/<id>/application/packages` (vue d'ensemble, création, téléchargement par URL signée de 5 minutes, outil `processia-app`, clé publique). L'écran est la page « Versions » (WP-39).
 - Côté machine cible : Docker seul suffit. `processia-app install <paquet.tar> --root <dossier>`, puis `update`, `rollback --yes`, `backup`, `status [--json]`. Le dossier d'installation contient `releases/`, `backups/`, `.env` (0600, secrets générés sur place) et `.processia/` (état, verrou, clé de confiance). Codes de sortie : 0 ok, 1 échec, 2 restauration impossible, 3 signature ou clé refusée, 64 usage.
 - Tests : `pnpm exec vitest run packages/apppack` (65 tests, sans Docker) ; `apps/api/src/app-package/app-package.int.test.ts` (base dédiée) ; acceptation Docker « machine vierge » : `APP_PACKAGE_DOCKER_INT=1 pnpm exec vitest run --config vitest.int.config.ts packages/apppack/src/docker.int.test.ts` (environ 4 minutes, projets `wp38-*`, nettoie ses conteneurs, volumes, réseaux et images).
 - Les tests d'intégration de l'API lisent `packages/apppack/dist` (l'outil livré) : lancer d'abord `pnpm --filter @processia/apppack build` (ou `pnpm typecheck`).
 - Les tests d'export (PDF) exigent `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` dans l'environnement des agents.
+
+## Versions, migration et versions parallèles (WP-39)
+
+- Page `/missions/<id>/versions` (phase `generation`) : paquets (construction, téléchargement, outil), plan de passage de la version N à N+1, dossiers et retrait. Routes sous `/missions/<id>/application/versions` (`plans`, `plans/<id>`, `plans/<id>/validate`) ; le paquet d'un modèle plus récent que celui d'un paquet prêt exige un plan validé (`409 VERSION_PLAN_REQUIRED`).
+- Parcours : construire le paquet 1.0.0, poser le modèle 2, générer et approuver le code, « Proposer la correspondance », choisir la table des dossiers (parmi celles du code généré), corriger les états, « Valider » (script généré et testé sur des tables d'essai, deux passes), construire le paquet 2.0.0 (le plan, le script et, en mode parallèle, la source de N y sont embarqués).
+- Côté client : `processia-app update <paquet>` (test du script sur une copie de la base, puis application, restauration en cas d'échec), `status` (dossiers ouverts par version), `retire <version> --yes` (refusé tant qu'un dossier est ouvert sur cette version). Tant que N est actif, une autre mise à jour est refusée ; `--allow-model-jump` autorise un saut de modèle sans plan.
+- Les versions parallèles exigent des migrations de schéma additives (PO-472) ; l'aiguillage est le seul service publié (`/__router/health` pour la santé).
+- Base dédiée de test d'intégration : `DATABASE_TEST_URL` vers une base à soi (migrer avec `pnpm db:migrate`) ; `pnpm exec vitest run --config vitest.int.config.ts apps/api/src/app-versions/app-versions.int.test.ts`.
+- Acceptation Docker réelle (migration, échec restauré, versions parallèles, aiguillage, retrait) : `APP_PACKAGE_DOCKER_INT=1 pnpm exec vitest run --config vitest.int.config.ts apps/api/src/app-versions/versions.docker.int.test.ts` (environ 5 minutes ; projets `wp39-mig` et `wp39-par`, ports 58391 et 58392, images `processia-app/wp39app-*` réétiquetées depuis les images du squelette `app-skeleton-*`, qui doivent exister ; nettoyage en fin de test, `WP39_KEEP=1` pour les garder). Lancer d'abord `pnpm --filter @processia/apppack build` (le test exécute l'outil compilé).
+- E2E : `e2e/tests/z-versions.spec.ts` (clé de signature jetable créée par `playwright.config.ts`).
 
 ## Squelette des applications générées (WP-31)
 

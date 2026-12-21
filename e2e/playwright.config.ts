@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, devices } from '@playwright/test';
 import { testDbEnv } from './test-env.js';
@@ -7,6 +8,16 @@ const baseURL = process.env['E2E_BASE_URL'] ?? 'http://localhost:3000';
 // PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH permet de le réutiliser.
 const executablePath = process.env['PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH'];
 const root = fileURLToPath(new URL('..', import.meta.url));
+
+// Clé de signature des paquets (WP-38, WP-39) : paire jetable, créée pour l'exécution et jamais écrite
+// sur disque ni versionnée. L'API et le worker la reçoivent par l'environnement du processus.
+if (!process.env['APP_PACKAGE_SIGNING_KEY']) {
+  process.env['APP_PACKAGE_SIGNING_KEY'] = generateKeyPairSync('ed25519')
+    .privateKey.export({ type: 'pkcs8', format: 'pem' })
+    .toString()
+    .trim()
+    .replace(/\n/g, '\\n');
+}
 
 export default defineConfig({
   testDir: './tests',

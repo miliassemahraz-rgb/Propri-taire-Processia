@@ -1,6 +1,6 @@
 import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { buildPackage, type PackageInput } from './build.js';
+import { BuildError, buildPackage, type PackageInput } from './build.js';
 import type { Exec } from './cli/exec.js';
 import {
   INFRA_IMAGES,
@@ -10,6 +10,7 @@ import {
   type ComposeImages,
 } from './compose.js';
 import { IMAGES_ARCHIVE_PATH, type ManifestImage, type PackageManifest } from './manifest.js';
+import { LEGACY_SOURCE_DIR, PLAN_PATH, SCRIPT_PATH, type VersionPlan } from './plan.js';
 import { collectToolInputs } from './tool.js';
 
 export class ImagesError extends Error {
@@ -107,10 +108,23 @@ export interface AssembleOptions {
     unique?: string;
     /** Si présent, les images applicatives sont construites ici puis leurs tags supprimés. */
     sourceDir?: string;
+    /** Source de l'ancienne version (versions parallèles), construite de la même manière. */
+    legacySourceDir?: string;
     extraCaDir?: string;
   };
   composeProject: string;
   toolLibDir?: string;
+  /**
+   * Sort des dossiers en cours (WP-39). Sans lui, les migrations de l'application au démarrage
+   * suffisent. `script` : SQL de migration déjà généré et testé. `legacy` : en mode `parallel`, la
+   * source de la version N (rangée sous `previous/source`) pour que le paquet contienne les deux
+   * applications.
+   */
+  versionPlan?: {
+    plan: VersionPlan;
+    script: string | null;
+    legacy?: { sourceFiles: { path: string; data: Buffer; executable?: boolean }[] };
+  };
 }
 
 function installGuide(app: AssembleOptions['app']): string {
@@ -122,7 +136,8 @@ Paquet signé produit par Processia. Prérequis : Docker et Docker Compose v2.
 2. Installation : \`processia-app install <paquet.tar> --public-key platform.pub --dir <dossier>\`
    Les secrets sont créés sur la machine (fichier \`.env\`, lecture réservée) ; aucun secret ne figure dans ce paquet.
 3. Mise à jour : \`processia-app update <nouveau-paquet.tar> --dir <dossier>\` (sauvegarde, démarrage, contrôle de santé, restauration automatique en cas d'échec).
-4. Autres commandes : \`rollback --yes\`, \`backup\`, \`status\`.
+4. Autres commandes : \`rollback --yes\`, \`backup\`, \`status\` (dossiers ouverts par version).
+5. Si ce paquet contient \`migration/plan.json\`, la mise à jour migre les dossiers en cours (script testé sur une copie de la base, restauration en cas d'échec). En versions parallèles, l'ancienne version reste active pour ses dossiers ouverts jusqu'à \`processia-app retire <version> --yes\`.
 `;
 }
 
@@ -134,7 +149,28 @@ export async function assemblePackage(options: AssembleOptions): Promise<Package
   const { app } = options;
   const appRefs = appImageRefs(app.slug, app.version, options.images?.unique);
   const all: ComposeImages = { ...appRefs, ...INFRA_IMAGES };
-  const compose = renderPackageCompose({ version: app.version, images: all });
+  const versionPlan = options.versionPlan;
+  const parallel = versionPlan?.plan.mode === 'parallel';
+  if (parallel && versionPlan?.legacy === undefined) {
+    throw new BuildError('INPUT_INVALID', 'versions parallèles sans source de l’ancienne version');
+  }
+  const legacyRefs = parallel
+    ? appImageRefs(app.slug, versionPlan.plan.from, options.images?.unique)
+    : null;
+  const compose = renderPackageCompose({
+    version: app.version,
+    images: all,
+    ...(parallel && legacyRefs !== null && versionPlan !== undefined
+      ? {
+          parallel: {
+            legacyVersion: versionPlan.plan.from,
+            legacyImages: legacyRefs,
+            registryTables: versionPlan.plan.registry.tables.map((t) => t.table),
+            versionColumn: versionPlan.plan.registry.versionColumn,
+          },
+        }
+      : {}),
+  });
 
   const inputs: PackageInput[] = [
     { path: 'compose.yaml', data: Buffer.from(compose) },
@@ -149,6 +185,22 @@ export async function assemblePackage(options: AssembleOptions): Promise<Package
       data: file.data,
       ...(file.executable === true ? { executable: true } : {}),
     });
+  }
+  if (versionPlan !== undefined) {
+    inputs.push({
+      path: PLAN_PATH,
+      data: Buffer.from(`${JSON.stringify(versionPlan.plan, null, 2)}\n`),
+    });
+    if (versionPlan.script !== null) {
+      inputs.push({ path: SCRIPT_PATH, data: Buffer.from(versionPlan.script) });
+    }
+    for (const file of versionPlan.legacy?.sourceFiles ?? []) {
+      inputs.push({
+        path: `${LEGACY_SOURCE_DIR}/${file.path}`,
+        data: file.data,
+        ...(file.executable === true ? { executable: true } : {}),
+      });
+    }
   }
 
   let images: ManifestImage[] = [];
@@ -171,10 +223,26 @@ export async function assemblePackage(options: AssembleOptions): Promise<Package
             ? {}
             : { extraCaDir: options.images.extraCaDir }),
         });
+        if (legacyRefs !== null && options.images.legacySourceDir !== undefined) {
+          await buildAppImages({
+            exec: options.images.exec,
+            sourceDir: options.images.legacySourceDir,
+            slug: app.slug,
+            version: versionPlan?.plan.from ?? '',
+            ...(options.images.unique === undefined ? {} : { unique: options.images.unique }),
+            ...(options.images.extraCaDir === undefined
+              ? {}
+              : { extraCaDir: options.images.extraCaDir }),
+          });
+        }
       }
       const wanted: { service: string; ref: string; pull?: boolean }[] = Object.entries(
         appRefs,
       ).map(([service, ref]) => ({ service, ref }));
+      if (legacyRefs !== null) {
+        for (const [service, ref] of Object.entries(legacyRefs))
+          wanted.push({ service: `legacy-${service}`, ref });
+      }
       if (options.images.includeInfra) {
         for (const [service, ref] of Object.entries(INFRA_IMAGES))
           wanted.push({ service, ref, pull: true });
@@ -193,11 +261,17 @@ export async function assemblePackage(options: AssembleOptions): Promise<Package
       composeProject: options.composeProject,
       images,
       inputs,
+      ...(versionPlan === undefined
+        ? {}
+        : { migration: { strategy: parallel ? 'parallel' : 'script', plan: PLAN_PATH } as const }),
     });
   } finally {
     // Tags temporaires propres au paquet : retirés après l'export, y compris en cas d'échec.
     if (built && options.images !== null)
-      await removeImages(options.images.exec, Object.values(appRefs));
+      await removeImages(options.images.exec, [
+        ...Object.values(appRefs),
+        ...(legacyRefs === null ? [] : Object.values(legacyRefs)),
+      ]);
     if (workDir !== null) await rm(workDir, { recursive: true, force: true });
   }
 }

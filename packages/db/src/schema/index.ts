@@ -939,6 +939,46 @@ export const appPackages = pgTable(
   (t) => [uniqueIndex('app_packages_version_uq').on(t.missionId, t.version)],
 );
 
+export const VERSION_PLAN_STATUSES = ['draft', 'validated'] as const;
+
+/**
+ * Plan d'une version de l'application (WP-39, ADR 0056) : pour passer de la version N (un paquet
+ * déjà construit) à la version N+1 (le modèle `to_model_version`), la correspondance `migration.map`
+ * proposée par `proposeMigrationMap`, modifiée puis validée par le consultant, le choix migration ou
+ * fin sur l'ancienne version par circuit (PO-320), le script SQL qui en découle et le résultat de son
+ * test sur une copie. `revision` sert au verrouillage optimiste (deux consultants).
+ * Aucun contenu de dossier ici : seulement des clés techniques d'états, de champs et de tables.
+ */
+export const appVersionPlans = pgTable(
+  'app_version_plans',
+  {
+    id: pk(),
+    missionId: missionId(),
+    /** Paquet de la version N, point de départ des dossiers en cours. */
+    fromPackageId: uuid('from_package_id')
+      .notNull()
+      .references(() => appPackages.id, { onDelete: 'cascade' }),
+    toModelVersion: integer('to_model_version').notNull(),
+    status: text('status').notNull().default('draft'),
+    revision: integer('revision').notNull().default(1),
+    /** `MigrationMap` (JSON, schéma du paquet `@processia/model`). */
+    map: jsonb('map').$type<Json>().notNull(),
+    script: text('script'),
+    scriptSha256: text('script_sha256'),
+    /** Résultat du test du script sur une copie : `{ ok, passes, rows, at }`. */
+    test: jsonb('test').$type<Json>(),
+    /** Tables du code généré proposées au consultant (`TableCandidate[]`), lues à la création. */
+    tables: jsonb('tables').$type<Json>().notNull().default([]),
+    createdBy: uuid('created_by').references(() => users.id),
+    updatedBy: uuid('updated_by').references(() => users.id),
+    validatedBy: uuid('validated_by').references(() => users.id),
+    createdAt: createdAt(),
+    updatedAt: tstz('updated_at').notNull().defaultNow(),
+    validatedAt: tstz('validated_at'),
+  },
+  (t) => [uniqueIndex('app_version_plans_target_uq').on(t.missionId, t.toModelVersion)],
+);
+
 /**
  * Tables cloisonnées par RLS (politique sur `mission_id`). Liste partagée par la migration RLS
  * (vérifiée par test) et par le test paramétré d'isolation.
@@ -956,6 +996,7 @@ export const MISSION_SCOPED_TABLES = [
   'app_recette_scenarios',
   'app_recette_corrections',
   'app_packages',
+  'app_version_plans',
   'model_version_elements',
   'change_proposals',
   'dialogue_messages',

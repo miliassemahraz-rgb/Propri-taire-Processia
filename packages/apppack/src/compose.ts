@@ -1,4 +1,5 @@
 import type { ManifestImage } from './manifest.js';
+import { LEGACY_PROFILE, LEGACY_SOURCE_DIR, ROUTER_SERVICE } from './plan.js';
 
 /** Images d'infrastructure du paquet ; à tenir alignées sur `templates/app-skeleton/compose.yaml`. */
 export const INFRA_IMAGES = {
@@ -58,8 +59,22 @@ export function manifestImages(images: ComposeImages): Omit<ManifestImage, 'id'>
  * possède aussi une section `build` : sans images exportées, `docker compose up` les construit
  * depuis `source/`. Seul le web est publié, par défaut sur l'interface locale.
  */
-export function renderPackageCompose(options: { version: string; images: ComposeImages }): string {
-  const { images, version } = options;
+export interface ParallelCompose {
+  /** Version N, qui termine ses dossiers ouverts. */
+  legacyVersion: string;
+  legacyImages: Pick<ComposeImages, 'api' | 'worker' | 'web'>;
+  /** Tables de dossiers lues par l'aiguillage (registre). */
+  registryTables: string[];
+  versionColumn: string;
+}
+
+export function renderPackageCompose(options: {
+  version: string;
+  images: ComposeImages;
+  /** Versions parallèles (WP-39) : ancienne version, service commun et aiguillage. */
+  parallel?: ParallelCompose;
+}): string {
+  const { images, version, parallel } = options;
   const health = (url: string): string =>
     `["CMD", "node", "-e", "fetch('${url}').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]`;
   return `# Fichier compose du paquet (généré par Processia). Aucun secret : voir ../../.env.
@@ -180,9 +195,7 @@ services:
         API_URL: http://api:53001
     environment:
       API_URL: http://api:53001
-    ports:
-      - '\${WEB_BIND:-127.0.0.1}:\${WEB_HOST_PORT:-53000}:53000'
-    depends_on:
+${parallel === undefined ? WEB_PORTS : ''}    depends_on:
       api:
         condition: service_healthy
     healthcheck:
@@ -190,10 +203,148 @@ services:
       interval: 10s
       timeout: 5s
       retries: 12
-
+${parallel === undefined ? '' : renderParallelServices(parallel, version, images, health)}
 volumes:
   postgres-data:
   minio-data:
+${parallel === undefined ? '' : NETWORKS}`;
+}
+
+const WEB_PORTS = `    ports:
+      - '\${WEB_BIND:-127.0.0.1}:\${WEB_HOST_PORT:-53000}:53000'
+`;
+
+/**
+ * Deux réseaux : `default` (données communes, aiguillage, nouvelle version) et `legacy`, où le nom
+ * `api` désigne l'API de l'ancienne version : l'ancien web, construit pour joindre `api`, la trouve
+ * sans reconstruction.
+ */
+const NETWORKS = `
+networks:
+  default: {}
+  legacy: {}
+`;
+
+/**
+ * Ancienne version (profil \`legacy\`, retirable) et aiguillage. Le service commun est la base
+ * PostgreSQL, le stockage et le courrier ci-dessus, partagés avec les mêmes secrets : utilisateurs,
+ * rôles, sessions et documents sont donc communs aux deux versions.
+ */
+function renderParallelServices(
+  parallel: ParallelCompose,
+  version: string,
+  images: ComposeImages,
+  health: (url: string) => string,
+): string {
+  const { legacyImages: old } = parallel;
+  return `
+  # ----- Versions parallèles (WP-39) : ancienne version ${parallel.legacyVersion} pour ses dossiers ouverts -----
+  legacy-api:
+    image: ${old.api}
+    restart: unless-stopped
+    profiles: ['${LEGACY_PROFILE}']
+    env_file: ../../.env
+    environment:
+      NODE_ENV: production
+      APP_VERSION: '${parallel.legacyVersion}'
+      API_PORT: '53001'
+    build:
+      context: ./${LEGACY_SOURCE_DIR}
+      target: api
+    networks:
+      default: {}
+      legacy:
+        aliases: [api]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio-init:
+        condition: service_healthy
+    healthcheck:
+      test: ${health('http://localhost:53001/health')}
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  legacy-worker:
+    image: ${old.worker}
+    restart: unless-stopped
+    profiles: ['${LEGACY_PROFILE}']
+    env_file: ../../.env
+    environment:
+      NODE_ENV: production
+      APP_VERSION: '${parallel.legacyVersion}'
+      API_PORT: '53001'
+    build:
+      context: ./${LEGACY_SOURCE_DIR}
+      target: worker
+    depends_on:
+      legacy-api:
+        condition: service_healthy
+    healthcheck:
+      test: ${health('http://localhost:53002')}
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  legacy-web:
+    image: ${old.web}
+    restart: unless-stopped
+    profiles: ['${LEGACY_PROFILE}']
+    build:
+      context: ./${LEGACY_SOURCE_DIR}
+      target: web
+      args:
+        API_URL: http://api:53001
+    environment:
+      API_URL: http://api:53001
+    networks:
+      - legacy
+    depends_on:
+      legacy-api:
+        condition: service_healthy
+    healthcheck:
+      test: ${health('http://localhost:53000/connexion')}
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  # Aiguillage : seul point d'entrée publié. Image de la nouvelle API (qui porte \`pg\`), programme livré
+  # dans l'outil du paquet. Vide, \`ROUTER_LEGACY_URL\` retire l'ancienne version de l'aiguillage.
+  ${ROUTER_SERVICE}:
+    image: ${images.api}
+    restart: unless-stopped
+    build:
+      context: ./source
+      target: api
+    pull_policy: never
+    env_file: ../../.env
+    command: ['node', '/opt/processia/router/router.js']
+    environment:
+      NODE_ENV: production
+      ROUTER_PORT: '53000'
+      ROUTER_DEFAULT_VERSION: '${version}'
+      ROUTER_UPSTREAMS: '{"${version}":"http://web:53000","${parallel.legacyVersion}":"\${ROUTER_LEGACY_URL-http://legacy-web:53000}"}'
+      ROUTER_REGISTRY_TABLES: '${parallel.registryTables.join(',')}'
+      ROUTER_REGISTRY_COLUMN: '${parallel.versionColumn}'
+    volumes:
+      - ./tool/lib:/opt/processia:ro
+    ports:
+      - '\${WEB_BIND:-127.0.0.1}:\${WEB_HOST_PORT:-53000}:53000'
+    networks:
+      - default
+      - legacy
+    depends_on:
+      web:
+        condition: service_healthy
+      legacy-web:
+        condition: service_healthy
+        required: false
+    healthcheck:
+      test: ${health('http://localhost:53000/__router/health')}
+      interval: 10s
+      timeout: 5s
+      retries: 12
 `;
 }
 

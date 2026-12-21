@@ -15,6 +15,7 @@ export const APP_PACKAGE_ERROR_CODES = [
   'BUILD_ABANDONED',
   'SIGNING_FAILED',
   'STORAGE_FAILED',
+  'PARALLEL_UNSAFE_SCHEMA',
   'INTERNAL',
 ] as const;
 export type AppPackageErrorCodeDto = (typeof APP_PACKAGE_ERROR_CODES)[number];

@@ -11,7 +11,8 @@ Commandes :
   update <paquet.tar>    met à jour (sauvegarde, démarre la nouvelle version, restaure en cas d'échec)
   rollback --yes         revient à la version précédente et restaure la sauvegarde qui la précède
   backup                 sauvegarde la base et les documents
-  status [--json]        version installée, services, sauvegardes
+  status [--json]        version installée, services, sauvegardes, dossiers par version
+  retire <version> --yes retire l'ancienne version une fois tous ses dossiers clos (versions parallèles)
 
 Options communes :
   --dir <dossier>        dossier d'installation (défaut : $PROCESSIA_APP_DIR ou ~/processia-app)
@@ -19,7 +20,7 @@ Options communes :
 
 Options d'install : --project <nom> --web-port <port> --web-bind <adresse> --admin-email <adresse>
   --url <adresse publique> --smtp-host <hôte> --smtp-port <port> --no-mailpit
-Options de update : --allow-downgrade
+Options de update : --allow-downgrade --allow-model-jump (sans migration des dossiers en cours)
 `,
   stepPrereq: 'Vérification des prérequis (Docker, Compose)',
   stepVerify: 'Vérification de la signature et des empreintes (rien n’est extrait avant)',
@@ -33,6 +34,9 @@ Options de update : --allow-downgrade
   stepRestore: 'Restauration de la sauvegarde',
   stepRestart: 'Redémarrage de l’ancienne version',
   stepSwitch: 'Bascule vers la nouvelle version',
+  stepSchema: 'Schéma de la nouvelle version',
+  stepMigration: 'Migration des dossiers en cours (test sur une copie, puis application)',
+  stepRetire: 'Retrait de l’ancienne version',
 } as const;
 
 export const ERRORS: Record<string, string> = {
@@ -62,5 +66,24 @@ export const ERRORS: Record<string, string> = {
     'Signature invalide : le paquet a été altéré ou n’a pas été signé par la plateforme. Rien n’a été extrait.',
   SIGNATURE_MISSING: 'Paquet non signé ou illisible : refusé, rien n’a été extrait.',
   KEY_MISMATCH: 'Le paquet annonce une autre clé de signature que celle de confiance : refusé.',
+  PLAN_INVALID:
+    'Le plan de migration du paquet est invalide : mise à jour refusée, rien n’a été arrêté.',
+  PLAN_BASE_MISMATCH:
+    'Ce paquet migre depuis une autre version que celle installée : installez d’abord les versions intermédiaires.',
+  LEGACY_STILL_ACTIVE:
+    'Une ancienne version termine encore ses dossiers : retirez-la (processia-app retire <version> --yes) avant une autre mise à jour.',
+  MIGRATION_MISSING:
+    'Ce paquet porte un modèle plus récent sans plan de migration : les dossiers en cours ne seraient pas migrés (--allow-model-jump pour forcer).',
+  SCHEMA_FAILED: 'Les migrations du schéma de la nouvelle version ont échoué.',
+  MIGRATION_COPY_FAILED: 'La copie de la base pour tester la migration a échoué.',
+  MIGRATION_TEST_FAILED:
+    'Le script de migration a échoué sur la copie de la base : rien n’a été appliqué.',
+  MIGRATION_FAILED: 'Le script de migration a échoué : la transaction est annulée.',
+  CONFIRM_REQUIRED_RETIRE:
+    'Le retrait arrête l’ancienne version et sa sauvegarde est conservée. Relancez avec --yes.',
+  NO_LEGACY:
+    'Aucune ancienne version à retirer : l’application ne tourne pas en versions parallèles.',
+  LEGACY_VERSION_MISMATCH: 'Cette version n’est pas l’ancienne version en cours de fin.',
+  OPEN_CASES_REMAIN: 'Des dossiers sont encore ouverts sur l’ancienne version : retrait refusé.',
   HASH_MISMATCH: 'Une empreinte ne correspond pas au manifeste signé : paquet altéré, refusé.',
 };

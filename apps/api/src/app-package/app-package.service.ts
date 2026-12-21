@@ -15,9 +15,9 @@ import {
   keyIdOf,
   loadPrivateKey,
   publicKeyPemOf,
-  readSourceArchive,
   realExec,
   type SourceFile,
+  type VersionPlan,
 } from '@processia/apppack';
 import type { Env } from '@processia/config/env';
 import {
@@ -32,11 +32,18 @@ import {
 import {
   appGenerations,
   appPackages,
+  appVersionPlans,
   withMission,
   type Database,
   type MissionTx,
 } from '@processia/db';
-import { mockupBranding } from '@processia/model';
+import {
+  MigrationMapSchema,
+  VERSION_COLUMN,
+  generateMigrationScript,
+  mockupBranding,
+  versionPlanShape,
+} from '@processia/model';
 import { and, desc, eq, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { AppModelService } from '../application/app-model.service.js';
@@ -44,8 +51,9 @@ import { AuthError } from '../auth/errors.js';
 import { AuditService, CLOCK, type Clock } from '../auth/services.js';
 import { DB } from '../db/db.module.js';
 import { ENV } from '../env.js';
-import { GenerationService, generationSkeletonDir } from '../generation/generation.service.js';
-import { openMissionWorkspace } from '../generation/workspace-store.js';
+import { GenerationService } from '../generation/generation.service.js';
+import { migrationSources, parallelSafe } from '../app-versions/schema-scan.js';
+import { readRevisionFiles } from '../app-versions/source.js';
 import { APP_JOB_EXPIRY_SECONDS, JOB_QUEUES, JobsService } from '../jobs/jobs.service.js';
 import type { MissionContext } from '../policy/mission-context.js';
 import { StorageService } from '../storage/storage.service.js';
@@ -74,7 +82,7 @@ export function packageVersion(modelVersion: number, existingForModel: number): 
   return `${String(modelVersion)}.${String(existingForModel)}.0`;
 }
 
-function toDto(row: PackageRow): AppPackageDto {
+export function toPackageDto(row: PackageRow): AppPackageDto {
   return {
     id: row.id,
     version: row.version,
@@ -93,12 +101,22 @@ function toDto(row: PackageRow): AppPackageDto {
 
 /** Code d'échec stable d'une erreur de construction : jamais de message (aucun contenu, aucune clé). */
 export function errorCodeOf(error: unknown): AppPackageErrorCodeDto {
-  if (error instanceof BuildError)
-    return error.code === 'SECRET_REFUSED' ? 'SECRET_REFUSED' : 'INTERNAL';
+  if (error instanceof BuildError) {
+    if (error.code === 'SECRET_REFUSED') return 'SECRET_REFUSED';
+    return error.message.includes('PARALLEL_UNSAFE_SCHEMA') ? 'PARALLEL_UNSAFE_SCHEMA' : 'INTERNAL';
+  }
   if (error instanceof ImagesError) return error.code;
   if (error instanceof SignatureError) return 'SIGNING_FAILED';
   if (error instanceof TarError) return 'SOURCE_UNAVAILABLE';
   return 'INTERNAL';
+}
+
+async function writeTree(dir: string, files: SourceFile[]): Promise<void> {
+  for (const file of files) {
+    const target = join(dir, file.path);
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, file.data, { mode: file.executable === true ? 0o755 : 0o644 });
+  }
 }
 
 async function sha256OfFile(path: string): Promise<string> {
@@ -182,13 +200,13 @@ export class AppPackageService implements OnModuleInit {
         signerKeyId: this.signer?.keyId ?? null,
         imagesMode: this.env.APP_PACKAGE_IMAGES,
         gate: latest?.gate ?? { allowed: false, reason: 'NOT_COMPLETED', revision: null },
-        packages: rows.map(toDto),
+        packages: rows.map(toPackageDto),
       };
     });
   }
 
   async get(ctx: MissionContext, packageId: string): Promise<AppPackageDto> {
-    return ctx.run(async (tx) => toDto(await this.load(tx, packageId)));
+    return ctx.run(async (tx) => toPackageDto(await this.load(tx, packageId)));
   }
 
   private async load(tx: MissionTx, packageId: string): Promise<PackageRow> {
@@ -292,8 +310,26 @@ export class AppPackageService implements OnModuleInit {
         throw new AuthError('CONFLICT', { reason: 'PACKAGE_BUILDING' });
       }
       const revision = latest.gate.revision;
-      if (rows.some((r) => r.status === 'ready' && r.revision === revision)) {
+      if (
+        rows.some(
+          (r) =>
+            r.status === 'ready' &&
+            r.revision === revision &&
+            r.modelVersion === latest.modelVersion,
+        )
+      ) {
         throw new AuthError('CONFLICT', { reason: 'PACKAGE_UP_TO_DATE' });
+      }
+      // Un modèle plus récent que celui d'un paquet déjà prêt exige un plan de version validé :
+      // sans lui, les dossiers en cours de la version N n'auraient aucun état d'arrivée (WP-39).
+      if (rows.some((r) => r.status === 'ready' && r.modelVersion < latest.modelVersion)) {
+        const [plan] = await tx
+          .select({ status: appVersionPlans.status })
+          .from(appVersionPlans)
+          .where(eq(appVersionPlans.toModelVersion, latest.modelVersion));
+        if (plan?.status !== 'validated') {
+          throw new AuthError('CONFLICT', { reason: 'VERSION_PLAN_REQUIRED' });
+        }
       }
       const sameModel = rows.filter((r) => r.modelVersion === latest.modelVersion).length;
       const [created] = await tx
@@ -323,7 +359,7 @@ export class AppPackageService implements OnModuleInit {
       await this.fail(ctx.missionId, row.id, 'INTERNAL');
       throw error;
     }
-    return toDto(row);
+    return toPackageDto(row);
   }
 
   // ------------------------------------------------------------------ construction (worker)
@@ -343,6 +379,81 @@ export class AppPackageService implements OnModuleInit {
         .set({ status: 'failed', errorCode: code, completedAt: this.clock.now() })
         .where(eq(appPackages.id, packageId)),
     );
+  }
+
+  /**
+   * Plan de version embarqué dans le paquet (WP-39, ADR 0056) : correspondance validée par le
+   * consultant, script régénéré avec les vraies versions du paquet, et, si un circuit finit sur
+   * l'ancienne version, le code de la version N pour que le paquet contienne les deux applications.
+   * `null` : première version, ou aucun paquet d'un modèle plus ancien.
+   */
+  private async versionPlanFor(
+    missionId: string,
+    row: PackageRow,
+    nextFiles: SourceFile[],
+  ): Promise<{
+    plan: VersionPlan;
+    script: string | null;
+    legacy?: { sourceFiles: SourceFile[] };
+  } | null> {
+    const found = await withMission(this.db, missionId, async (tx) => {
+      const [plan] = await tx
+        .select()
+        .from(appVersionPlans)
+        .where(eq(appVersionPlans.toModelVersion, row.modelVersion));
+      if (plan === undefined) return null;
+      const [from] = await tx
+        .select()
+        .from(appPackages)
+        .where(eq(appPackages.id, plan.fromPackageId));
+      const [fromGen] =
+        from === undefined
+          ? []
+          : await tx.select().from(appGenerations).where(eq(appGenerations.id, from.generationId));
+      return { plan, from, fromGen };
+    });
+    if (found === null) return null;
+    const { plan, from, fromGen } = found;
+    if (plan.status !== 'validated' || from === undefined || fromGen === undefined) {
+      throw new BuildError('INPUT_INVALID', 'plan de version absent ou non validé');
+    }
+    const map = MigrationMapSchema.parse(plan.map);
+    const shape = versionPlanShape(map);
+    const script = generateMigrationScript(map, {
+      fromVersion: from.version,
+      toVersion: row.version,
+    });
+    const versionPlan: VersionPlan = {
+      schema: 1,
+      mode: shape.mode,
+      from: from.version,
+      to: row.version,
+      fromModel: map.fromModelVersion,
+      toModel: map.toModelVersion,
+      script: {
+        path: 'migration/migrate.sql',
+        sha256: createHash('sha256').update(script).digest('hex'),
+      },
+      registry: { versionColumn: VERSION_COLUMN, tables: shape.registryTables },
+      workflows: map.workflows.map((w) => ({
+        key: w.workflowKey,
+        table: w.table,
+        decision: w.decision,
+      })),
+    };
+    if (shape.mode === 'migration') return { plan: versionPlan, script };
+    const legacyFiles = await readRevisionFiles(
+      this.storage,
+      this.env,
+      missionId,
+      fromGen.branch,
+      from.revision,
+    );
+    // Les deux versions partagent la base : N+1 ne doit rien enlever ni renommer (ADR 0057).
+    if (!parallelSafe(migrationSources(legacyFiles), migrationSources(nextFiles)).safe) {
+      throw new BuildError('INPUT_INVALID', 'PARALLEL_UNSAFE_SCHEMA');
+    }
+    return { plan: versionPlan, script, legacy: { sourceFiles: legacyFiles } };
   }
 
   /** Consommateur de `app.package` : assemble, signe, envoie, marque prêt. */
@@ -374,28 +485,22 @@ export class AppPackageService implements OnModuleInit {
       const appName = mockupBranding(appModel).appName;
       if (generation === undefined) throw new TarError('TAR_TRUNCATED', 'génération absente');
 
-      const workspace = await openMissionWorkspace(this.storage, missionId, {
-        branch: generation.branch,
-        baseBranch: null,
-        skeletonDir: generationSkeletonDir(this.env),
-        fresh: false,
-      });
-      let sourceFiles: SourceFile[];
-      try {
-        sourceFiles = await readSourceArchive(await workspace.archive(row.revision));
-      } finally {
-        await workspace.dispose();
-      }
+      const sourceFiles: SourceFile[] = await readRevisionFiles(
+        this.storage,
+        this.env,
+        missionId,
+        generation.branch,
+        row.revision,
+      );
+      const versioned = await this.versionPlanFor(missionId, row, sourceFiles);
 
       const slug = slugify(appName);
       const outFile = join(work, packageFilename(slug, row.version));
       const buildImages = this.env.APP_PACKAGE_IMAGES === 'build';
       if (buildImages) {
-        const sourceDir = join(work, 'source');
-        for (const file of sourceFiles) {
-          const target = join(sourceDir, file.path);
-          await mkdir(dirname(target), { recursive: true });
-          await writeFile(target, file.data, { mode: file.executable === true ? 0o755 : 0o644 });
+        await writeTree(join(work, 'source'), sourceFiles);
+        if (versioned?.legacy !== undefined) {
+          await writeTree(join(work, 'legacy-source'), versioned.legacy.sourceFiles);
         }
       }
       const manifest = await assemblePackage({
@@ -418,9 +523,13 @@ export class AppPackageService implements OnModuleInit {
               includeInfra: this.env.APP_PACKAGE_INFRA_IMAGES,
               unique: packageImageUnique(missionId, packageId),
               sourceDir: join(work, 'source'),
+              ...(versioned?.legacy === undefined
+                ? {}
+                : { legacySourceDir: join(work, 'legacy-source') }),
             }
           : null,
         composeProject: `processia-${slug}`.slice(0, 60),
+        ...(versioned === null ? {} : { versionPlan: versioned }),
       });
       const info = await stat(outFile);
       const sha256 = await sha256OfFile(outFile);

@@ -19,3 +19,4 @@ export * from './generation/index.js';
 export * from './application/index.js';
 export * from './recette/index.js';
 export * from './package/index.js';
+export * from './versions/index.js';

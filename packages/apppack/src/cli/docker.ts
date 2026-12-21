@@ -44,10 +44,21 @@ export class Compose {
     return result;
   }
 
-  /** `up -d --wait` : échoue si un service s'arrête ou n'est pas sain avant le délai. */
+  /**
+   * `up -d --wait` : échoue si un service s'arrête ou n'est pas sain avant le délai. Un démarrage
+   * complet retire les conteneurs de services que ce fichier ne déclare plus (aiguillage, ancienne
+   * version après `retire`) : sans cela ils resteraient « exited » et fausseraient le contrôle de santé.
+   */
   up(timeoutSeconds: number, services: string[] = []): Promise<ExecResult> {
     return this.runOk(
-      ['up', '-d', '--wait', '--wait-timeout', String(timeoutSeconds), ...services],
+      [
+        'up',
+        '-d',
+        '--wait',
+        '--wait-timeout',
+        String(timeoutSeconds),
+        ...(services.length === 0 ? ['--remove-orphans'] : services),
+      ],
       'START_FAILED',
     );
   }

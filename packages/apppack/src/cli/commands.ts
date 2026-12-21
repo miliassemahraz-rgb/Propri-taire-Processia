@@ -2,6 +2,7 @@ import { cp, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promis
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { compareVersions } from '../manifest.js';
+import { LEGACY_SERVICES, ROUTER_SERVICE, type VersionPlan } from '../plan.js';
 import { loadPublicKey } from '../sign.js';
 import { extractPackage, verifyPackage, type VerifiedPackage } from '../verify.js';
 import { createBackup, restoreBackup, verifyBackup, type BackupContext } from './backup.js';
@@ -9,6 +10,14 @@ import { Compose, checkDocker, tail } from './docker.js';
 import { CliError } from './errors.js';
 import type { Exec } from './exec.js';
 import { M } from './messages.js';
+import {
+  profilesWith,
+  readVersionPlan,
+  registryCounts,
+  testAndApplyScript,
+  withEnvValue,
+  type RegistryCount,
+} from './versions.js';
 import { generateEnv, parseEnvText, secretValues, writeEnvFile } from './secrets.js';
 import {
   envPath,
@@ -38,6 +47,15 @@ export function defaultRoot(env: NodeJS.ProcessEnv = process.env): string {
 
 const STARTUP_TIMEOUT_SECONDS = 600;
 const SERVICES_APP = ['web', 'worker', 'api'];
+const ALL_APP_SERVICES = new Set([...SERVICES_APP, ROUTER_SERVICE, ...LEGACY_SERVICES]);
+
+/** Services applicatifs qui existent dans la pile en cours (l'aiguillage et l'ancienne version, s'il y en a). */
+async function runningAppServices(compose: Compose): Promise<string[]> {
+  const present = (await compose.states())
+    .map((s) => s.service)
+    .filter((s) => ALL_APP_SERVICES.has(s));
+  return present.length > 0 ? [...new Set(present)] : SERVICES_APP;
+}
 
 function releaseDirOf(root: string, version: string): string {
   return join(root, 'releases', version);
@@ -101,6 +119,19 @@ async function readToolImage(root: string, version: string): Promise<string> {
     return manifest.images?.find((i) => i.service === 'postgres')?.ref ?? 'postgres:17';
   } catch {
     return 'postgres:17';
+  }
+}
+
+/** Version du modèle de l'application installée (manifeste de la version en cours) ; `null` si illisible. */
+async function readInstalledModel(root: string, version: string): Promise<number | null> {
+  try {
+    const manifest = JSON.parse(
+      await readFile(join(releaseDirOf(root, version), 'manifest.json'), 'utf8'),
+    ) as { model?: { version?: unknown } };
+    const value = manifest.model?.version;
+    return typeof value === 'number' ? value : null;
+  } catch {
+    return null;
   }
 }
 
@@ -308,6 +339,8 @@ export interface UpdateOptions {
   packageFile: string;
   dir: string;
   allowDowngrade: boolean;
+  /** Accepte un modèle plus récent sans plan de migration (dossiers en cours non migrés). */
+  allowModelJump?: boolean;
 }
 
 export async function update(deps: CliDeps, options: UpdateOptions): Promise<AppState> {
@@ -323,6 +356,11 @@ export async function update(deps: CliDeps, options: UpdateOptions): Promise<App
     if (verified.keyId !== state.trustedKeyId) throw new CliError('KEY_MISMATCH', undefined, 3);
     if (manifest.app.slug !== state.app.slug) throw new CliError('WRONG_APP');
     const newVersion = manifest.app.version;
+    // Tant que l'ancienne version termine ses dossiers (versions parallèles), une autre mise à jour
+    // les laisserait sans application : il faut d'abord retirer cette version.
+    if (state.legacy !== undefined && state.legacy !== null) {
+      throw new CliError('LEGACY_STILL_ACTIVE', state.legacy.version);
+    }
     if (!options.allowDowngrade && compareVersions(newVersion, state.current.version) <= 0) {
       throw new CliError('NOT_NEWER');
     }
@@ -361,6 +399,46 @@ export async function update(deps: CliDeps, options: UpdateOptions): Promise<App
       manifest.compose.file,
       secrets,
     );
+    // Sort des dossiers en cours (WP-39). Le plan est celui du paquet signé. Il s'applique à qui part
+    // du modèle `fromModel` (en versions parallèles, de la version exacte `from`, dont le code est
+    // embarqué). Un paquet du même modèle que l'installé (reconstruction) n'a rien à migrer. Un paquet
+    // d'un modèle plus récent sans plan est refusé : les dossiers en cours ne seraient pas migrés.
+    const installedModel = await readInstalledModel(root, oldVersion);
+    let plan: VersionPlan | null = null;
+    let planIgnored: VersionPlan | null = null;
+    try {
+      if (manifest.migration.strategy !== 'on-start') {
+        const candidate = await readVersionPlan(newDir);
+        if (candidate.to !== newVersion || candidate.toModel !== manifest.model.version) {
+          throw new CliError('PLAN_INVALID', 'version cible');
+        }
+        if ((candidate.mode === 'parallel') !== (manifest.migration.strategy === 'parallel')) {
+          throw new CliError('PLAN_INVALID', 'mode');
+        }
+        if (installedModel === manifest.model.version) {
+          planIgnored = candidate;
+        } else if (
+          installedModel !== candidate.fromModel ||
+          (candidate.mode === 'parallel' && candidate.from !== oldVersion)
+        ) {
+          throw new CliError('PLAN_BASE_MISMATCH', `${candidate.from} -> ${candidate.to}`);
+        } else {
+          plan = candidate;
+        }
+      } else if (
+        installedModel !== null &&
+        manifest.model.version > installedModel &&
+        !options.allowModelJump
+      ) {
+        throw new CliError(
+          'MIGRATION_MISSING',
+          `${String(installedModel)} -> ${String(manifest.model.version)}`,
+        );
+      }
+    } catch (error) {
+      await rm(newDir, { recursive: true, force: true });
+      throw error;
+    }
     await loadImages(deps, newDir, verified);
 
     const backupCtx = (compose: Compose): BackupContext => ({
@@ -376,9 +454,10 @@ export async function update(deps: CliDeps, options: UpdateOptions): Promise<App
     // Étape sans retour : on n'arrête l'ancienne version qu'après avoir tout vérifié.
     let step = 'quiesce';
     let backup: BackupRef | null = null;
+    let envBefore: string | null = null;
     try {
       deps.log(M.stepQuiesce);
-      await oldCompose.stop(SERVICES_APP);
+      await oldCompose.stop(await runningAppServices(oldCompose));
       step = 'backup';
       deps.log(M.stepBackup);
       backup = await createBackup(backupCtx(oldCompose), oldVersion, 'update');
@@ -386,9 +465,42 @@ export async function update(deps: CliDeps, options: UpdateOptions): Promise<App
       await writeState(root, state);
       deps.log(`  sauvegarde ${backup.id}`);
 
-      step = 'start';
       deps.log(M.stepSwitch);
-      await newCompose.up(STARTUP_TIMEOUT_SECONDS);
+      if (plan === null) {
+        step = 'start';
+        if (planIgnored !== null) {
+          // Reconstruction du modèle déjà installé : pas de migration, et l'ancienne version n'est plus servie.
+          envBefore = await readFile(envPath(root), 'utf8');
+          await writeFile(
+            envPath(root),
+            withEnvValue(profilesWith(envBefore, false), 'ROUTER_LEGACY_URL', ''),
+            { mode: 0o600 },
+          );
+        }
+        await newCompose.up(STARTUP_TIMEOUT_SECONDS);
+      } else {
+        // Ordre : données communes seules, schéma de la nouvelle version, script sur une copie
+        // puis sur la base, et seulement alors les applications (aucune ne voit un état à moitié migré).
+        envBefore = await readFile(envPath(root), 'utf8');
+        let envText = profilesWith(envBefore, plan.mode === 'parallel');
+        if (plan.mode === 'parallel') envText = envText.replace(/^ROUTER_LEGACY_URL=.*\n?/m, '');
+        await writeFile(envPath(root), envText, { mode: 0o600 });
+        step = 'infra';
+        await newCompose.up(STARTUP_TIMEOUT_SECONDS, ['postgres', 'minio-init']);
+        step = 'schema';
+        deps.log(M.stepSchema);
+        await newCompose.runOk(
+          ['run', '--rm', '--no-deps', '-T', 'api', 'node', 'dist/cli/migrate.js'],
+          'SCHEMA_FAILED',
+        );
+        if (plan.script !== null) {
+          step = 'migration';
+          deps.log(M.stepMigration);
+          await testAndApplyScript(newCompose, plan, newDir, deps.log);
+        }
+        step = 'start';
+        await newCompose.up(STARTUP_TIMEOUT_SECONDS);
+      }
       step = 'health';
       await checkHealth(deps, newCompose, newVersion);
     } catch (error) {
@@ -398,6 +510,8 @@ export async function update(deps: CliDeps, options: UpdateOptions): Promise<App
         `ÉCHEC à l'étape « ${step} » (${failure.code}) : retour à la version ${oldVersion}.`,
       );
       if (failure.detail !== undefined) deps.log(failure.detail);
+      // Le `.env` (profils, aiguillage) redevient celui de l'ancienne version avant sa relance.
+      if (envBefore !== null) await writeFile(envPath(root), envBefore, { mode: 0o600 });
       await recoverAfterFailure(deps, {
         kind: 'update',
         root,
@@ -420,6 +534,7 @@ export async function update(deps: CliDeps, options: UpdateOptions): Promise<App
       current: { version: newVersion, dir: join('releases', newVersion), installedAt: at },
       previous: state.current,
       lastOperation: { kind: 'update', at, outcome: 'ok', version: newVersion },
+      legacy: plan?.mode === 'parallel' ? { version: oldVersion, since: at } : null,
     };
     await installTool(root, newDir, keyPem);
     await writeState(root, next);
@@ -541,7 +656,7 @@ export async function rollback(deps: CliDeps, options: RollbackOptions): Promise
     let safety: BackupRef | null = null;
     try {
       deps.log(M.stepQuiesce);
-      await currentCompose.stop(SERVICES_APP);
+      await currentCompose.stop(await runningAppServices(currentCompose));
       step = 'backup';
       deps.log(M.stepBackup);
       safety = await createBackup(backupCtx, state.current.version, 'rollback');
@@ -587,7 +702,12 @@ export async function rollback(deps: CliDeps, options: RollbackOptions): Promise
       current: { ...previous, installedAt: at },
       previous: null,
       lastOperation: { kind: 'rollback', at, outcome: 'ok', version: previous.version },
+      legacy: null,
     };
+    // Le retour à la version précédente n'a plus d'ancienne version à servir : profil retiré du `.env`.
+    await writeFile(envPath(root), profilesWith(await readFile(envPath(root), 'utf8'), false), {
+      mode: 0o600,
+    });
     await installTool(root, releaseDirOf(root, previous.version), await loadTrustedKey(root));
     await writeState(root, next);
     deps.log(
@@ -651,6 +771,9 @@ export interface StatusReport {
   services: { service: string; state: string; health: string }[];
   backups: { id: string; version: string; reason: string; createdAt: string }[];
   lastOperation: AppState['lastOperation'];
+  /** Versions parallèles : ancienne version en fin de vie et dossiers par version. */
+  legacyVersion: string | null;
+  cases: RegistryCount[];
 }
 
 export async function status(
@@ -689,7 +812,31 @@ export async function status(
       createdAt: b.createdAt,
     })),
     lastOperation: state.lastOperation,
+    legacyVersion: state.legacy?.version ?? null,
+    cases: [],
   };
+  if (
+    state.legacy !== undefined &&
+    state.legacy !== null &&
+    services.some((s) => s.service === 'postgres' && s.state === 'running')
+  ) {
+    try {
+      const plan = await readVersionPlan(releaseDirOf(root, state.current.version));
+      report.cases = await registryCounts(
+        composeFor(
+          deps,
+          root,
+          state.project,
+          state.current.version,
+          await readComposeFile(root, state.current.version),
+          secrets,
+        ),
+        plan,
+      );
+    } catch {
+      // Effectifs indisponibles : le reste de l'état reste affiché.
+    }
+  }
   if (options.json) {
     deps.log(JSON.stringify(report, null, 2));
   } else {
@@ -703,6 +850,15 @@ export async function status(
     deps.log(
       `  sauvegardes : ${report.backups.length}${report.backups.length === 0 ? '' : `, dernière ${report.backups[report.backups.length - 1]?.id}`}`,
     );
+    if (report.legacyVersion !== null) {
+      deps.log(
+        `  versions parallèles : l'ancienne version ${report.legacyVersion} termine ses dossiers`,
+      );
+      for (const c of report.cases)
+        deps.log(
+          `    version ${c.version} : ${String(c.open)} dossier(s) ouvert(s), ${String(c.closed)} clos`,
+        );
+    }
     if (report.lastOperation !== null) {
       const op = report.lastOperation;
       deps.log(
@@ -711,6 +867,93 @@ export async function status(
     }
   }
   return report;
+}
+
+export interface RetireOptions {
+  dir: string;
+  version: string;
+  yes: boolean;
+}
+
+/**
+ * Retire l'ancienne version des versions parallèles (WP-39) : refuse tant qu'un dossier reste ouvert
+ * sur elle, sauvegarde, arrête ses services, retire son profil et sa route. Les dossiers clos
+ * gardent leur étiquette : la nouvelle version les affiche en lecture.
+ */
+export async function retire(deps: CliDeps, options: RetireOptions): Promise<AppState> {
+  const root = resolve(options.dir);
+  const state = await requireState(root);
+  if (state.legacy === undefined || state.legacy === null) throw new CliError('NO_LEGACY');
+  if (state.legacy.version !== options.version) throw new CliError('LEGACY_VERSION_MISMATCH');
+  if (!options.yes) throw new CliError('CONFIRM_REQUIRED_RETIRE');
+  await checkDocker(deps.exec);
+  return withLock(root, async () => {
+    const secrets = await readSecrets(root);
+    const version = state.current.version;
+    const compose = composeFor(
+      deps,
+      root,
+      state.project,
+      version,
+      await readComposeFile(root, version),
+      secrets,
+    );
+    const states = await compose.states();
+    if (!states.some((s) => s.service === 'postgres' && s.state === 'running')) {
+      throw new CliError('START_FAILED', 'PostgreSQL ne tourne pas : démarrez l’application.');
+    }
+    const plan = await readVersionPlan(releaseDirOf(root, version));
+    const counts = await registryCounts(compose, plan);
+    const open = counts.find((c) => c.version === options.version)?.open ?? 0;
+    if (open > 0) {
+      throw new CliError(
+        'OPEN_CASES_REMAIN',
+        `${String(open)} dossier(s) ouvert(s) sur la version ${options.version}`,
+      );
+    }
+    deps.log(M.stepRetire);
+    deps.log(M.stepBackup);
+    const ref = await createBackup(
+      {
+        exec: deps.exec,
+        root,
+        project: state.project,
+        compose,
+        toolImage: await readToolImage(root, version),
+        secrets,
+        now: deps.now,
+      },
+      version,
+      'retire',
+    );
+    state.backups.push(ref);
+    await writeState(root, state);
+    const envBefore = await readFile(envPath(root), 'utf8');
+    try {
+      await writeFile(
+        envPath(root),
+        withEnvValue(profilesWith(envBefore, false), 'ROUTER_LEGACY_URL', ''),
+        { mode: 0o600 },
+      );
+      await compose.run(['rm', '-sf', ...LEGACY_SERVICES]);
+      await compose.up(STARTUP_TIMEOUT_SECONDS, [ROUTER_SERVICE]);
+      await checkHealth(deps, compose, version);
+    } catch (error) {
+      await writeFile(envPath(root), envBefore, { mode: 0o600 });
+      await compose.run(['up', '-d', '--wait', '--wait-timeout', '120']);
+      throw error instanceof CliError ? error : new CliError('START_FAILED', 'erreur inattendue');
+    }
+    const at = deps.now().toISOString();
+    const next: AppState = {
+      ...state,
+      legacy: null,
+      retired: [...(state.retired ?? []), options.version],
+      lastOperation: { kind: 'retire', at, outcome: 'ok', version: options.version },
+    };
+    await writeState(root, next);
+    deps.log(`Version ${options.version} retirée (sauvegarde ${ref.id}).`);
+    return next;
+  });
 }
 
 export type { ReleaseRef };

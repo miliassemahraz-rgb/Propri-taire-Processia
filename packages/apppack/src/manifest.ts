@@ -21,6 +21,9 @@ export interface ManifestImage {
   id: string;
 }
 
+export type MigrationStrategy = 'on-start' | 'script' | 'parallel';
+export const PLAN_FILE = 'migration/plan.json';
+
 export interface PackageManifest {
   format: 1;
   app: { slug: string; name: string; version: string };
@@ -31,8 +34,12 @@ export interface PackageManifest {
   compose: { file: string; project: string };
   /** Images exportées (`images/images.tar`) ; vide : construction à l'installation. */
   images: ManifestImage[];
-  /** Décision de migration de la version (WP-39 ajoute d'autres stratégies). */
-  migration: { strategy: 'on-start' };
+  /**
+   * Sort des dossiers en cours (WP-39) : `on-start` (les migrations de l'application au démarrage
+   * suffisent), `script` (migration des états, `migration/plan.json`) ou `parallel` (les deux
+   * versions tournent, un aiguillage route chaque dossier vers sa version).
+   */
+  migration: { strategy: MigrationStrategy; plan?: string };
   files: ManifestFile[];
 }
 
@@ -90,8 +97,15 @@ export function parseManifest(bytes: Buffer): PackageManifest {
   if (!SHA256_PATTERN.test(keyId)) throw new ManifestError('signer.keyId');
   const project = str(compose['project'], 'compose.project', 60);
   if (!/^[a-z0-9][a-z0-9_-]*$/.test(project)) throw new ManifestError('compose.project');
-  if (!isRecord(migration) || migration['strategy'] !== 'on-start') {
+  const strategy = isRecord(migration) ? migration['strategy'] : undefined;
+  if (strategy !== 'on-start' && strategy !== 'script' && strategy !== 'parallel') {
     throw new ManifestError('migration.strategy');
+  }
+  if ((strategy === 'on-start') !== (!isRecord(migration) || migration['plan'] === undefined)) {
+    throw new ManifestError('migration.plan');
+  }
+  if (isRecord(migration) && migration['plan'] !== undefined && migration['plan'] !== PLAN_FILE) {
+    throw new ManifestError('migration.plan');
   }
   const composeFile = assertSafeEntryPath(str(compose['file'], 'compose.file', 200));
 
@@ -134,6 +148,9 @@ export function parseManifest(bytes: Buffer): PackageManifest {
     files.push({ path, size, sha256, mode });
   }
   if (!seen.has(composeFile)) throw new ManifestError('compose.file absent des fichiers');
+  if (strategy !== 'on-start' && !seen.has(PLAN_FILE)) {
+    throw new ManifestError('migration.plan absent des fichiers');
+  }
   if (images.length > 0 && !seen.has(IMAGES_ARCHIVE_PATH)) {
     throw new ManifestError('images sans archive');
   }
@@ -148,7 +165,7 @@ export function parseManifest(bytes: Buffer): PackageManifest {
     signer: { algorithm: 'ed25519', keyId },
     compose: { file: composeFile, project },
     images,
-    migration: { strategy: 'on-start' },
+    migration: strategy === 'on-start' ? { strategy } : { strategy, plan: PLAN_FILE },
     files,
   };
 }

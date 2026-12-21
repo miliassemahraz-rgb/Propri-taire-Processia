@@ -45,10 +45,15 @@ import {
   type DiagnosticOverviewDto,
   type GenerationDetailDto,
   type GenerationDiffDto,
+  type AppPackageDownloadDto,
+  type AppPackageDto,
+  type EditVersionPlanDto,
   type RecetteDetailDto,
   type RecetteGateDto,
   type RecetteOverviewDto,
   type RecetteScenarioStatusDto,
+  type VersionPlanDto,
+  type VersionsOverviewDto,
   type GenerationDto,
   type GenerationOverviewDto,
   type OptimisationsOverviewDto,
@@ -474,6 +479,39 @@ export const endpoints = {
       body: comment === '' ? {} : { comment },
       schema: typed<RecetteDetailDto>(),
     }),
+
+  // Versions de l'application, plan de migration et paquets (WP-38, WP-39)
+  versionsOverview: (id: string) =>
+    apiRequest(`/missions/${id}/application/versions`, { schema: typed<VersionsOverviewDto>() }),
+  createVersionPlan: (id: string) =>
+    apiRequest(`/missions/${id}/application/versions/plans`, {
+      method: 'POST',
+      body: {},
+      schema: typed<VersionPlanDto>(),
+    }),
+  editVersionPlan: (id: string, planId: string, body: EditVersionPlanDto) =>
+    apiRequest(`/missions/${id}/application/versions/plans/${planId}`, {
+      method: 'PUT',
+      body,
+      schema: typed<VersionPlanDto>(),
+    }),
+  validateVersionPlan: (id: string, planId: string) =>
+    apiRequest(`/missions/${id}/application/versions/plans/${planId}/validate`, {
+      method: 'POST',
+      body: {},
+      schema: typed<VersionPlanDto>(),
+    }),
+  buildAppPackage: (id: string) =>
+    apiRequest(`/missions/${id}/application/packages`, {
+      method: 'POST',
+      body: {},
+      schema: typed<AppPackageDto>(),
+    }),
+  appPackageDownload: (id: string, packageId: string) =>
+    apiRequest(`/missions/${id}/application/packages/${packageId}/download`, {
+      schema: typed<AppPackageDownloadDto>(),
+    }),
+  appPackageToolPath: (id: string) => `/api/missions/${id}/application/packages/tool`,
 
   // Optimisations du TO-BE (WP-22)
   optimisationsOverview: (id: string) =>

@@ -12,3 +12,4 @@ export * from './assemble.js';
 export * from './cli/exec.js';
 export { backupId } from './cli/backup.js';
 export * from './source.js';
+export * from './plan.js';
