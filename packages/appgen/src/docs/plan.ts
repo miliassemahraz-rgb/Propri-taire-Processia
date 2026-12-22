@@ -11,12 +11,35 @@ export interface CaptureShot {
   /** Clé du rôle dont le compte ouvre l'écran. */
   role: string;
   route: string;
-  /** Pour une fiche (`/x/[id]`) : la liste (`/x`) d'où l'on ouvre le premier enregistrement. */
-  listRoute: string | null;
+  /**
+   * Segments qui, à la place d'un identifiant (`/x/[id]`), désignent une page fixe (`/x/nouveau`) et
+   * non un enregistrement à ouvrir.
+   */
+  reserved: string[];
 }
 
 /** Identifiant d'une capture : `<clé de rôle>/<code d'écran>`. */
 export const captureKey = (role: string, code: string): string => `${role}/${code}`;
+
+/** Noms usuels d'une page de création, même absente des pages lues. */
+const CREATION_PAGES = ['nouveau', 'nouvelle', 'creer', 'new'];
+
+/** Pages fixes voisines d'un identifiant de la route. */
+function reservedOf(route: string, surface: AppSurface): string[] {
+  const segments = route.split('/');
+  const found = new Set<string>();
+  segments.forEach((segment, i) => {
+    if (!segment.startsWith('[')) return;
+    for (const page of surface.pages) {
+      const other = page.split('/');
+      const sibling = other[i];
+      if (sibling === undefined || sibling.startsWith('[')) continue;
+      if (other.slice(0, i).join('/') === segments.slice(0, i).join('/')) found.add(sibling);
+    }
+    for (const name of CREATION_PAGES) found.add(name);
+  });
+  return [...found].sort();
+}
 
 export function buildCapturePlan(model: AppModel, surface: AppSurface): CaptureShot[] {
   const screens = appElementsOfKind(model, 'app_screen');
@@ -24,15 +47,7 @@ export function buildCapturePlan(model: AppModel, surface: AppSurface): CaptureS
     screens.flatMap((screen) => {
       const route = surface.screens.get(screen.key);
       if (route === undefined || !screen.roleIds.includes(role.id)) return [];
-      const at = route.indexOf('/[');
-      return [
-        {
-          code: screen.code,
-          role: role.key,
-          route,
-          listRoute: at < 0 ? null : route.slice(0, at),
-        },
-      ];
+      return [{ code: screen.code, role: role.key, route, reserved: reservedOf(route, surface) }];
     }),
   );
 }

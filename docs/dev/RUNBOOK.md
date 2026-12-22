@@ -298,7 +298,7 @@ L'enregistrement `packages/test-fixtures/generation/pilot-functions` (12 tâches
     --accounts comptes.json --out "$APP_DOCS_CAPTURES_DIR" [--enrol]
   ```
 
-  `--enrol` associe le double facteur des comptes qui n'en ont pas et ajoute le secret à `comptes.json` (lecture réservée). Les écrans manqués sont listés (`NO_ACCOUNT`, `LOGIN_FAILED`, `NO_RECORD` : aucune ligne à ouvrir, `PAGE_REFUSED`). Reconstruire ensuite le paquet : le worker (même `APP_DOCS_CAPTURES_DIR`) reprend les images de la révision.
+  `--enrol` associe le double facteur des comptes qui n'en ont pas et ajoute le secret à `comptes.json` (lecture réservée). Les écrans manqués sont listés (`NO_ACCOUNT`, `LOGIN_FAILED`, `NO_RECORD` : aucun enregistrement à ouvrir, `PAGE_REFUSED` : connexion redemandée ou données refusées, `PAGE_TIMEOUT` : page non affichée dans le délai). Reconstruire ensuite le paquet : la reconstruction est permise quand une image attendue est arrivée ou a été remplacée depuis le dernier paquet prêt. `APP_DOCS_CAPTURES_DIR` est le même dossier pour l'API (vérification, purge de mission) et le worker (lecture).
 
 - Tests : `pnpm exec vitest run packages/appgen/src/docs apps/api/src/app-docs` ; `capture.int.test.ts` exige Chromium.
 

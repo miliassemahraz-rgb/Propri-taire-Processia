@@ -1,9 +1,9 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { totpCode } from './capture.js';
-import { CAPTURE_MAX_BYTES, readCaptures } from './captures.js';
+import { CAPTURE_MAX_BYTES, purgeCaptures, readCaptures, scanCaptures } from './captures.js';
 
 const MISSION = '0190b0a0-0000-7000-8000-000000000001';
 const REVISION = 'abcdef0123456789';
@@ -31,6 +31,29 @@ describe('captures déposées pour la documentation', () => {
     expect((await readCaptures(root, MISSION, '999999999999')).size).toBe(0);
     expect((await readCaptures(undefined, MISSION, REVISION)).size).toBe(0);
     expect((await readCaptures(root, '../..', REVISION)).size).toBe(0);
+  });
+
+  it('s’inventorie sans lire les images, avec une empreinte par fichier', async () => {
+    const scan = await scanCaptures(root, MISSION, REVISION);
+    expect([...scan.keys()]).toEqual(['chef/SCR-01']);
+    const fingerprint = scan.get('chef/SCR-01');
+    expect(fingerprint).toMatch(/^\d+:\d+(\.\d+)?$/);
+    const read = await readCaptures(root, MISSION, REVISION);
+    expect(read.get('chef/SCR-01')?.fingerprint).toBe(fingerprint);
+    expect(read.get('chef/SCR-01')?.data.equals(PNG)).toBe(true);
+  });
+
+  it('se purge avec la mission, sans jamais sortir du dossier racine', async () => {
+    const other = '0190b0a0-0000-7000-8000-000000000002';
+    await mkdir(join(root, other, 'abc', 'chef'), { recursive: true });
+    await writeFile(join(root, other, 'abc', 'chef', 'SCR-01.png'), PNG);
+    for (const unsafe of ['..', '.', '', `${other}/..`, '../..']) {
+      expect(await purgeCaptures(root, unsafe), unsafe).toBe(0);
+    }
+    expect(await purgeCaptures(root, other)).toBe(1);
+    expect(await readdir(root)).toEqual([MISSION]);
+    expect(await purgeCaptures(root, other)).toBe(0);
+    expect(await purgeCaptures(undefined, MISSION)).toBe(0);
   });
 
   it('calcule le code TOTP de la RFC 6238', () => {

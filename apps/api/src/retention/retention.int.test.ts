@@ -10,6 +10,9 @@ import {
   seedDevelopment,
 } from '@processia/db';
 import { randomUUID } from 'node:crypto';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../app.module.js';
@@ -29,6 +32,7 @@ const MISSION = randomUUID();
 const OTHER = randomUUID();
 
 let app: INestApplication;
+let capturesDir = '';
 let baseUrl: string;
 let pool: pg.Pool;
 let storage: StorageService;
@@ -49,8 +53,10 @@ beforeAll(async () => {
     `insert into mission_members (mission_id, user_id, mission_role) values ($1, $2, 'consultant')`,
     [MISSION, SEED_IDS.consultantA],
   );
+  capturesDir = await mkdtemp(join(tmpdir(), 'wp40-purge-'));
   const env = loadEnv({
     ...process.env,
+    APP_DOCS_CAPTURES_DIR: capturesDir,
     DATABASE_APP_URL: urls.app,
     DATABASE_OWNER_URL: urls.owner,
     AI_PROVIDER_OVERRIDE: 'fake',
@@ -73,6 +79,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await storage.deleteMissionObjects(OTHER);
   await app.close();
+  await rm(capturesDir, { recursive: true, force: true });
   await pool.end();
 });
 
@@ -277,6 +284,11 @@ describe('conservation et purge (WP-25)', () => {
     await populate(MISSION, '0a');
     await populate(OTHER, '0b');
     expect(await storage.countMissionObjects(MISSION)).toBe(5);
+    // Captures d'écran déposées pour la documentation (WP-40) : hors base et hors S3.
+    for (const mission of [MISSION, OTHER]) {
+      await mkdir(join(capturesDir, mission, 'abcdef012345', 'chef'), { recursive: true });
+      await writeFile(join(capturesDir, mission, 'abcdef012345', 'chef', 'SCR-01.png'), 'image');
+    }
 
     // Mauvaise confirmation : rien n'est supprimé.
     const wrong = await adminClient.call('POST', `/missions/${MISSION}/purge`, {
@@ -332,6 +344,7 @@ describe('conservation et purge (WP-25)', () => {
       expect(left.rows[0].n, table).toBeGreaterThan(0);
     }
     expect(await storage.countMissionObjects(OTHER)).toBe(5);
+    expect(await readdir(capturesDir)).toEqual([OTHER]);
 
     // Trace minimale : identifiants et compteurs, ni le nom ni un contenu.
     const trace = await pool.query(

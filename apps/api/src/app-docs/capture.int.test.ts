@@ -17,6 +17,7 @@ let outside: Server;
 let base = '';
 let out = '';
 let outsideHits = 0;
+const requested: string[] = [];
 
 const listen = (s: Server): Promise<string> =>
   new Promise((resolve) => {
@@ -44,7 +45,11 @@ beforeAll(async () => {
         res.end(JSON.stringify(body));
       };
       const path = (req.url ?? '/').split('?')[0];
-      if (path === '/api/auth/login') {
+      requested.push(path ?? '');
+      if (path === '/lent') return; // jamais de réponse
+      if (path === '/api/ping') {
+        json(200, {});
+      } else if (path === '/api/auth/login') {
         json(200, { stage: 'totp_verify', csrfToken: 't' }, 'session=half; Path=/');
       } else if (path === '/api/auth/totp/verify') {
         const body = JSON.parse(Buffer.concat(chunks).toString()) as { code: string };
@@ -55,7 +60,15 @@ beforeAll(async () => {
         json(403, {});
       } else {
         const page: Record<string, string> = {
-          '/dossiers': '<main><h1>Liste</h1><a href="/dossiers/1">Un</a></main>',
+          // Le lien « nouveau » précède les enregistrements, qui arrivent après le chargement.
+          '/dossiers':
+            '<main><h1>Liste</h1><a href="/dossiers/nouveau">Nouveau</a><a href="/dossiers/export/csv">Export</a><ul id="l"></ul></main>' +
+            '<script>setTimeout(() => { document.getElementById("l").innerHTML = \'<li><a href="/dossiers/1">Un</a></li>\' }, 300)</script>',
+          '/dossiers/nouveau': '<main><h1>Nouveau dossier</h1></main>',
+          '/dossiers/1/modifier': '<main><h1>Modifier</h1></main>',
+          // Page qui interroge le serveur en continu : le réseau n'est jamais au repos.
+          '/suivi':
+            '<main><h1>Suivi</h1></main><script>setInterval(() => fetch("/api/ping"), 100)</script>',
           '/dossiers/1': `<main><h1>Fiche</h1><img src="${elsewhere}/pixel" alt=""></main>`,
           '/interdit': '<main><h1>Interdit</h1><script>fetch("/api/refused")</script></main>',
           '/vide': '<main><h1>Liste vide</h1></main>',
@@ -71,6 +84,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  server.closeAllConnections();
   server.close();
   outside.close();
   await rm(out, { recursive: true, force: true });
@@ -85,19 +99,29 @@ describe('captures automatiques des écrans', () => {
       timeoutMs: 5_000,
       accounts: { chef: { email: 'a@exemple.test', password: 'x', totpSecret: SECRET } },
       shots: [
-        { code: 'SCR-1', role: 'chef', route: '/dossiers', listRoute: null },
-        { code: 'SCR-2', role: 'chef', route: '/dossiers/[id]', listRoute: '/dossiers' },
-        { code: 'SCR-3', role: 'chef', route: '/interdit', listRoute: null },
-        { code: 'SCR-4', role: 'chef', route: '/vide/[id]', listRoute: '/vide' },
-        { code: 'SCR-1', role: 'autre', route: '/dossiers', listRoute: null },
+        { code: 'SCR-1', role: 'chef', route: '/dossiers', reserved: [] },
+        { code: 'SCR-2', role: 'chef', route: '/dossiers/[id]', reserved: ['nouveau', 'export'] },
+        { code: 'SCR-6', role: 'chef', route: '/dossiers/[id]/modifier', reserved: ['nouveau'] },
+        { code: 'SCR-7', role: 'chef', route: '/suivi', reserved: [] },
+        { code: 'SCR-3', role: 'chef', route: '/interdit', reserved: [] },
+        { code: 'SCR-4', role: 'chef', route: '/vide/[id]', reserved: [] },
+        { code: 'SCR-8', role: 'chef', route: '/lent', reserved: [] },
+        { code: 'SCR-1', role: 'autre', route: '/dossiers', reserved: [] },
       ],
     });
-    expect(result.captured).toEqual(['chef/SCR-1', 'chef/SCR-2']);
+    expect(result.captured).toEqual(['chef/SCR-1', 'chef/SCR-2', 'chef/SCR-6', 'chef/SCR-7']);
     expect(result.missed).toEqual([
       { key: 'chef/SCR-3', reason: 'PAGE_REFUSED' },
       { key: 'chef/SCR-4', reason: 'NO_RECORD' },
+      { key: 'chef/SCR-8', reason: 'PAGE_TIMEOUT' },
       { key: 'autre/SCR-1', reason: 'NO_ACCOUNT' },
     ]);
+    // L'enregistrement ouvert est bien une fiche, jamais le formulaire de création ; la fiche est
+    // ouverte avant sa sous-page.
+    expect(requested).not.toContain('/dossiers/nouveau');
+    expect(requested.indexOf('/dossiers/1/modifier')).toBeGreaterThan(
+      requested.indexOf('/dossiers/1'),
+    );
     const png = await readFile(join(out, 'chef', 'SCR-2.png'));
     expect(png.subarray(1, 4).toString()).toBe('PNG');
     // L'image tierce de la fiche n'a pas été demandée.

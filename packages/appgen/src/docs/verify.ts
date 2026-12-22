@@ -1,11 +1,11 @@
 /**
  * Vérification de la documentation produite contre le code et le modèle (WP-40). Elle relit les
- * fichiers écrits, sans se fier au code qui les a produits : chaque rôle a son guide, chaque écran
- * cité existe (dans le modèle, dans le code, pour le bon rôle), chaque adresse est une page, chaque
+ * fichiers écrits, sans se fier au code qui les a produits : chaque rôle a son guide, chaque renvoi
+ * vers un écran désigne un écran qui existe (dans le modèle, dans le code, pour le bon rôle), chaque adresse est une page, chaque
  * capture référencée est présente, et la documentation technique couvre objets, circuits, règles et
  * routes.
  */
-import { appElementsOfKind, type AppModel } from '@processia/model';
+import { appElementsOfKind, type AppModel, type AppRole, type DocsProse } from '@processia/model';
 import type { AppSurface } from './surface.js';
 
 export const DOCUMENTATION_ISSUE_CODES = [
@@ -26,6 +26,54 @@ export interface DocumentationIssue {
 
 export const guidePath = (roleKey: string): string => `guides/${roleKey}.md`;
 
+/** Écrans du modèle qu'une page du code réalise, par code. */
+function realisedScreens(model: AppModel, surface: AppSurface) {
+  return new Map(
+    appElementsOfKind(model, 'app_screen')
+      .filter((s) => surface.screens.has(s.key))
+      .map((s) => [s.code, s]),
+  );
+}
+
+function screenIssue(
+  realised: ReturnType<typeof realisedScreens>,
+  screenCode: string,
+  file: string,
+  role: AppRole | undefined,
+): DocumentationIssue | null {
+  const screen = realised.get(screenCode);
+  if (screen === undefined) return { code: 'SCREEN_UNKNOWN', file, subject: screenCode };
+  if (role !== undefined && !screen.roleIds.includes(role.id)) {
+    return { code: 'SCREEN_NOT_FOR_ROLE', file, subject: screenCode };
+  }
+  return null;
+}
+
+/** Codes d'écran cités par la prose de l'IA pour un rôle. */
+export function verifyProse(
+  role: AppRole,
+  prose: DocsProse,
+  model: AppModel,
+  surface: AppSurface,
+): DocumentationIssue[] {
+  const realised = realisedScreens(model, surface);
+  const written = [prose.introduction, ...prose.screens.map((s) => s.usage)].join('\n');
+  return [...written.matchAll(/\bSCR-\d+\b/g)].flatMap(([screenCode]) => {
+    const issue = screenIssue(realised, screenCode, guidePath(role.key), role);
+    return issue === null ? [] : [issue];
+  });
+}
+
+/**
+ * Renvois vers un écran écrits par le code : titre d'un écran dans un guide, image, ligne de la table
+ * des écrans. Un code cité dans un texte du modèle (libellé, règle) est recopié tel quel : ce n'est
+ * pas un renvoi.
+ */
+const SCREEN_REFERENCES: readonly RegExp[] = [/^### (SCR-\d+) : /gm, /^!\[Écran (SCR-\d+)\]/gm];
+const SCREEN_ROW = /^\| (SCR-\d+) \|/gm;
+/** Ligne d'image écrite par le code : la seule forme d'image de la documentation. */
+const IMAGE_LINE = /^!\[Écran SCR-\d+\]\(\.\.\/(captures\/[^)]+)\)$/gm;
+
 export function verifyDocumentation(
   files: ReadonlyMap<string, Buffer>,
   model: AppModel,
@@ -33,10 +81,7 @@ export function verifyDocumentation(
 ): DocumentationIssue[] {
   const issues: DocumentationIssue[] = [];
   const text = (path: string): string => files.get(path)?.toString('utf8') ?? '';
-  const screens = appElementsOfKind(model, 'app_screen');
-  const realised = new Map(
-    screens.filter((s) => surface.screens.has(s.key)).map((s) => [s.code, s]),
-  );
+  const realised = realisedScreens(model, surface);
   const pages = new Set(surface.pages);
   const roleByGuide = new Map(
     appElementsOfKind(model, 'app_role').map((role) => [guidePath(role.key), role]),
@@ -52,12 +97,11 @@ export function verifyDocumentation(
     if (!path.endsWith('.md')) continue;
     const content = text(path);
     const role = roleByGuide.get(path);
-    for (const [screenCode] of content.matchAll(/\bSCR-\d+\b/g)) {
-      const screen = realised.get(screenCode);
-      if (screen === undefined) {
-        issues.push({ code: 'SCREEN_UNKNOWN', file: path, subject: screenCode });
-      } else if (role !== undefined && !screen.roleIds.includes(role.id)) {
-        issues.push({ code: 'SCREEN_NOT_FOR_ROLE', file: path, subject: screenCode });
+    const references = path === 'technique/ecrans.md' ? [SCREEN_ROW] : SCREEN_REFERENCES;
+    for (const pattern of references) {
+      for (const [, screenCode] of content.matchAll(pattern)) {
+        const issue = screenIssue(realised, screenCode ?? '', path, role);
+        if (issue !== null) issues.push(issue);
       }
     }
     // Adresses citées : lignes « Adresse : `...` », écrans communs et table des écrans.
@@ -71,7 +115,7 @@ export function verifyDocumentation(
         issues.push({ code: 'ADDRESS_UNKNOWN', file: path, subject: route ?? '' });
       }
     }
-    for (const [, image] of content.matchAll(/\]\(\.\.\/(captures\/[^)]+)\)/g)) {
+    for (const [, image] of content.matchAll(IMAGE_LINE)) {
       if (!files.has(image ?? '')) {
         issues.push({ code: 'CAPTURE_MISSING', file: path, subject: image ?? '' });
       }

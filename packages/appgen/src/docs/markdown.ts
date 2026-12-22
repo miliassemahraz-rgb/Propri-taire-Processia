@@ -5,7 +5,7 @@ export function md(text: string): string {
   return text
     .replace(/\s+/g, ' ')
     .trim()
-    .replace(/[\\`*_[\]<>|#!{}]/g, '\\$&');
+    .replace(/[\\`*_[\]<>()|#!{}]/g, '\\$&');
 }
 
 /** Identifiant technique entre accents graves. */

@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { captureKey, type CaptureShot } from '@processia/appgen';
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
+import { chromium, errors, type Browser, type BrowserContext, type Page } from 'playwright-core';
 
 /**
  * Captures automatiques des écrans (WP-40, ADR 0058) : un navigateur ouvre une application de
@@ -31,7 +31,8 @@ export interface CaptureOptions {
   timeoutMs?: number;
 }
 
-export type CaptureFailure = 'NO_ACCOUNT' | 'LOGIN_FAILED' | 'NO_RECORD' | 'PAGE_REFUSED';
+export type CaptureFailure =
+  'NO_ACCOUNT' | 'LOGIN_FAILED' | 'NO_RECORD' | 'PAGE_REFUSED' | 'PAGE_TIMEOUT';
 
 export interface CaptureResult {
   captured: string[];
@@ -113,8 +114,16 @@ async function openContext(browser: Browser, baseUrl: string): Promise<BrowserCo
   return context;
 }
 
-/** Charge l'écran ; `false` si la connexion est redemandée ou si l'API refuse les données. */
-async function visit(page: Page, url: string, timeout: number): Promise<boolean> {
+/** Attente du réseau après le chargement : au mieux, une page qui interroge le serveur en continu. */
+const SETTLE_MS = 2_000;
+/** Attente du lien d'un enregistrement, une fois sa liste affichée. */
+const RECORD_MS = 3_000;
+
+/**
+ * Charge l'écran. `PAGE_TIMEOUT` : ni page ni titre dans le délai ; `PAGE_REFUSED` : la connexion est
+ * redemandée ou l'API refuse les données.
+ */
+async function visit(page: Page, url: string, timeout: number): Promise<CaptureFailure | null> {
   let refused = false;
   const onResponse = (response: { url(): string; status(): number }): void => {
     if (new URL(response.url()).pathname.startsWith('/api/') && response.status() >= 400) {
@@ -123,18 +132,73 @@ async function visit(page: Page, url: string, timeout: number): Promise<boolean>
   };
   page.on('response', onResponse);
   try {
-    const response = await page.goto(url, { waitUntil: 'networkidle', timeout });
-    await page.locator('h1').first().waitFor({ timeout });
-    return (
-      !refused &&
-      (response === null || response.status() < 400) &&
-      !new URL(page.url()).pathname.startsWith('/connexion')
-    );
-  } catch {
-    return false;
+    const response = await page.goto(url, { waitUntil: 'load', timeout });
+    if (response !== null && response.status() >= 400) return 'PAGE_REFUSED';
+    await page.locator('h1, main').first().waitFor({ timeout });
+    await page
+      .waitForLoadState('networkidle', { timeout: Math.min(SETTLE_MS, timeout) })
+      .catch(() => undefined);
+    return refused || new URL(page.url()).pathname.startsWith('/connexion') ? 'PAGE_REFUSED' : null;
+  } catch (error) {
+    return !refused && error instanceof errors.TimeoutError ? 'PAGE_TIMEOUT' : 'PAGE_REFUSED';
   } finally {
     page.off('response', onResponse);
   }
+}
+
+/** Premier lien de la page vers un enregistrement de la liste `at` ; `null` s'il n'en vient aucun. */
+async function findRecord(
+  page: Page,
+  at: string,
+  reserved: readonly string[],
+): Promise<string | null> {
+  const record = new RegExp(`^${at.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/([^/]+)$`);
+  const deadline = Date.now() + RECORD_MS;
+  for (;;) {
+    const hrefs = await page
+      .locator('main a[href]')
+      .evaluateAll((links) => links.map((link) => link.getAttribute('href') ?? ''));
+    for (const href of hrefs) {
+      const target = new URL(href, page.url());
+      if (target.origin !== new URL(page.url()).origin) continue;
+      const id = record.exec(target.pathname)?.[1];
+      if (id !== undefined && !reserved.includes(id)) return target.pathname;
+    }
+    if (Date.now() >= deadline) return null;
+    await page.waitForTimeout(100);
+  }
+}
+
+/**
+ * Ouvre l'écran d'une route : chaque identifiant (`[id]`) est pris dans la liste qui le précède, la
+ * fiche est chargée avant ses sous-pages.
+ */
+async function open(
+  page: Page,
+  shot: CaptureShot,
+  options: CaptureOptions,
+): Promise<CaptureFailure | null> {
+  const timeout = options.timeoutMs ?? 15_000;
+  const load = (path: string) => visit(page, new URL(path, options.baseUrl).href, timeout);
+  let at = '';
+  let loaded: string | null = null;
+  for (const segment of shot.route.split('/').filter((s) => s !== '')) {
+    if (!segment.startsWith('[')) {
+      at = `${at}/${segment}`;
+      continue;
+    }
+    if (loaded !== at) {
+      const failure = await load(at || '/');
+      if (failure !== null) return failure;
+    }
+    const record = await findRecord(page, at, shot.reserved);
+    if (record === null) return 'NO_RECORD';
+    at = record;
+    const failure = await load(at);
+    if (failure !== null) return failure;
+    loaded = at;
+  }
+  return loaded === at ? null : load(at || '/');
 }
 
 async function shoot(
@@ -142,20 +206,8 @@ async function shoot(
   shot: CaptureShot,
   options: CaptureOptions,
 ): Promise<CaptureFailure | null> {
-  const timeout = options.timeoutMs ?? 15_000;
-  const url = (path: string): string => new URL(path, options.baseUrl).href;
-  if (shot.listRoute === null) {
-    if (!(await visit(page, url(shot.route), timeout))) return 'PAGE_REFUSED';
-  } else {
-    if (!(await visit(page, url(shot.listRoute), timeout))) return 'PAGE_REFUSED';
-    const href = await page
-      .locator(`main a[href^="${shot.listRoute}/"]`)
-      .first()
-      .getAttribute('href', { timeout: 3_000 })
-      .catch(() => null);
-    if (href === null) return 'NO_RECORD';
-    if (!(await visit(page, url(href), timeout))) return 'PAGE_REFUSED';
-  }
+  const failure = await open(page, shot, options);
+  if (failure !== null) return failure;
   await mkdir(join(options.outDir, shot.role), { recursive: true });
   // Page entière, bornée : une longue liste n'apporte rien au guide au-delà des premières lignes.
   const height = await page.evaluate<number>('document.documentElement.scrollHeight');

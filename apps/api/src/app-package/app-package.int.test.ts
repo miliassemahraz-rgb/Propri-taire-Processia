@@ -359,5 +359,31 @@ describe('paquet signé de l’application générée (WP-38)', () => {
     expect(rebuilt.status, rebuilt.errorCode ?? '').toBe('ready');
     expect(rebuilt.version).toBe('1.1.0');
     expect(rebuilt.documentation?.captures).toBe(1);
-  }, 120_000);
+    // Rien n'a changé depuis le dernier paquet prêt (les anciens, moins fournis, ne comptent pas).
+    const upToDate = async (): Promise<void> => {
+      const again = await consultant.call('POST', pk, {});
+      expect(again.status, JSON.stringify(again.body)).toBe(409);
+      expect((again.body as { details?: unknown }).details).toMatchObject({
+        reason: 'PACKAGE_UP_TO_DATE',
+      });
+    };
+    await upToDate();
+    // Une image hors du plan (écran que le rôle ne voit pas) ne rouvre pas la construction.
+    await writeFile(join(dir, 'SCR-999.png'), png);
+    await upToDate();
+    // Remplacer une image, sans en ajouter, la rouvre.
+    await writeFile(join(dir, `${screenCode}.png`), Buffer.concat([png, Buffer.from('bis')]));
+    const replaced = await consultant.call('POST', pk, {});
+    expect(replaced.status, JSON.stringify(replaced.body)).toBe(201);
+    const third = await waitPackage((replaced.body as AppPackageDto).id);
+    expect(third.status, third.errorCode ?? '').toBe('ready');
+    expect(Object.keys(third.documentation ?? {}).sort()).toEqual([
+      'apiRoutes',
+      'captures',
+      'guides',
+      'screens',
+      'screensMissing',
+    ]);
+    await upToDate();
+  }, 180_000);
 });

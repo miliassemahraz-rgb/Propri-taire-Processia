@@ -21,7 +21,8 @@ export const docsPipeline: PipelineDef<DocsRoleInput, DocsProse> = {
   outputSchema: DocsProseSchema,
   buildRequest: (input) => ({
     system: loadPrompt('docs'),
-    context: `Guide utilisateur du rôle « ${input.role.label} » de l'application ${input.appName}.`,
+    // Texte fixe seulement : les libellés du modèle restent dans les données balisées.
+    context: 'Guide utilisateur d’un rôle de l’application décrite dans les données.',
     messages: [
       { role: 'user', content: `${DONNEES_OPEN}\n${JSON.stringify(input)}\n${DONNEES_CLOSE}` },
     ],
@@ -58,6 +59,9 @@ export const docsPipeline: PipelineDef<DocsRoleInput, DocsProse> = {
         if (!wanted.has(code)) {
           issues.push({ path, message: `Écran cité inconnu de ce rôle : ${code}.` });
         }
+      }
+      if (text.includes('](') || text.includes('../')) {
+        issues.push({ path, message: 'Aucun lien, image ni chemin relatif ne doit être écrit.' });
       }
       if (ROUTE_LIKE.test(text)) {
         issues.push({ path, message: 'Aucune adresse ni chemin ne doit être écrit.' });

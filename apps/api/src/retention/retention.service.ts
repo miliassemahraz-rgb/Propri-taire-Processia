@@ -15,9 +15,12 @@ import {
   type MissionScopedTable,
 } from '@processia/db';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import type { Env } from '@processia/config/env';
+import { purgeCaptures } from '../app-docs/captures.js';
 import { AuthError } from '../auth/errors.js';
 import { AuditService, CLOCK, type Clock } from '../auth/services.js';
 import { DB } from '../db/db.module.js';
+import { ENV } from '../env.js';
 import { StorageService } from '../storage/storage.service.js';
 
 /**
@@ -61,7 +64,8 @@ export const PURGE_ORDER: readonly MissionScopedTable[] = [
 /**
  * Conservation des données (WP-25, ADR 0033) : échéance `retention_until` par mission et purge
  * manuelle par l'administrateur. La purge supprime les lignes cloisonnées, les affectations, les
- * notifications et invitations, les objets S3 (sources et exports) et les documents Yjs ; il ne
+ * notifications et invitations, les objets S3 (sources et exports), les captures d'écran de la
+ * documentation et les documents Yjs ; il ne
  * reste qu'une trace minimale dans `audit_log` (identifiants, échéance, compteurs, jamais le nom ni
  * un contenu).
  */
@@ -72,6 +76,7 @@ export class RetentionService {
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(StorageService) private readonly storage: StorageService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(ENV) private readonly env: Env,
   ) {}
 
   /** Toutes les missions avec leur échéance, les plus proches de l'échéance d'abord. */
@@ -165,6 +170,8 @@ export class RetentionService {
     if (busy) throw new AuthError('CONFLICT', { reason: 'RUNS_IN_PROGRESS' });
 
     const objects = await this.storage.deleteMissionObjects(missionId);
+    // Captures d'écran de la documentation (WP-40) : hors base et hors S3, idempotent aussi.
+    const captures = await purgeCaptures(this.env.APP_DOCS_CAPTURES_DIR, missionId);
 
     const rows = await withMission(this.db, missionId, async (tx) => {
       const counts: Record<string, number> = {};
@@ -199,6 +206,7 @@ export class RetentionService {
           clientId: mission.clientId,
           retentionUntil: mission.retentionUntil?.toISOString() ?? null,
           objects,
+          captures,
           rows: counts,
         },
         ip,

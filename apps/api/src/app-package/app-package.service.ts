@@ -59,7 +59,7 @@ import { and, desc, eq, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { AiProviderRegistry } from '../ai/ai-provider.registry.js';
 import { AiService } from '../ai/ai.service.js';
-import { readCaptures } from '../app-docs/captures.js';
+import { readCaptures, scanCaptures } from '../app-docs/captures.js';
 import { AppModelService } from '../application/app-model.service.js';
 import { AuthError } from '../auth/errors.js';
 import { AuditService, CLOCK, type Clock } from '../auth/services.js';
@@ -96,6 +96,34 @@ export function packageVersion(modelVersion: number, existingForModel: number): 
   return `${String(modelVersion)}.${String(existingForModel)}.0`;
 }
 
+/** Colonne `documentation` : le résumé, et de quoi reconnaître des captures nouvelles. */
+type StoredDocumentation = DocumentationSummary & {
+  /** `<rôle>/<écran>` que la documentation de ce code peut montrer. */
+  captureSlots?: string[];
+  /** Empreinte de chaque image incluse, par `<rôle>/<écran>`. */
+  captureFiles?: Record<string, string>;
+};
+
+function documentationDto(row: PackageRow): DocumentationSummary | null {
+  const stored = row.documentation as StoredDocumentation | null;
+  if (stored === null) return null;
+  const { guides, screens, screensMissing, captures, apiRoutes } = stored;
+  return { guides, screens, screensMissing, captures, apiRoutes };
+}
+
+/**
+ * Une image attendue est-elle arrivée ou a-t-elle été remplacée depuis ce paquet ? Seules comptent
+ * celles que la documentation peut montrer ; une image retirée ne rouvre pas la construction.
+ */
+export function hasNewCaptures(row: PackageRow, scan: ReadonlyMap<string, string>): boolean {
+  const stored = row.documentation as StoredDocumentation | null;
+  if (stored?.captureSlots === undefined) return scan.size > 0;
+  return stored.captureSlots.some((slot) => {
+    const found = scan.get(slot);
+    return found !== undefined && found !== stored.captureFiles?.[slot];
+  });
+}
+
 export function toPackageDto(row: PackageRow): AppPackageDto {
   return {
     id: row.id,
@@ -108,7 +136,7 @@ export function toPackageDto(row: PackageRow): AppPackageDto {
     sha256: row.sha256,
     signerKeyId: row.signerKeyId,
     errorCode: row.errorCode as AppPackageErrorCodeDto | null,
-    documentation: (row.documentation as DocumentationSummary | null) ?? null,
+    documentation: documentationDto(row),
     createdAt: row.createdAt.toISOString(),
     completedAt: row.completedAt?.toISOString() ?? null,
   };
@@ -333,16 +361,18 @@ export class AppPackageService implements OnModuleInit {
         throw new AuthError('CONFLICT', { reason: 'PACKAGE_BUILDING' });
       }
       const revision = latest.gate.revision;
-      // Même code, même modèle : rien à reconstruire, sauf si des captures d'écran sont arrivées
-      // depuis (la documentation du paquet prêt en compte moins).
-      const captures = await readCaptures(this.env.APP_DOCS_CAPTURES_DIR, ctx.missionId, revision);
-      const current = rows.filter(
+      // Même code, même modèle : rien à reconstruire, sauf si des captures d'écran sont arrivées ou
+      // ont changé depuis le dernier paquet prêt (inventaire sans lire les images : verrou tenu).
+      const [last] = rows.filter(
         (r) =>
           r.status === 'ready' && r.revision === revision && r.modelVersion === latest.modelVersion,
       );
       if (
-        current.length > 0 &&
-        current.every((r) => captures.size <= (toPackageDto(r).documentation?.captures ?? 0))
+        last !== undefined &&
+        !hasNewCaptures(
+          last,
+          await scanCaptures(this.env.APP_DOCS_CAPTURES_DIR, ctx.missionId, revision),
+        )
       ) {
         throw new AuthError('CONFLICT', { reason: 'PACKAGE_UP_TO_DATE' });
       }
@@ -501,13 +531,13 @@ export class AppPackageService implements OnModuleInit {
     model: AppModel,
     appName: string,
     sourceFiles: SourceFile[],
-  ): Promise<Documentation> {
+  ): Promise<{ documentation: Documentation; stored: StoredDocumentation }> {
     const captures = await readCaptures(
       this.env.APP_DOCS_CAPTURES_DIR,
       row.missionId,
       row.revision,
     );
-    return generateDocumentation({
+    const documentation = await generateDocumentation({
       model,
       appName,
       version: row.version,
@@ -517,7 +547,7 @@ export class AppPackageService implements OnModuleInit {
           .filter((file) => /\.tsx?$/.test(file.path))
           .map((file) => [file.path, file.data.toString('utf8')]),
       ),
-      captures,
+      captures: new Map([...captures].map(([slot, capture]) => [slot, capture.data])),
       writeProse: async (input) => {
         const run = await this.ai.run(docsPipeline, input, {
           missionId: row.missionId,
@@ -526,6 +556,20 @@ export class AppPackageService implements OnModuleInit {
         return run.output;
       },
     });
+    const captureFiles = Object.fromEntries(
+      documentation.captureSlots.flatMap((slot) => {
+        const capture = captures.get(slot);
+        return capture === undefined ? [] : [[slot, capture.fingerprint]];
+      }),
+    );
+    return {
+      documentation,
+      stored: {
+        ...documentation.summary,
+        captureSlots: documentation.captureSlots,
+        captureFiles,
+      },
+    };
   }
 
   private async writeDocumentationArchive(file: string, documentation: Documentation) {
@@ -603,7 +647,12 @@ export class AppPackageService implements OnModuleInit {
         row.revision,
       );
       const versioned = await this.versionPlanFor(missionId, row, sourceFiles);
-      const documentation = await this.documentationFor(row, appModel, appName, sourceFiles);
+      const { documentation, stored } = await this.documentationFor(
+        row,
+        appModel,
+        appName,
+        sourceFiles,
+      );
 
       const slug = slugify(appName);
       const outFile = join(work, packageFilename(slug, row.version));
@@ -671,7 +720,7 @@ export class AppPackageService implements OnModuleInit {
             sizeBytes: info.size,
             storageKey,
             documentationKey,
-            documentation: documentation.summary as unknown as Record<string, never>,
+            documentation: stored as unknown as Record<string, never>,
             signerKeyId: manifest.signer.keyId,
             imagesIncluded: manifest.images.length > 0,
             completedAt: this.clock.now(),

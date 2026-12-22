@@ -22,7 +22,7 @@ import {
   renderScreens,
   renderWorkflows,
 } from './technical.js';
-import { guidePath, verifyDocumentation, type DocumentationIssue } from './verify.js';
+import { guidePath, verifyDocumentation, verifyProse, type DocumentationIssue } from './verify.js';
 
 export interface DocumentationInput {
   model: AppModel;
@@ -54,6 +54,8 @@ export interface Documentation {
   /** Chemins relatifs au dossier `docs/` du paquet. */
   files: { path: string; data: Buffer }[];
   summary: DocumentationSummary;
+  /** `<rôle>/<écran>` que ces guides peuvent illustrer, image fournie ou non. */
+  captureSlots: string[];
 }
 
 export class DocumentationError extends Error {
@@ -73,8 +75,9 @@ export async function generateDocumentation(input: DocumentationInput): Promise<
   const surface = readAppSurface(input.files, model);
   const allScreens = appElementsOfKind(model, 'app_screen');
   const realised = allScreens.filter((s) => surface.screens.has(s.key));
+  const plan = buildCapturePlan(model, surface);
   const captures = new Map(
-    buildCapturePlan(model, surface).flatMap((shot) => {
+    plan.flatMap((shot) => {
       const data = input.captures?.get(captureKey(shot.role, shot.code));
       return data === undefined ? [] : [[capturePath(shot.role, shot.code), data] as const];
     }),
@@ -89,10 +92,12 @@ export async function generateDocumentation(input: DocumentationInput): Promise<
     out.set(path, Buffer.from(content, 'utf8'));
   };
   const screenIds = new Set(realised.map((s) => s.id));
+  const proseIssues: DocumentationIssue[] = [];
 
   for (const role of roles) {
     const roleInput = buildDocsRoleInput(model, role, input.appName, screenIds);
     const prose = await input.writeProse(roleInput);
+    proseIssues.push(...verifyProse(role, prose, model, surface));
     put(
       guidePath(role.key),
       renderGuide({
@@ -143,12 +148,13 @@ export async function generateDocumentation(input: DocumentationInput): Promise<
   );
   put('documentation.json', `${JSON.stringify({ version, ...summary }, null, 2)}\n`);
 
-  const issues = verifyDocumentation(out, model, surface);
+  const issues = [...proseIssues, ...verifyDocumentation(out, model, surface)];
   if (issues.length > 0) throw new DocumentationError(issues);
   return {
     files: [...out]
       .map(([path, data]) => ({ path, data }))
       .sort((a, b) => (a.path < b.path ? -1 : 1)),
     summary,
+    captureSlots: plan.map((shot) => captureKey(shot.role, shot.code)),
   };
 }

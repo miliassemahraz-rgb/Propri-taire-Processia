@@ -135,9 +135,15 @@ describe('documentation du pilote', () => {
   it('planifie les captures par rôle : une fiche s’ouvre depuis sa liste', () => {
     const plan = buildCapturePlan(model, readAppSurface(files, model));
     expect(plan.find((s) => s.code === 'SCR-05' && s.role === 'chef_de_mission')).toMatchObject({
-      listRoute: '/dossiers-clients',
+      route: '/dossiers-clients/[id]',
     });
-    expect(plan.find((s) => s.code === 'SCR-04')?.listRoute).toBeNull();
+    // Les pages fixes voisines d'un identifiant ne sont pas des enregistrements.
+    const withNew = new Map(files);
+    withNew.set('apps/web/src/app/(app)/dossiers-clients/importer/page.tsx', '');
+    const fiche = buildCapturePlan(model, readAppSurface(withNew, model)).find(
+      (s) => s.code === 'SCR-05',
+    );
+    expect(fiche?.reserved).toEqual(expect.arrayContaining(['importer', 'nouveau']));
     expect(new Set(plan.map((s) => s.code)).size).toBe(26);
     expect(plan.some((s) => s.role === 'client' && s.code === 'SCR-19')).toBe(false);
   });
@@ -203,6 +209,50 @@ describe('documentation du pilote', () => {
     expect(guide).not.toMatch(/^## Titre/m);
   });
 
+  it('un code d’écran ou une image cités dans un texte du modèle ne font pas échouer', async () => {
+    const written = structuredClone(model);
+    const rule = appElementsOfKind(written, 'app_rule')[0];
+    const entity = appElementsOfKind(written, 'app_entity')[0];
+    if (rule === undefined || entity === undefined) throw new Error('pilote incomplet');
+    rule.description = 'Voir SCR-99 et SCR-19 ; ![Écran SCR-19](../captures/x.png)';
+    entity.label = 'Objet (voir SCR-07)';
+    const result = await generateDocumentation(input({ model: written }));
+    expect(textOf(result, 'technique/regles.md')).toContain('SCR-99');
+  });
+
+  it('une prose qui imite une image ne devient ni image ni lien', async () => {
+    const result = await generateDocumentation(
+      input({
+        writeProse: (roleInput) =>
+          Promise.resolve({
+            introduction: 'Voir ](../captures/client/ecran.png) (ici).',
+            screens: roleInput.screens.map((s) => ({ code: s.code, usage: 'Usage.' })),
+          }),
+      }),
+    );
+    expect(textOf(result, 'guides/client.md')).toContain('\\]\\(../captures');
+  });
+
+  it('le pipeline refuse liens et chemins relatifs, et ne met que du texte fixe hors des données', () => {
+    const roleInput = {
+      appName: 'Nom à part',
+      role: { key: 'r', label: 'Libellé à part', external: false, administrator: false },
+      screens: [],
+      tasks: [],
+      transitions: [],
+      notifications: [],
+    };
+    for (const introduction of ['Voir [ici](x).', 'Voir ../captures.']) {
+      expect(
+        docsPipeline.semanticCheck?.({ introduction, screens: [] }, roleInput, { clientId: 'c' }),
+        introduction,
+      ).not.toEqual([]);
+    }
+    const request = docsPipeline.buildRequest(roleInput, { clientId: 'c' });
+    expect(request.context).not.toContain('à part');
+    expect(request.messages[0]?.content).toContain('Libellé à part');
+  });
+
   it('la vérification relit les fichiers : guide manquant, adresse, capture et couverture', () => {
     const surface = readAppSurface(files, model);
     const out = new Map(documentation.files.map((f) => [f.path, f.data]));
@@ -210,7 +260,9 @@ describe('documentation du pilote', () => {
     out.set('technique/api.md', Buffer.from('# Routes de l’API\n'));
     out.set(
       'guides/administrateur.md',
-      Buffer.from('SCR-19\nAdresse : `/inconnue`\n![x](../captures/SCR-19.png)\n'),
+      Buffer.from(
+        '### SCR-19 : x\nAdresse : `/inconnue`\n![Écran SCR-19](../captures/SCR-19.png)\n',
+      ),
     );
     const codes = new Set(verifyDocumentation(out, model, surface).map((i) => i.code));
     expect([...codes].sort()).toEqual([
