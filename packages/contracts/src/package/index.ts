@@ -16,9 +16,22 @@ export const APP_PACKAGE_ERROR_CODES = [
   'SIGNING_FAILED',
   'STORAGE_FAILED',
   'PARALLEL_UNSAFE_SCHEMA',
+  'DOCUMENTATION_AI_FAILED',
+  'DOCUMENTATION_INVALID',
   'INTERNAL',
 ] as const;
 export type AppPackageErrorCodeDto = (typeof APP_PACKAGE_ERROR_CODES)[number];
+
+/** Documentation incluse dans un paquet (WP-40) : chiffres vérifiés, jamais de contenu. */
+export interface AppDocumentationDto {
+  guides: number;
+  /** Écrans du modèle réalisés par le code et décrits. */
+  screens: number;
+  /** Codes des écrans du modèle qu'aucune page ne réalise. */
+  screensMissing: string[];
+  captures: number;
+  apiRoutes: number;
+}
 
 export interface AppPackageDto {
   id: string;
@@ -33,6 +46,8 @@ export interface AppPackageDto {
   sha256: string | null;
   signerKeyId: string | null;
   errorCode: AppPackageErrorCodeDto | null;
+  /** `null` : paquet en cours, en échec, ou construit avant la documentation. */
+  documentation: AppDocumentationDto | null;
   createdAt: string;
   completedAt: string | null;
 }
@@ -55,6 +70,12 @@ export interface AppPackageDownloadDto {
   filename: string;
   sha256: string;
   sizeBytes: number;
+}
+
+export interface AppDocumentationDownloadDto {
+  url: string;
+  expiresInSeconds: number;
+  filename: string;
 }
 
 /** Ancre de confiance : clé publique de la plateforme (publiable). */

@@ -2817,6 +2817,7 @@
         "version": "Version",
         "model": "Modèle",
         "state": "État",
+        "documentation": "Documentation",
         "size": "Taille",
         "date": "Construit le",
         "action": "Action"
@@ -2831,6 +2832,14 @@
       "built": "Construction du paquet lancée.",
       "download": "Télécharger",
       "downloadLabel": "Télécharger le paquet {version}",
+      "documentation": "Télécharger la documentation",
+      "documentationLabel": "Télécharger la documentation du paquet {version}",
+      "documentedGuides": "Guides par rôle : {count}",
+      "documentedScreens": "Écrans décrits : {count}",
+      "documentedCaptures": "Captures : {count}",
+      "capturesHint": "Pour ajouter les captures, lancez {command} sur une application de recette, puis reconstruisez le paquet.",
+      "noDocumentation": "Aucune (paquet antérieur)",
+      "screensMissing": "Écrans du modèle absents du code : {codes}.",
       "tool": "Télécharger l’outil {tool}",
       "toolHint": "L’outil {tool} vérifie la signature du paquet avec la clé de la plateforme, sauvegarde avant toute mise à jour et restaure si elle échoue.",
       "needPlan": "Un paquet est déjà prêt pour un modèle plus ancien : validez d’abord le plan de passage ci-dessous, il est embarqué dans le nouveau paquet.",
@@ -2846,11 +2855,14 @@
         "SIGNING_FAILED": "la signature a échoué",
         "STORAGE_FAILED": "le stockage du paquet a échoué",
         "PARALLEL_UNSAFE_SCHEMA": "le schéma de la nouvelle version retire ou renomme des éléments : les versions parallèles sont impossibles",
+        "DOCUMENTATION_AI_FAILED": "les guides n’ont pas pu être rédigés par l’IA",
+        "DOCUMENTATION_INVALID": "la documentation produite ne correspond pas à l’application",
         "INTERNAL": "erreur interne"
       }
     },
     "plan": {
       "heading": "Passage de la version {from} à la version du modèle {model}",
+      "firstHeading": "Premier paquet",
       "intro": "La plateforme propose la correspondance des états à partir de la différence entre les deux modèles. Vous la corrigez, puis vous la validez : le script de migration est alors généré et testé.",
       "none": "Aucun plan de passage n’existe encore pour le modèle {model}.",
       "noBaseline": "Aucun paquet d’un modèle plus ancien n’est prêt : il n’y a pas de dossier en cours à migrer. Le premier paquet s’installe sans plan.",
@@ -2969,6 +2981,7 @@
       "PACKAGE_NOT_ALLOWED": "Aucun paquet ne peut être construit maintenant : le code doit être terminé, relu et approuvé.",
       "PACKAGE_BUILDING": "Un paquet est déjà en construction.",
       "PACKAGE_UP_TO_DATE": "Un paquet est déjà prêt pour cette révision du code.",
+      "DOCUMENTATION_NOT_AVAILABLE": "Ce paquet ne contient pas de documentation.",
       "SIGNING_KEY_MISSING": "La clé de signature des paquets n’est pas configurée.",
       "PACKAGE_NOT_READY": "Ce paquet n’est pas prêt.",
       "PLAN_STALE": "Une autre révision du code a été approuvée depuis la lecture des tables : rafraîchissez le plan, puis validez-le de nouveau."
@@ -2976,7 +2989,8 @@
     "commands": {
       "tool": "processia-app",
       "status": "processia-app status",
-      "retire": "processia-app retire <version> --yes"
+      "retire": "processia-app retire <version> --yes",
+      "captures": "capture-docs"
     }
   },
   "recette": {

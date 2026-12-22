@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
@@ -10,10 +10,13 @@ import {
   defaultToolLibDir,
   generateSigningKeyPair,
   listTar,
+  readEntryBuffer,
   verifyPackage,
 } from '@processia/apppack';
+import type { AppModel } from '@processia/model';
 import { loadEnv } from '@processia/config/env';
 import type {
+  AppDocumentationDownloadDto,
   AppPackageDownloadDto,
   AppPackageDto,
   AppPackageTrustDto,
@@ -72,6 +75,7 @@ beforeAll(async () => {
     APP_PACKAGE_SIGNING_KEY: keys.privateKeyPem.trim().replace(/\n/g, '\\n'),
     APP_PACKAGE_IMAGES: 'none',
     APP_PACKAGE_WORK_DIR: work,
+    APP_DOCS_CAPTURES_DIR: join(work, 'captures'),
   });
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(ENV)
@@ -102,6 +106,16 @@ async function waitGeneration(id: string, statuses: string[]): Promise<Generatio
     await new Promise((r) => setTimeout(r, 40));
   }
   throw new Error(`Génération ${id} : état attendu non atteint.`);
+}
+
+/** Fichiers d'une archive tar, par chemin. */
+async function filesOf(data: Buffer): Promise<Map<string, Buffer>> {
+  const source = bufferSource(data);
+  const files = new Map<string, Buffer>();
+  for await (const entry of listTar(source)) {
+    files.set(entry.path, await readEntryBuffer(source, entry, 4_000_000));
+  }
+  return files;
 }
 
 async function waitPackage(id: string): Promise<AppPackageDto> {
@@ -235,6 +249,37 @@ describe('paquet signé de l’application générée (WP-38)', () => {
     },
   );
 
+  it('inclut la documentation vérifiée : un guide par rôle, écrans, objets, règles et API', async () => {
+    const data = await readFile(join(work, 'paquet.tar'));
+    const entries = await filesOf(data);
+    const model = pilotRecetteModelSnapshot(MISSION) as AppModel;
+    const roles = Object.values(model.elements).flatMap((e) =>
+      e.kind === 'app_role' ? [e.key] : [],
+    );
+    for (const role of roles) expect([...entries.keys()]).toContain(`docs/guides/${role}.md`);
+    for (const name of ['modele-de-donnees', 'flux', 'regles', 'api', 'ecrans']) {
+      expect([...entries.keys()]).toContain(`docs/technique/${name}.md`);
+    }
+    expect(ready.documentation).toMatchObject({ guides: roles.length, captures: 0 });
+    expect(ready.documentation?.screens).toBeGreaterThan(0);
+    expect(ready.documentation?.apiRoutes).toBeGreaterThan(5);
+    expect(entries.get('docs/technique/api.md')?.toString('utf8')).toContain('`GET /health`');
+
+    const res = await consultant.call('GET', `${pk}/${ready.id}/documentation`);
+    expect(res.status).toBe(200);
+    const archive = await fetch((res.body as AppDocumentationDownloadDto).url);
+    const docs = await filesOf(Buffer.from(await archive.arrayBuffer()));
+    expect([...docs.keys()]).toContain('docs/README.md');
+    expect((await validator.call('GET', `${pk}/${ready.id}/documentation`)).status).toBe(403);
+
+    // La prose vient du pipeline `docs`, journalisé comme les autres : un appel par rôle.
+    const calls = await admin.query(
+      `select count(*)::int as n from ai_calls where pipeline = 'docs' and mission_id = $1`,
+      [MISSION],
+    );
+    expect((calls.rows[0] as { n: number }).n).toBe(roles.length);
+  });
+
   it('journalise la demande et le téléchargement sans contenu', async () => {
     const rows = await admin.query<{ action: string; payload: Record<string, string> }>(
       `select action, payload from audit_log where action like 'app_package.%' order by id`,
@@ -287,4 +332,58 @@ describe('paquet signé de l’application générée (WP-38)', () => {
     }
     await admin.query(`delete from app_packages where id = any($1)`, [[stale.id, stale2.id]]);
   });
+
+  it('des captures arrivées après coup permettent de reconstruire le paquet, qui les inclut', async () => {
+    const overview = (await consultant.call('GET', pk)).body as AppPackagesOverviewDto;
+    const first = overview.packages.find((p) => p.id === ready.id);
+    const data = await readFile(join(work, 'paquet.tar'));
+    // Un écran et le rôle dont le guide le décrit, lus dans la documentation du premier paquet.
+    const guide = [...(await filesOf(data))].find(
+      ([path, content]) => path.startsWith('docs/guides/') && /SCR-\d+/.test(content.toString()),
+    );
+    const roleKey = /docs\/guides\/(.+)\.md$/.exec(guide?.[0] ?? '')?.[1] ?? '';
+    const screenCode = /SCR-\d+/.exec(guide?.[1].toString() ?? '')?.[0] ?? '';
+    expect([roleKey, screenCode]).not.toContain('');
+    const revision = (
+      (await admin.query(`select revision from app_packages where id = $1`, [first?.id]))
+        .rows[0] as { revision: string }
+    ).revision;
+    const dir = join(work, 'captures', MISSION, revision.slice(0, 12), roleKey);
+    await mkdir(dir, { recursive: true });
+    const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.from('image')]);
+    await writeFile(join(dir, `${screenCode}.png`), png);
+
+    const created = await consultant.call('POST', pk, {});
+    expect(created.status).toBe(201);
+    const rebuilt = await waitPackage((created.body as AppPackageDto).id);
+    expect(rebuilt.status, rebuilt.errorCode ?? '').toBe('ready');
+    expect(rebuilt.version).toBe('1.1.0');
+    expect(rebuilt.documentation?.captures).toBe(1);
+    // Rien n'a changé depuis le dernier paquet prêt (les anciens, moins fournis, ne comptent pas).
+    const upToDate = async (): Promise<void> => {
+      const again = await consultant.call('POST', pk, {});
+      expect(again.status, JSON.stringify(again.body)).toBe(409);
+      expect((again.body as { details?: unknown }).details).toMatchObject({
+        reason: 'PACKAGE_UP_TO_DATE',
+      });
+    };
+    await upToDate();
+    // Une image hors du plan (écran que le rôle ne voit pas) ne rouvre pas la construction.
+    await writeFile(join(dir, 'SCR-999.png'), png);
+    await upToDate();
+    // Remplacer une image, sans en ajouter, la rouvre.
+    await writeFile(join(dir, `${screenCode}.png`), Buffer.concat([png, Buffer.from('bis')]));
+    const replaced = await consultant.call('POST', pk, {});
+    expect(replaced.status, JSON.stringify(replaced.body)).toBe(201);
+    const third = await waitPackage((replaced.body as AppPackageDto).id);
+    expect(third.status, third.errorCode ?? '').toBe('ready');
+    expect(Object.keys(third.documentation ?? {}).sort()).toEqual([
+      'apiRoutes',
+      'captures',
+      'guides',
+      'screens',
+      'screensMissing',
+    ]);
+    await upToDate();
+  }, 180_000);
 });

@@ -286,6 +286,22 @@ L'enregistrement `packages/test-fixtures/generation/pilot-functions` (12 tâches
 - Acceptation Docker réelle (migration, échec restauré, versions parallèles, aiguillage, retrait) : `APP_PACKAGE_DOCKER_INT=1 pnpm exec vitest run --config vitest.int.config.ts apps/api/src/app-versions/versions.docker.int.test.ts` (environ 5 minutes ; projets `wp39-mig` et `wp39-par`, ports 58391 et 58392, images `processia-app/wp39app-*` réétiquetées depuis les images du squelette `app-skeleton-*`, qui doivent exister ; nettoyage en fin de test, `WP39_KEEP=1` pour les garder). Lancer d'abord `pnpm --filter @processia/apppack build` (le test exécute l'outil compilé).
 - E2E : `e2e/tests/z-versions.spec.ts` (clé de signature jetable créée par `playwright.config.ts`).
 
+## Documentation de l'application (WP-40)
+
+- La construction du paquet produit `docs/` : `README.md`, `guides/<rôle>.md`, `technique/*.md`, `captures/<rôle>/SCR-xx.png`, `documentation.json`. La page « Versions » la propose aussi à part (bouton « Documentation »). La prose vient du pipeline IA `docs` (fournisseur factice par défaut, scénarios `packages/test-fixtures/generation/pilot-docs` ; modèle réglé dans la configuration IA du client). Les paquets construits avant WP-40 n'en ont pas.
+- Captures (facultatives). Démarrer une application de recette **à données fictives, jamais la production**, avec un compte par rôle ; extraire le paquet (`tar -xf`) ; écrire `comptes.json` : `{ "<clé de rôle>": { "email", "password", "totpSecret" } }`. Pour l'application pilote, sur une base **neuve** (migrée, administrateur d'amorçage seul), le jeu de données des captures crée les comptes, trois entreprises fictives et un enregistrement visible par rôle pour chaque objet, et écrit `comptes.json` (lecture réservée) : `node packages/test-fixtures/scripts/documentation-data.mjs --url http://localhost:53000 --accounts comptes.json` (hors machine locale : `--allow-remote`). Puis :
+
+  ```bash
+  pnpm --filter @processia/api build
+  PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/opt/pw-browsers/chromium \
+    node apps/api/dist/cli/capture-docs.js --package <dossier extrait> --url <application> \
+    --accounts comptes.json --out "$APP_DOCS_CAPTURES_DIR" [--enrol]
+  ```
+
+  Chaque capture montre la fenêtre (1280 × 800, français, heure de Paris) ; l'écran d'un formulaire placé sous une liste est capturé sur le formulaire. Un écran attend la fin de ses indicateurs de chargement (`data-loading`, `aria-busy`) ; un message `role="status"` permanent ne bloque pas. `--enrol` associe le double facteur des comptes qui n'en ont pas et ajoute le secret à `comptes.json` (lecture réservée). Les écrans manqués sont listés (`NO_ACCOUNT`, `LOGIN_FAILED`, `NO_RECORD` : aucun enregistrement à ouvrir, `PAGE_REFUSED` : connexion redemandée ou données refusées, `PAGE_TIMEOUT` : page non affichée dans le délai). Reconstruire ensuite le paquet : la reconstruction est permise quand une image attendue est arrivée ou a été remplacée depuis le dernier paquet prêt. `APP_DOCS_CAPTURES_DIR` est le même dossier pour l'API (vérification, purge de mission), le worker (lecture) et `capture-docs` (écriture). L'API doit pouvoir y **écrire et supprimer** : utilisateur ou groupe commun aux trois, droits d'écriture du groupe (par exemple dossier `2770`, `umask 007`). Si la suppression échoue à la purge d'une mission, celle-ci aboutit quand même ; le journal de l'API signale l'identifiant de la mission et la trace d'audit porte `capturesPurged: false` : supprimer alors `<APP_DOCS_CAPTURES_DIR>/<mission>/` à la main.
+
+- Tests : `pnpm exec vitest run packages/appgen/src/docs apps/api/src/app-docs` ; `capture.int.test.ts` exige Chromium.
+
 ## Squelette des applications générées (WP-31)
 
 Projet autonome dans `templates/app-skeleton/` (ADR 0040 et 0041), hors du workspace, du lint et des tests de Processia. Il a son `pnpm install`, son lockfile et ses commandes :

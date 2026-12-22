@@ -1,4 +1,6 @@
 import 'reflect-metadata';
+import { AiConfigError } from '@processia/ai';
+import { DocumentationError } from '@processia/appgen';
 import { BuildError, ImagesError, SignatureError, TarError } from '@processia/apppack';
 import { describe, expect, it } from 'vitest';
 import { AuthError } from '../auth/errors.js';
@@ -27,6 +29,8 @@ describe('codes d’échec (jamais de message libre)', () => {
     expect(errorCodeOf(new ImagesError('IMAGE_EXPORT_FAILED', 'x'))).toBe('IMAGE_EXPORT_FAILED');
     expect(errorCodeOf(new SignatureError('KEY_INVALID', 'x'))).toBe('SIGNING_FAILED');
     expect(errorCodeOf(new TarError('TAR_LINK_REFUSED', 'x'))).toBe('SOURCE_UNAVAILABLE');
+    expect(errorCodeOf(new DocumentationError([]))).toBe('DOCUMENTATION_INVALID');
+    expect(errorCodeOf(new AiConfigError('CONFIG', 'x'))).toBe('DOCUMENTATION_AI_FAILED');
     expect(errorCodeOf(new Error('boum'))).toBe('INTERNAL');
   });
 });
@@ -42,6 +46,8 @@ describe('sans clé de signature', () => {
     {} as never,
     {} as never,
     { now: () => new Date() },
+    {} as never,
+    {} as never,
   );
   it('refuse de construire et de publier la clé (409, aucune valeur)', async () => {
     await expect(service.create({} as never, 'u')).rejects.toBeInstanceOf(AuthError);
@@ -57,6 +63,8 @@ describe('sans clé de signature', () => {
       {} as never,
       {} as never,
       { now: () => new Date() },
+      {} as never,
+      {} as never,
     );
     expect(() => bad.trust()).toThrow(AuthError);
   });

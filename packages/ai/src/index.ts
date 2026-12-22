@@ -37,3 +37,4 @@ export * from './app/propose.js';
 export * from './app/edit.js';
 export * from './app/mockup.js';
 export * from './app/testdata.js';
+export * from './app/docs.js';

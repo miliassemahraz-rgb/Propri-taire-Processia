@@ -194,9 +194,10 @@ export function Message({
   );
 }
 
+/** Indicateur de chargement ; `data-loading` : les captures de la documentation attendent sa fin. */
 export function Loading() {
   return (
-    <p role="status" className="muted">
+    <p role="status" className="muted" data-loading="">
       {t('a11y.loading')}
     </p>
   );

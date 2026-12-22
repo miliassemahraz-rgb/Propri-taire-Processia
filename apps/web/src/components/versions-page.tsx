@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
+  AppDocumentationDto,
   AppPackageDto,
   EditVersionPlanDto,
   VersionPlanDto,
@@ -100,6 +101,30 @@ function bodyOf(plan: VersionPlanDto, draft: Draft): EditVersionPlanDto {
   };
 }
 
+/**
+ * Résumé de la documentation d'un paquet, une donnée par ligne : guides, écrans, captures ; sans
+ * capture, comment en ajouter ; écrans non retrouvés dans le code.
+ */
+function DocumentationSummary({ summary }: { summary: AppDocumentationDto }) {
+  return (
+    <div className="versions-doc small" data-testid="versions-documentation">
+      <span>{t('versions.packages.documentedGuides', { count: summary.guides })}</span>
+      <span>{t('versions.packages.documentedScreens', { count: summary.screens })}</span>
+      <span>{t('versions.packages.documentedCaptures', { count: summary.captures })}</span>
+      {summary.captures === 0 ? (
+        <span className="muted" data-testid="versions-captures-hint">
+          {capturesHint()}
+        </span>
+      ) : null}
+      {summary.screensMissing.length === 0 ? null : (
+        <span className="muted">
+          {t('versions.packages.screensMissing', { codes: summary.screensMissing.join(', ') })}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function issueText(issue: VersionPlanDto['issues'][number]): string {
   return t(`versions.plan.issues.${issue.code}`, {
     workflow: issue.workflowKey ?? '',
@@ -126,12 +151,14 @@ function withCode(key: MessageKey, commands: Record<string, MessageKey>) {
 const TOOL = { tool: 'versions.commands.tool' } as const;
 const STATUS_COMMAND = { command: 'versions.commands.status' } as const;
 const RETIRE_COMMAND = { command: 'versions.commands.retire' } as const;
+const CAPTURE_COMMAND = { command: 'versions.commands.captures' } as const;
 // Les clés sont nommées hors du JSX (règle i18next/no-literal-string).
 const intro = () => withCode('versions.intro', TOOL);
 const toolLabel = () => withCode('versions.packages.tool', TOOL);
 const toolHint = () => withCode('versions.packages.toolHint', TOOL);
 const statusHint = () => withCode('versions.cases.status', STATUS_COMMAND);
 const retireHint = () => withCode('versions.cases.retire', RETIRE_COMMAND);
+const capturesHint = () => withCode('versions.packages.capturesHint', CAPTURE_COMMAND);
 const BUILD_BUTTON = 'versions-build-button';
 const PACKAGES_HEADING = 'versions-packages';
 
@@ -274,9 +301,11 @@ export function VersionsPage() {
     }
   }
 
-  async function download(item: AppPackageDto): Promise<void> {
+  async function download(item: AppPackageDto, documentationOnly = false): Promise<void> {
     try {
-      const link = await endpoints.appPackageDownload(missionId, item.id);
+      const link = documentationOnly
+        ? await endpoints.appPackageDocumentation(missionId, item.id)
+        : await endpoints.appPackageDownload(missionId, item.id);
       window.location.assign(link.url);
     } catch (error) {
       showToast({ tone: 'error', title: errorMessage(error) });
@@ -311,6 +340,7 @@ export function VersionsPage() {
                 <th scope="col">{t('versions.packages.columns.version')}</th>
                 <th scope="col">{t('versions.packages.columns.model')}</th>
                 <th scope="col">{t('versions.packages.columns.state')}</th>
+                <th scope="col">{t('versions.packages.columns.documentation')}</th>
                 <th scope="col">{t('versions.packages.columns.date')}</th>
                 <th scope="col">{t('versions.packages.columns.action')}</th>
               </tr>
@@ -319,7 +349,9 @@ export function VersionsPage() {
               {overview.packages.map((item) => (
                 <tr key={item.id} data-testid="versions-package-row" data-state={item.status}>
                   <th scope="row">{item.version}</th>
-                  <td>{t('versions.packages.modelValue', { version: item.modelVersion })}</td>
+                  <td className="versions-nowrap">
+                    {t('versions.packages.modelValue', { version: item.modelVersion })}
+                  </td>
                   <td>
                     <StatusBadge tone={PACKAGE_TONES[item.status]}>
                       {t(`versions.packages.status.${item.status}`)}
@@ -333,16 +365,38 @@ export function VersionsPage() {
                       </span>
                     )}
                   </td>
-                  <td>{formatDateTime(item.createdAt)}</td>
+                  <td>
+                    {item.documentation === null ? (
+                      <span className="muted small">{t('versions.packages.noDocumentation')}</span>
+                    ) : (
+                      <DocumentationSummary summary={item.documentation} />
+                    )}
+                  </td>
+                  <td className="versions-nowrap">{formatDateTime(item.createdAt)}</td>
                   <td>
                     {item.status === 'ready' ? (
-                      <Button
-                        variant="secondary"
-                        aria-label={t('versions.packages.downloadLabel', { version: item.version })}
-                        onPress={() => void download(item)}
-                      >
-                        {t('versions.packages.download')}
-                      </Button>
+                      <div className="versions-package-actions">
+                        <Button
+                          variant="secondary"
+                          aria-label={t('versions.packages.downloadLabel', {
+                            version: item.version,
+                          })}
+                          onPress={() => void download(item)}
+                        >
+                          {t('versions.packages.download')}
+                        </Button>
+                        {item.documentation === null ? null : (
+                          <Button
+                            variant="secondary"
+                            aria-label={t('versions.packages.documentationLabel', {
+                              version: item.version,
+                            })}
+                            onPress={() => void download(item, true)}
+                          >
+                            {t('versions.packages.documentation')}
+                          </Button>
+                        )}
+                      </div>
                     ) : null}
                   </td>
                 </tr>
@@ -379,10 +433,12 @@ export function VersionsPage() {
         {plan === null || draft === null ? (
           <>
             <h2 id="versions-plan" className="h3">
-              {t('versions.plan.heading', {
-                from: overview.baseline?.version ?? '–',
-                model: overview.targetModelVersion ?? '–',
-              })}
+              {overview.baseline === null
+                ? t('versions.plan.firstHeading')
+                : t('versions.plan.heading', {
+                    from: overview.baseline.version,
+                    model: overview.targetModelVersion ?? '–',
+                  })}
             </h2>
             {overview.baseline === null ? (
               <p className="muted" data-testid="versions-no-baseline">

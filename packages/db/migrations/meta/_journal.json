@@ -120,6 +120,13 @@
       "when": 1797937265121,
       "tag": "0016_app_version_plans_target_revision",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797952545507,
+      "tag": "0017_app_packages_documentation",
+      "breakpoints": true
     }
   ]
 }

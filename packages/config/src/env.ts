@@ -154,6 +154,10 @@ export const envSchema = z.object({
   /** Dossier de travail du worker pour construire un paquet ; absent : dossier temporaire du système. */
   APP_PACKAGE_WORK_DIR: z.string().min(1).optional(),
 
+  // Documentation de l'application (WP-40) : dossier des captures d'écran déposées par
+  // `capture-docs` (`<dossier>/<mission>/<révision>/<rôle>/`). Absent : documentation sans captures.
+  APP_DOCS_CAPTURES_DIR: z.string().min(1).optional(),
+
   // Export PDF (WP-15) : Chromium du worker. Absent : celui que Playwright a installé.
   PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: z.string().min(1).optional(),
 });
