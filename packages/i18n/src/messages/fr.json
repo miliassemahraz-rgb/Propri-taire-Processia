@@ -2883,7 +2883,10 @@
         "statePlaceholder": "Choisir l’état",
         "final": "état final",
         "added": "États nouveaux : {states}.",
-        "finishNote": "Les dossiers ouverts gardent leur version ; seuls les nouveaux dossiers s’ouvrent sur la nouvelle."
+        "finishNote": "Les dossiers ouverts gardent leur version ; seuls les nouveaux dossiers s’ouvrent sur la nouvelle.",
+        "stateColumn": "Colonne de l’état",
+        "stateColumnHint": "Colonne de la table qui porte l’état du dossier (par défaut « state »).",
+        "stateColumnPlaceholder": "Choisir la colonne"
       },
       "fields": {
         "heading": "Champs renommés",
@@ -2900,7 +2903,7 @@
       "issues": {
         "heading": "À corriger avant de valider",
         "TABLE_MISSING": "Circuit {workflow} : choisissez la table des dossiers.",
-        "TABLE_UNKNOWN": "Circuit {workflow} : la table choisie n’existe pas dans le code généré.",
+        "TABLE_UNKNOWN": "{subject} : la table choisie n’existe pas dans le code généré.",
         "STATE_UNMAPPED": "Circuit {workflow} : l’état « {state} » n’a pas d’état d’arrivée.",
         "STATE_TARGET_UNKNOWN": "Circuit {workflow} : l’état d’arrivée de « {state} » n’existe pas dans la nouvelle version.",
         "WORKFLOW_REMOVED": "Circuit {workflow} : il n’existe plus, ses dossiers ne peuvent pas migrer.",
@@ -2910,7 +2913,10 @@
         "STATE_DUPLICATE": "Circuit {workflow} : un état figure deux fois dans la correspondance.",
         "FIELD_TABLE_MISSING": "Champ {field} : choisissez la table.",
         "FIELD_UNKNOWN": "Champ {field} : il n’existe pas dans le modèle.",
-        "NO_WORKFLOW": "Aucun circuit à migrer."
+        "NO_WORKFLOW": "Aucun circuit à migrer.",
+        "COLUMN_UNKNOWN": "{subject} : la colonne choisie n’existe pas dans la table du code généré.",
+        "TABLE_STATE_SHARED": "Circuit {workflow} : un autre circuit utilise la même colonne d’état de la même table, leurs dossiers ne se distinguent pas. Choisissez une autre colonne ou une autre table.",
+        "MAPPING_NOT_IDEMPOTENT": "Circuit {workflow} : la correspondance enchaîne ou échange des états (A vers B, B vers C) et la table n’a pas de colonne de version : le script ne pourrait pas être rejoué sans risque."
       },
       "save": "Enregistrer les modifications",
       "saved": "Modifications enregistrées.",
@@ -2933,7 +2939,10 @@
         "show": "Afficher le script SQL généré",
         "region": "Script SQL de migration",
         "sha": "Empreinte : {sha}"
-      }
+      },
+      "refresh": "Rafraîchir le plan",
+      "refreshed": "Tables relues depuis le code approuvé : revalidez le plan.",
+      "stale": "Le code approuvé a changé depuis la lecture des tables de ce plan. Rafraîchissez le plan, vérifiez la correspondance, puis validez-le de nouveau : un paquet ne peut pas être construit tant que ce n’est pas fait."
     },
     "cases": {
       "heading": "Dossiers en cours et retrait de l’ancienne version",
@@ -2952,7 +2961,8 @@
       "PACKAGE_BUILDING": "Un paquet est déjà en construction.",
       "PACKAGE_UP_TO_DATE": "Un paquet est déjà prêt pour cette révision du code.",
       "SIGNING_KEY_MISSING": "La clé de signature des paquets n’est pas configurée.",
-      "PACKAGE_NOT_READY": "Ce paquet n’est pas prêt."
+      "PACKAGE_NOT_READY": "Ce paquet n’est pas prêt.",
+      "PLAN_STALE": "Une autre révision du code a été approuvée depuis la lecture des tables : rafraîchissez le plan, puis validez-le de nouveau."
     }
   },
   "recette": {

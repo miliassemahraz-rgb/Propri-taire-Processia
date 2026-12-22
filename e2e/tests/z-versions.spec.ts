@@ -235,6 +235,15 @@ test.describe('Versions', () => {
     await expectNoSeriousViolations(page);
     await page.getByTestId('versions-plan-save').click();
     await expect(page.getByText('Modifications enregistrées.')).toBeVisible();
+    // La colonne d'état par défaut (« state ») n'existe pas dans la table du pilote : l'anomalie
+    // est signalée, le consultant choisit une colonne de la table.
+    await expect(page.getByTestId('versions-issues')).toContainText(
+      'la colonne choisie n’existe pas',
+    );
+    await workflow.getByRole('button', { name: /Colonne de l’état/ }).click();
+    await page.getByRole('option', { name: 'control_level', exact: true }).click();
+    await expectNoSeriousViolations(page);
+    await page.getByTestId('versions-plan-save').click();
     await expect(page.getByTestId('versions-issues')).toHaveCount(0);
 
     await page.getByTestId('versions-plan-validate').click();
@@ -259,6 +268,11 @@ test.describe('Versions', () => {
     await page.getByRole('option', { name: 'Migrer vers la nouvelle version' }).click();
     await page.getByTestId('versions-plan-save').click();
     await expect(page.getByTestId('versions-plan-mode')).toContainText('Tous les circuits migrent');
+    // Rafraîchir le plan relit les tables du code approuvé : il repasse en brouillon.
+    await page.getByTestId('versions-plan-refresh').click();
+    await expect(page.getByText('Tables relues depuis le code approuvé')).toBeVisible();
+    await expect(page.getByTestId('versions-plan-status')).toHaveText('Brouillon');
+    await expectNoSeriousViolations(page);
     await page.getByTestId('versions-plan-validate').click();
     await expect(page.getByTestId('versions-plan-status')).toHaveText('Validé', {
       timeout: 60_000,

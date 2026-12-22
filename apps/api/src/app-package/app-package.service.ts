@@ -324,10 +324,14 @@ export class AppPackageService implements OnModuleInit {
       // sans lui, les dossiers en cours de la version N n'auraient aucun état d'arrivée (WP-39).
       if (rows.some((r) => r.status === 'ready' && r.modelVersion < latest.modelVersion)) {
         const [plan] = await tx
-          .select({ status: appVersionPlans.status })
+          .select({
+            status: appVersionPlans.status,
+            targetRevision: appVersionPlans.targetRevision,
+          })
           .from(appVersionPlans)
           .where(eq(appVersionPlans.toModelVersion, latest.modelVersion));
-        if (plan?.status !== 'validated') {
+        // Validé pour la révision approuvée courante, pas pour une révision antérieure.
+        if (plan?.status !== 'validated' || plan.targetRevision !== revision) {
           throw new AuthError('CONFLICT', { reason: 'VERSION_PLAN_REQUIRED' });
         }
       }
@@ -414,7 +418,12 @@ export class AppPackageService implements OnModuleInit {
     });
     if (found === null) return null;
     const { plan, from, fromGen } = found;
-    if (plan.status !== 'validated' || from === undefined || fromGen === undefined) {
+    if (
+      plan.status !== 'validated' ||
+      plan.targetRevision !== row.revision ||
+      from === undefined ||
+      fromGen === undefined
+    ) {
       throw new BuildError('INPUT_INVALID', 'plan de version absent ou non validé');
     }
     const map = MigrationMapSchema.parse(plan.map);

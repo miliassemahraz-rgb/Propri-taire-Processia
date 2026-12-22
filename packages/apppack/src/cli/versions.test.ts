@@ -120,6 +120,12 @@ class FakeDocker {
   /** Dossiers du registre : version -> [ouverts, clos]. */
   registry: Record<string, [number, number]> = { '1.0.0': [3, 1] };
   restoredVersions: string[] = [];
+  /** Échec de la requête de comptage du registre (stderr), `null` si elle réussit. */
+  registryError: string | null = null;
+  /** Conteneurs `legacy-*` présents ; `rm` les supprime sauf si `rmFails` / `rmKeeps`. */
+  legacyContainers: string[] = [];
+  rmFails = false;
+  rmKeeps = false;
 
   exec: Exec = async (command, args, options?: ExecOptions): Promise<ExecResult> => {
     const ok = (stdout = ''): ExecResult => ({ code: 0, stdout, stderr: '' });
@@ -152,13 +158,15 @@ class FakeDocker {
         return ok();
       case 'rm':
         this.calls.push(`rm:${rest.slice(2).join('+')}`);
+        if (this.rmFails) return fail('rm impossible');
+        if (!this.rmKeeps) this.legacyContainers = [];
         return ok();
       case 'run':
         this.calls.push(`schema:${version}`);
         return this.failSchema ? fail('migration impossible') : ok();
       case 'ps': {
         if (this.running === null) return ok('');
-        const names = ['postgres', 'web', 'worker', 'api', 'minio'];
+        const names = ['postgres', 'web', 'worker', 'api', 'minio', ...this.legacyContainers];
         return ok(
           names
             .map((s) => JSON.stringify({ Service: s, State: 'running', Health: 'healthy' }))
@@ -204,6 +212,7 @@ class FakeDocker {
     }
     if (statement.startsWith('CREATE DATABASE app OWNER')) return ok();
     if (statement.startsWith('SELECT')) {
+      if (this.registryError !== null) return { code: 1, stdout: '', stderr: this.registryError };
       const rows = Object.entries(this.registry).flatMap(([v, [open, closed]]) => [
         ...(open > 0 ? [`${v}|f|${String(open)}`] : []),
         ...(closed > 0 ? [`${v}|t|${String(closed)}`] : []),
@@ -415,6 +424,57 @@ describe('versions parallèles', () => {
     expect(env['ROUTER_LEGACY_URL']).toBe('');
     // Une mise à jour suivante est de nouveau possible.
     expect(await cli(['update', await makePackage('3.0.0', null, SCRIPT, 2)])).toBe(0);
+  });
+
+  it('retire refuse quand le comptage des dossiers échoue (jamais « aucun dossier »)', async () => {
+    await cli(['update', await makePackage('2.0.0', parallel())]);
+    docker.registryError = 'psql: error: connection to server failed';
+    logs = [];
+    expect(await cli(['retire', '1.0.0', '--yes'])).toBe(1);
+    expect(logs.join('\n')).toMatch(/REGISTRY_UNREADABLE/);
+    expect(docker.calls.some((c) => c.startsWith('rm:'))).toBe(false);
+    expect((await readState()).legacy).toMatchObject({ version: '1.0.0' });
+  });
+
+  it('retire tolère seulement une table du registre absente', async () => {
+    await cli(['update', await makePackage('2.0.0', parallel())]);
+    docker.registryError = 'ERROR:  relation "dossiers" does not exist';
+    logs = [];
+    expect(await cli(['retire', '1.0.0', '--yes']), logs.join('\n')).toBe(0);
+  });
+
+  it('le test du script échoue si le comptage des dossiers échoue', async () => {
+    docker.registryError = 'psql: error: server closed the connection unexpectedly';
+    logs = [];
+    expect(await cli(['update', await makePackage('2.0.0', planOf())])).toBe(1);
+    expect(logs.join('\n')).toMatch(/REGISTRY_UNREADABLE/);
+    expect(docker.scripts.some((x) => x.database === 'app')).toBe(false);
+  });
+
+  it('retire arrête les services de l’ancienne version AVANT de désactiver son profil', async () => {
+    await cli(['update', await makePackage('2.0.0', parallel())]);
+    docker.registry = { '1.0.0': [0, 4], '2.0.0': [4, 0] };
+    docker.rmFails = true;
+    docker.legacyContainers = ['legacy-api', 'legacy-worker', 'legacy-web'];
+    const envBefore = await readFile(join(dir, '.env'), 'utf8');
+    logs = [];
+    expect(await cli(['retire', '1.0.0', '--yes'])).toBe(1);
+    expect(logs.join('\n')).toMatch(/LEGACY_STOP_FAILED/);
+    expect(await readFile(join(dir, '.env'), 'utf8')).toBe(envBefore);
+    expect((await readState()).legacy).toMatchObject({ version: '1.0.0' });
+  });
+
+  it('retire refuse si un conteneur legacy-* subsiste après l’arrêt', async () => {
+    await cli(['update', await makePackage('2.0.0', parallel())]);
+    docker.registry = { '1.0.0': [0, 4], '2.0.0': [4, 0] };
+    docker.rmKeeps = true;
+    docker.legacyContainers = ['legacy-web'];
+    const envBefore = await readFile(join(dir, '.env'), 'utf8');
+    logs = [];
+    expect(await cli(['retire', '1.0.0', '--yes'])).toBe(1);
+    expect(logs.join('\n')).toMatch(/LEGACY_STOP_FAILED/);
+    expect(await readFile(join(dir, '.env'), 'utf8')).toBe(envBefore);
+    expect((await readState()).legacy).toMatchObject({ version: '1.0.0' });
   });
 
   it('retire refuse une version qui n’est pas l’ancienne et une installation sans versions parallèles', async () => {

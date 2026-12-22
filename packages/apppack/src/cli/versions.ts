@@ -78,7 +78,12 @@ export async function registryCounts(
         : `"${t.stateColumn}" IN (${t.finalStates.map((s) => `'${s}'`).join(', ')})`;
     const sql = `SELECT "${col}"::text, (${closed}), count(*) FROM "${t.table}" GROUP BY 1, 2`;
     const result = await compose.run(psql(database, ['-At', '-F', '|', '-c', sql]));
-    if (result.code !== 0) continue; // table absente : aucun dossier à compter
+    if (result.code !== 0) {
+      // Seule une table absente (jamais créée) signifie « aucun dossier » ; toute autre erreur est
+      // une erreur : ne jamais conclure à tort qu'il n'y a aucun dossier ouvert.
+      if (/relation ".*" does not exist/.test(result.stderr)) continue;
+      throw new CliError('REGISTRY_UNREADABLE', tail(result.stderr));
+    }
     for (const line of result.stdout.split('\n')) {
       const [tag, isClosed, count] = line.split('|');
       if (tag === undefined || count === undefined || !/^\d+$/.test(count)) continue;

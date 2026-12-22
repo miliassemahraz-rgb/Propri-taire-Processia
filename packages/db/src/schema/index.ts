@@ -969,6 +969,8 @@ export const appVersionPlans = pgTable(
     test: jsonb('test').$type<Json>(),
     /** Tables du code généré proposées au consultant (`TableCandidate[]`), lues à la création. */
     tables: jsonb('tables').$type<Json>().notNull().default([]),
+    /** Révision approuvée du code N+1 dont les tables ont été lues (création ou rafraîchissement). */
+    targetRevision: text('target_revision').notNull().default(''),
     createdBy: uuid('created_by').references(() => users.id),
     updatedBy: uuid('updated_by').references(() => users.id),
     validatedBy: uuid('validated_by').references(() => users.id),

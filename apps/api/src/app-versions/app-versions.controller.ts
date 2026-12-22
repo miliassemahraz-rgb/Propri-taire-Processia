@@ -62,6 +62,18 @@ export class AppVersionsController {
     return this.versions.editPlan(ctx, auth.user.id, planId, body);
   }
 
+  /** Relit les tables du code approuvé courant ; le plan repasse en brouillon (à revalider). */
+  @Can('model.edit')
+  @RequiresPhase('generation')
+  @Post('plans/:planId/refresh')
+  refresh(
+    @CurrentMission() ctx: MissionContext,
+    @CurrentAuth() auth: AuthContext,
+    @Param('planId', idParam) planId: string,
+  ): Promise<VersionPlanDto> {
+    return this.versions.refreshPlan(ctx, auth.user.id, planId);
+  }
+
   /** Génère le script, le teste (deux passes) et valide le plan si le test réussit. */
   @Can('model.edit')
   @RequiresPhase('generation')

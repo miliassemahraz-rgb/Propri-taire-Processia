@@ -101,6 +101,14 @@ export class AppVersionsService {
     const [from] = await tx.select().from(appPackages).where(eq(appPackages.id, row.fromPackageId));
     if (from === undefined) throw new AuthError('NOT_FOUND');
     const map = MigrationMapSchema.parse(row.map);
+    const tables = row.tables as TableCandidate[];
+    const target = await this.targetOf(tx);
+    // Le plan a été construit (et validé) pour une révision précise du code N+1 : si une autre
+    // révision, ou un autre modèle, est approuvée depuis, il doit être rafraîchi puis revalidé.
+    const stale =
+      target === null ||
+      target.modelVersion !== row.toModelVersion ||
+      target.revision !== row.targetRevision;
     const [modelFrom, modelTo] = [
       await this.apps.loadModel(tx, ctx.missionId, map.fromModelVersion),
       await this.apps.loadModel(tx, ctx.missionId, map.toModelVersion),
@@ -111,12 +119,14 @@ export class AppVersionsService {
       fromVersion: from.version,
       fromModelVersion: map.fromModelVersion,
       toModelVersion: row.toModelVersion,
-      status: row.status as VersionPlanDto['status'],
+      status: row.status === 'validated' && !stale ? 'validated' : 'draft',
+      stale,
+      targetRevision: row.targetRevision,
       revision: row.revision,
       mode: versionPlanShape(map).mode,
       map,
-      issues: validateMigrationMap(map, modelFrom, modelTo),
-      tables: row.tables as TableCandidate[],
+      issues: validateMigrationMap(map, modelFrom, modelTo, tables),
+      tables,
       script: row.script,
       scriptSha256: row.scriptSha256,
       test: (row.test as VersionPlanTestDto | null) ?? null,
@@ -204,6 +214,7 @@ export class AppVersionsService {
           toModelVersion: start.target.modelVersion,
           map,
           tables,
+          targetRevision: start.target.revision,
           createdBy: userId,
           updatedBy: userId,
         })
@@ -295,6 +306,63 @@ export class AppVersionsService {
     return dto;
   }
 
+  // ------------------------------------------------------------------ rafraîchissement
+
+  /**
+   * Relit les tables du code approuvé courant (une nouvelle révision a pu être approuvée depuis la
+   * création du plan). La correspondance du consultant est conservée ; le plan repasse en brouillon
+   * et doit être revalidé : ses anomalies sont recalculées contre les nouvelles tables.
+   */
+  async refreshPlan(ctx: MissionContext, userId: string, planId: string): Promise<VersionPlanDto> {
+    const start = await ctx.run(async (tx) => {
+      const [row] = await tx.select().from(appVersionPlans).where(eq(appVersionPlans.id, planId));
+      if (row === undefined) throw new AuthError('NOT_FOUND');
+      const target = await this.targetOf(tx);
+      if (target === null || target.modelVersion !== row.toModelVersion) {
+        throw new AuthError('CONFLICT', { reason: 'NO_TARGET' });
+      }
+      const [gen] = await tx.select().from(appGenerations).where(eq(appGenerations.id, target.id));
+      if (gen === undefined) throw new AuthError('NOT_FOUND');
+      return { revision: row.revision, target, branch: gen.branch };
+    });
+    const files = await readRevisionFiles(
+      this.storage,
+      this.env,
+      ctx.missionId,
+      start.branch,
+      start.target.revision,
+    );
+    const tables = scanTables(migrationSources(files));
+    const dto = await ctx.run(async (tx) => {
+      const [updated] = await tx
+        .update(appVersionPlans)
+        .set({
+          tables,
+          targetRevision: start.target.revision,
+          status: 'draft',
+          script: null,
+          scriptSha256: null,
+          test: null,
+          validatedAt: null,
+          validatedBy: null,
+          revision: start.revision + 1,
+          updatedBy: userId,
+          updatedAt: this.clock.now(),
+        })
+        .where(and(eq(appVersionPlans.id, planId), eq(appVersionPlans.revision, start.revision)))
+        .returning();
+      if (updated === undefined) throw new AuthError('CONFLICT', { reason: 'REVISION_CONFLICT' });
+      return this.toDto(ctx, tx, updated);
+    });
+    await this.audit.record({
+      actorId: userId,
+      action: 'app_version_plan.refreshed',
+      target: ctx.missionId,
+      payload: { planId, revision: dto.revision },
+    });
+    return dto;
+  }
+
   // ------------------------------------------------------------------ validation
 
   /**
@@ -306,6 +374,14 @@ export class AppVersionsService {
     const prep = await ctx.run(async (tx) => {
       const [row] = await tx.select().from(appVersionPlans).where(eq(appVersionPlans.id, planId));
       if (row === undefined) throw new AuthError('NOT_FOUND');
+      const target = await this.targetOf(tx);
+      // Le plan vise la génération approuvée courante, et la révision dont les tables ont été lues.
+      if (target === null || target.modelVersion !== row.toModelVersion) {
+        throw new AuthError('CONFLICT', { reason: 'NO_TARGET' });
+      }
+      if (target.revision !== row.targetRevision) {
+        throw new AuthError('CONFLICT', { reason: 'PLAN_STALE' });
+      }
       const dto = await this.toDto(ctx, tx, row);
       if (dto.issues.length > 0) {
         throw new AuthError('CONFLICT', { reason: 'PLAN_INVALID', issues: dto.issues });
@@ -314,16 +390,15 @@ export class AppVersionsService {
         .select()
         .from(appPackages)
         .where(eq(appPackages.id, row.fromPackageId));
-      const target = await this.targetOf(tx);
       if (from === undefined) throw new AuthError('NOT_FOUND');
       const [fromGen] = await tx
         .select()
         .from(appGenerations)
         .where(eq(appGenerations.id, from.generationId));
-      const [toGen] =
-        target === null
-          ? []
-          : await tx.select().from(appGenerations).where(eq(appGenerations.id, target.id));
+      const [toGen] = await tx
+        .select()
+        .from(appGenerations)
+        .where(eq(appGenerations.id, target.id));
       return { row, dto, from, fromGen, toGen, target };
     });
     const { row, dto, from, fromGen, toGen, target } = prep;
@@ -336,7 +411,7 @@ export class AppVersionsService {
 
     let safe = true;
     if (dto.mode === 'parallel') {
-      if (fromGen === undefined || toGen === undefined || target === null) {
+      if (fromGen === undefined || toGen === undefined) {
         throw new AuthError('CONFLICT', { reason: 'NO_TARGET' });
       }
       const [before, after] = [

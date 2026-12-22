@@ -91,6 +91,27 @@ describe('decideRoute', () => {
     ).toMatchObject({ version: '2.0.0', persist: false });
   });
 
+  it('un UUID qui n’est pas un dossier garde la version de la page (cookie) et ne réécrit pas le cookie', async () => {
+    const decision = await decideRoute(
+      {
+        url: `/api/documents/${ID_UNKNOWN}`,
+        headers: { cookie: 'processia_app_version=1.0.0', accept: 'application/json' },
+      },
+      config,
+      lookup,
+    );
+    expect(decision).toMatchObject({ version: '1.0.0', reason: 'cookie', persist: false });
+    const nav = await decideRoute(
+      {
+        url: `/documents/${ID_UNKNOWN}`,
+        headers: { cookie: 'processia_app_version=1.0.0', accept: 'text/html' },
+      },
+      config,
+      lookup,
+    );
+    expect(nav).toMatchObject({ version: '1.0.0', persist: false });
+  });
+
   it('les ressources (scripts, appels d’API) suivent la version de la page ouverte (cookie)', async () => {
     const withCookie = { cookie: 'a=b; processia_app_version=1.0.0', accept: '*/*' };
     expect(

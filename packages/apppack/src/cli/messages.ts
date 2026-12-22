@@ -84,6 +84,10 @@ export const ERRORS: Record<string, string> = {
   NO_LEGACY:
     'Aucune ancienne version à retirer : l’application ne tourne pas en versions parallèles.',
   LEGACY_VERSION_MISMATCH: 'Cette version n’est pas l’ancienne version en cours de fin.',
+  REGISTRY_UNREADABLE:
+    'Le registre des dossiers n’a pas pu être lu : l’opération est refusée (aucun dossier n’est supposé absent).',
+  LEGACY_STOP_FAILED:
+    'Les services de l’ancienne version n’ont pas pu être arrêtés et supprimés : retrait annulé.',
   OPEN_CASES_REMAIN: 'Des dossiers sont encore ouverts sur l’ancienne version : retrait refusé.',
   HASH_MISMATCH: 'Une empreinte ne correspond pas au manifeste signé : paquet altéré, refusé.',
 };

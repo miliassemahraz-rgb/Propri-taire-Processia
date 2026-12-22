@@ -930,12 +930,19 @@ export async function retire(deps: CliDeps, options: RetireOptions): Promise<App
     await writeState(root, state);
     const envBefore = await readFile(envPath(root), 'utf8');
     try {
+      // Arrêt et suppression AVANT de désactiver le profil, puis vérification qu'aucun conteneur
+      // `legacy-*` ne subsiste : l'état n'est écrit qu'ensuite.
+      await compose.runOk(['stop', ...LEGACY_SERVICES], 'LEGACY_STOP_FAILED');
+      await compose.runOk(['rm', '-sf', ...LEGACY_SERVICES], 'LEGACY_STOP_FAILED');
+      const remaining = (await compose.states()).filter((s) => s.service.startsWith('legacy-'));
+      if (remaining.length > 0) {
+        throw new CliError('LEGACY_STOP_FAILED', remaining.map((s) => s.service).join(', '));
+      }
       await writeFile(
         envPath(root),
         withEnvValue(profilesWith(envBefore, false), 'ROUTER_LEGACY_URL', ''),
         { mode: 0o600 },
       );
-      await compose.run(['rm', '-sf', ...LEGACY_SERVICES]);
       await compose.up(STARTUP_TIMEOUT_SECONDS, [ROUTER_SERVICE]);
       await checkHealth(deps, compose, version);
     } catch (error) {

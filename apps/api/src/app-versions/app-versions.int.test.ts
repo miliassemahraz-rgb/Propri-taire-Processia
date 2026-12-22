@@ -21,14 +21,24 @@ import type {
   VersionPlanDto,
   VersionsOverviewDto,
 } from '@processia/contracts';
-import { resetTestDatabase, resolveDbUrls, SEED_IDS, seedDevelopment } from '@processia/db';
+import {
+  resetTestDatabase,
+  resolveDbUrls,
+  SEED_IDS,
+  seedDevelopment,
+  withMission,
+  type Database,
+} from '@processia/db';
+import { generateMigrationScript, type MigrationMap } from '@processia/model';
 import { pilotRecetteModelSnapshot } from '@processia/test-fixtures';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../app.module.js';
 import { RATE_LIMIT_OPTIONS } from '../auth/guards.js';
+import { DB } from '../db/db.module.js';
 import { ENV } from '../env.js';
 import { JobsService } from '../jobs/jobs.service.js';
+import { testMigrationScript } from './script-test.js';
 import { StorageService } from '../storage/storage.service.js';
 import { TestClient } from '../testing/http-client.js';
 
@@ -190,6 +200,8 @@ async function seedGenerationForModel(admin: pg.Pool | pg.Client, mission: strin
   );
 }
 
+const STATE_COLUMN = 'control_level';
+
 const overview = async (): Promise<VersionsOverviewDto> =>
   (await consultant.call('GET', vs)).body as VersionsOverviewDto;
 
@@ -200,6 +212,8 @@ function editOf(plan: VersionPlanDto, table: string, extra: Partial<EditVersionP
       workflowId: w.workflowId,
       decision: w.decision,
       table,
+      // Le pilote n'a pas de colonne d'état : une colonne existante de la table sert au test.
+      stateColumn: STATE_COLUMN,
       states: w.states.map((s) => ({ from: s.from, to: s.to })),
     })),
     fields: plan.map.fields.map((f) => ({
@@ -340,27 +354,21 @@ describe('versions de l’application et plan de migration (WP-39)', () => {
     plan = draftAgain.body as VersionPlanDto;
   });
 
-  it('un état d’arrivée qui est aussi un état de départ est détecté (script non idempotent)', async () => {
+  it('une chaîne d’états sans colonne de version est refusée avant tout test', async () => {
     const body = editOf(plan, table);
-    // refuse -> ouvert, ouvert -> clos : la seconde passe déplacerait de nouveau les dossiers.
+    // refuse -> ouvert, ouvert -> clos : sans marque de version, relancer le script avancerait
+    // encore les dossiers. Le code généré du pilote n'a pas de colonne `app_version`.
     for (const w of body.workflows) {
       for (const s of w.states) {
         if (s.from === 'refuse') s.to = 'ouvert';
         if (s.from === 'ouvert') s.to = 'clos';
       }
     }
-    const saved = await consultant.call('PUT', `${vs}/plans/${plan.id}`, body);
-    plan = saved.body as VersionPlanDto;
+    plan = (await consultant.call('PUT', `${vs}/plans/${plan.id}`, body)).body as VersionPlanDto;
+    expect(plan.issues.map((i) => i.code)).toContain('MAPPING_NOT_IDEMPOTENT');
     const res = await consultant.call('POST', `${vs}/plans/${plan.id}/validate`, {});
-    const failed = res.body as VersionPlanDto;
-    expect(failed.status).toBe('draft');
-    expect(failed.test).toMatchObject({ ok: false, errorCode: 'NOT_IDEMPOTENT' });
-    plan = failed;
-    const fixed = await consultant.call('PUT', `${vs}/plans/${plan.id}`, editOf(plan, table));
-    plan = fixed.body as VersionPlanDto;
-    for (const w of plan.map.workflows) {
-      for (const s of w.states) if (s.from === 'refuse') s.to = 'rejete';
-    }
+    expect(res.status).toBe(409);
+    expect((res.body as { details?: unknown }).details).toMatchObject({ reason: 'PLAN_INVALID' });
     const body2 = editOf(plan, table);
     for (const w of body2.workflows) {
       for (const s of w.states) {
@@ -369,10 +377,64 @@ describe('versions de l’application et plan de migration (WP-39)', () => {
       }
     }
     plan = (await consultant.call('PUT', `${vs}/plans/${plan.id}`, body2)).body as VersionPlanDto;
+    expect(plan.issues, JSON.stringify(plan.issues)).toEqual([]);
     const ok = await consultant.call('POST', `${vs}/plans/${plan.id}/validate`, {});
     plan = ok.body as VersionPlanDto;
     expect(plan.status).toBe('validated');
   }, 120_000);
+
+  it('le script d’une chaîne ou d’un échange d’états est idempotent (colonne de version)', async () => {
+    const db = app.get<Database>(DB);
+    const base = structuredClone(plan.map);
+    const wf = base.workflows[0];
+    if (wf === undefined) throw new Error('circuit');
+    wf.table = 'dossiers';
+    wf.stateColumn = 'state';
+    base.fields = [];
+    const withStates = (changes: Record<string, string>): MigrationMap => ({
+      ...base,
+      workflows: [
+        {
+          ...wf,
+          states: wf.states.map((s) => ({ ...s, to: changes[s.from] ?? s.to })),
+        },
+      ],
+    });
+    const cases: [string, MigrationMap][] = [
+      ['échange', withStates({ ouvert: 'refuse', refuse: 'ouvert' })],
+      ['chaîne', withStates({ ouvert: 'refuse', refuse: 'rejete' })],
+    ];
+    for (const [label, map] of cases) {
+      const script = generateMigrationScript(map, { fromVersion: '1.0.0', toVersion: '2.0.0' });
+      let result: Awaited<ReturnType<typeof testMigrationScript>> | null = null;
+      try {
+        await withMission(db, MISSION, async (tx) => {
+          result = await testMigrationScript(tx, map, script, { from: '1.0.0', to: '2.0.0' });
+          throw new Error('annulé');
+        });
+      } catch {
+        // la transaction est annulée à dessein
+      }
+      expect(result, label).toMatchObject({ ok: true, passes: 2, errorCode: null });
+    }
+  }, 60_000);
+
+  it('une table ou une colonne d’état absente du code généré est signalée', async () => {
+    const body = editOf(plan, table);
+    for (const w of body.workflows) w.table = 'table_inconnue';
+    plan = (await consultant.call('PUT', `${vs}/plans/${plan.id}`, body)).body as VersionPlanDto;
+    expect(plan.issues.map((i) => i.code)).toContain('TABLE_UNKNOWN');
+    const bad = editOf(plan, table);
+    for (const w of bad.workflows) w.stateColumn = 'state';
+    plan = (await consultant.call('PUT', `${vs}/plans/${plan.id}`, bad)).body as VersionPlanDto;
+    expect(plan.issues.map((i) => i.code)).toContain('COLUMN_UNKNOWN');
+    const res = await consultant.call('POST', `${vs}/plans/${plan.id}/validate`, {});
+    expect(res.status).toBe(409);
+    plan = (await consultant.call('PUT', `${vs}/plans/${plan.id}`, editOf(plan, table)))
+      .body as VersionPlanDto;
+    expect(plan.issues).toEqual([]);
+    expect(plan.map.workflows[0]?.stateColumn).toBe(STATE_COLUMN);
+  });
 
   it('fin sur l’ancienne version : le mode devient parallèle et le schéma reste compatible', async () => {
     const body = editOf(plan, table);
@@ -396,6 +458,61 @@ describe('versions de l’application et plan de migration (WP-39)', () => {
       .body as VersionPlanDto;
     expect(plan.status).toBe('validated');
   }, 120_000);
+
+  it('un plan validé pour une autre révision du code est périmé : ni validation ni paquet avant rafraîchissement', async () => {
+    const [row] = (
+      await admin.query<{ target_revision: string }>(
+        `select target_revision from app_version_plans where id = $1`,
+        [plan.id],
+      )
+    ).rows;
+    const current = row?.target_revision ?? '';
+    expect(current).not.toBe('');
+    expect(plan.status).toBe('validated');
+    expect(plan.stale).toBe(false);
+    // Une autre révision du code est approuvée : le plan lit désormais une révision antérieure.
+    await admin.query(
+      `update app_version_plans set target_revision = 'revision-ancienne' where id = $1`,
+      [plan.id],
+    );
+    const stale = (await consultant.call('GET', `${vs}/plans/${plan.id}`)).body as VersionPlanDto;
+    expect(stale).toMatchObject({ stale: true, status: 'draft' });
+    const validate = await consultant.call('POST', `${vs}/plans/${plan.id}/validate`, {});
+    expect(validate.status).toBe(409);
+    expect((validate.body as { details?: unknown }).details).toMatchObject({
+      reason: 'PLAN_STALE',
+    });
+    const build = await consultant.call('POST', pk, {});
+    expect(build.status).toBe(409);
+    expect((build.body as { details?: unknown }).details).toMatchObject({
+      reason: 'VERSION_PLAN_REQUIRED',
+    });
+    // Le rafraîchissement relit les tables du code approuvé courant et remet le plan en brouillon.
+    expect((await validator.call('POST', `${vs}/plans/${plan.id}/refresh`, {})).status).toBe(403);
+    const refreshed = await consultant.call('POST', `${vs}/plans/${plan.id}/refresh`, {});
+    expect(refreshed.status, JSON.stringify(refreshed.body)).toBe(201);
+    plan = refreshed.body as VersionPlanDto;
+    expect(plan).toMatchObject({ stale: false, status: 'draft', targetRevision: current });
+    expect(plan.tables.map((t) => t.name)).toContain('client_files');
+    plan = (await consultant.call('POST', `${vs}/plans/${plan.id}/validate`, {}))
+      .body as VersionPlanDto;
+    expect(plan.status).toBe('validated');
+  }, 120_000);
+
+  it('un plan qui ne vise plus le modèle approuvé ne se valide pas (NO_TARGET)', async () => {
+    await admin.query(`update app_version_plans set to_model_version = 3 where id = $1`, [plan.id]);
+    try {
+      const res = await consultant.call('POST', `${vs}/plans/${plan.id}/validate`, {});
+      expect(res.status).toBe(409);
+      expect((res.body as { details?: unknown }).details).toMatchObject({ reason: 'NO_TARGET' });
+      const refresh = await consultant.call('POST', `${vs}/plans/${plan.id}/refresh`, {});
+      expect(refresh.status).toBe(409);
+    } finally {
+      await admin.query(`update app_version_plans set to_model_version = 2 where id = $1`, [
+        plan.id,
+      ]);
+    }
+  });
 
   it('le paquet du modèle 2 embarque le plan, le script et la version de départ', async () => {
     const created = await consultant.call('POST', pk, {});
@@ -436,7 +553,7 @@ describe('versions de l’application et plan de migration (WP-39)', () => {
         'app_version_plan.created',
         'app_version_plan.edited',
         'app_version_plan.validated',
-        'app_version_plan.test_failed',
+        'app_version_plan.refreshed',
       ]),
     );
     expect(JSON.stringify(rows.rows)).not.toContain('MIGRATION');

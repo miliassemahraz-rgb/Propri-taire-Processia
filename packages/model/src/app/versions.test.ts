@@ -198,6 +198,127 @@ describe('validateMigrationMap', () => {
   });
 });
 
+describe('validateMigrationMap contre les tables du code généré', () => {
+  const setup = (): { map: MigrationMap; from: AppModel; to: AppModel } => {
+    const { from, to } = nextVersion();
+    const map = proposeMigrationMap(from, to, {
+      tables: [{ name: 'dossiers', columns: ['state', 'app_version'] }],
+    });
+    return { map, from, to };
+  };
+  const codes = (
+    map: MigrationMap,
+    from: AppModel,
+    to: AppModel,
+    tables: { name: string; columns: string[] }[],
+  ): string[] => validateMigrationMap(map, from, to, tables).map((i) => i.code);
+
+  it('signale une table ou une colonne d’état absente du schéma scanné', () => {
+    const { map, from, to } = setup();
+    expect(codes(map, from, to, [{ name: 'dossiers', columns: ['state', 'app_version'] }])).toEqual(
+      [],
+    );
+    expect(codes(map, from, to, [{ name: 'autre', columns: ['state'] }])).toContain(
+      'TABLE_UNKNOWN',
+    );
+    expect(codes(map, from, to, [{ name: 'dossiers', columns: ['id'] }])).toContain(
+      'COLUMN_UNKNOWN',
+    );
+    // Sans tables scannées, aucun contrôle de ce type (compatibilité).
+    expect(validateMigrationMap(map, from, to)).toEqual([]);
+  });
+
+  it('contrôle aussi la table et la colonne cible d’un champ', () => {
+    const { map, from, to } = setup();
+    const withField: MigrationMap = {
+      ...map,
+      fields: [
+        {
+          entityKey: 'dossier',
+          table: 'dossiers',
+          from: 'nom',
+          to: 'denomination',
+          origin: 'manual',
+        },
+      ],
+    };
+    const tables = [{ name: 'dossiers', columns: ['state', 'app_version'] }];
+    expect(codes(withField, from, to, tables)).toContain('COLUMN_UNKNOWN');
+    expect(
+      codes(withField, from, to, [
+        { name: 'dossiers', columns: ['state', 'app_version', 'denomination'] },
+      ]),
+    ).not.toContain('COLUMN_UNKNOWN');
+    expect(codes(withField, from, to, [{ name: 'autre', columns: ['denomination'] }])).toContain(
+      'TABLE_UNKNOWN',
+    );
+  });
+
+  it('refuse deux circuits sur la même colonne d’état d’une table', () => {
+    const { from, to, workflowId } = nextVersion();
+    const second: AppWorkflow = {
+      ...(from.elements[workflowId] as AppWorkflow),
+      id: 'wf-second',
+      key: 'second',
+    };
+    const f2 = buildAppModel([...Object.values(from.elements), second]);
+    const t2 = buildAppModel([...Object.values(to.elements), second], { version: 2 });
+    const map = proposeMigrationMap(f2, t2, { tables: [] });
+    const shared: MigrationMap = {
+      ...map,
+      workflows: map.workflows.map((w) => ({ ...w, table: 'dossiers', stateColumn: 'state' })),
+    };
+    expect(validateMigrationMap(shared, f2, t2).map((i) => i.code)).toContain('TABLE_STATE_SHARED');
+    const apart: MigrationMap = {
+      ...shared,
+      workflows: shared.workflows.map((w, i) => ({
+        ...w,
+        stateColumn: i === 0 ? 'state' : 'state_two',
+      })),
+    };
+    expect(validateMigrationMap(apart, f2, t2).map((i) => i.code)).not.toContain(
+      'TABLE_STATE_SHARED',
+    );
+  });
+
+  it('une chaîne ou un échange n’est accepté que si la table porte la colonne de version', () => {
+    const { map, from, to } = setup();
+    const wf = map.workflows[0];
+    if (wf === undefined) throw new Error('circuit');
+    const chain: MigrationMap = {
+      ...map,
+      workflows: [
+        {
+          ...wf,
+          states: [
+            { from: 'ouvert', to: 'en_cours', origin: 'manual' },
+            { from: 'clos', to: 'clos', origin: 'same' },
+          ],
+        },
+      ],
+    };
+    // Un état de départ « en_cours » n'existe pas dans le modèle N : une chaîne se teste sur les
+    // clés du mapping lui-même, ici ouvert -> clos et clos -> ouvert (échange).
+    const swap: MigrationMap = {
+      ...map,
+      workflows: [
+        {
+          ...wf,
+          states: [
+            { from: 'ouvert', to: 'clos', origin: 'manual' },
+            { from: 'clos', to: 'ouvert', origin: 'manual' },
+          ],
+        },
+      ],
+    };
+    const bare = [{ name: 'dossiers', columns: ['state'] }];
+    const marked = [{ name: 'dossiers', columns: ['state', 'app_version'] }];
+    expect(codes(chain, from, to, bare)).not.toContain('MAPPING_NOT_IDEMPOTENT');
+    expect(codes(swap, from, to, bare)).toContain('MAPPING_NOT_IDEMPOTENT');
+    expect(codes(swap, from, to, marked)).not.toContain('MAPPING_NOT_IDEMPOTENT');
+  });
+});
+
 describe('versionPlanShape', () => {
   it('migration seule sans circuit qui finit sur N, parallèle sinon', () => {
     const { from, to } = nextVersion();
@@ -232,6 +353,33 @@ describe('generateMigrationScript', () => {
     expect(script).toContain(`SET DEFAULT '2.0.0'`);
     expect(script).toContain('MIGRATION_STATE_UNKNOWN');
     expect(script).not.toContain(`'clos' THEN 'clos'`);
+  });
+
+  it('n’avance jamais deux fois un dossier déjà passé à la version N+1 (chaîne, échange)', () => {
+    const map = build();
+    const wf = map.workflows[0];
+    if (wf === undefined) throw new Error('circuit');
+    const swap: MigrationMap = {
+      ...map,
+      workflows: [
+        {
+          ...wf,
+          states: [
+            { from: 'ouvert', to: 'clos', origin: 'manual' },
+            { from: 'clos', to: 'ouvert', origin: 'manual' },
+          ],
+        },
+      ],
+    };
+    const script = generateMigrationScript(swap, { fromVersion: '1.0.0', toVersion: '2.0.0' });
+    // Le remappage et la trace ne touchent que les dossiers pas encore passés à N+1.
+    expect(script).toContain('IS DISTINCT FROM');
+    expect(script).toMatch(/UPDATE "dossiers" SET "state" = CASE "state" .* \$sql\$ \|\| skip;/);
+    expect(script).toMatch(/INSERT INTO workflow_history .* \$sql\$ \|\| skip;/);
+    // La version est posée après tous les circuits de la table, pas entre deux circuits.
+    expect(script.indexOf('UPDATE "dossiers" SET "state"')).toBeLessThan(
+      script.indexOf('UPDATE "dossiers" SET "app_version"'),
+    );
   });
 
   it('copie un champ renommé et ne touche que la valeur par défaut pour une fin sur l’ancienne version', () => {

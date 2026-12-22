@@ -495,6 +495,12 @@ export const endpoints = {
       body,
       schema: typed<VersionPlanDto>(),
     }),
+  refreshVersionPlan: (id: string, planId: string) =>
+    apiRequest(`/missions/${id}/application/versions/plans/${planId}/refresh`, {
+      method: 'POST',
+      body: {},
+      schema: typed<VersionPlanDto>(),
+    }),
   validateVersionPlan: (id: string, planId: string) =>
     apiRequest(`/missions/${id}/application/versions/plans/${planId}/validate`, {
       method: 'POST',

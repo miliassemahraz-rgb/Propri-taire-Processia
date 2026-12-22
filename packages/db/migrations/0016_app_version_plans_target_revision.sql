@@ -1,0 +1,1 @@
+ALTER TABLE "app_version_plans" ADD COLUMN "target_revision" text DEFAULT '' NOT NULL;

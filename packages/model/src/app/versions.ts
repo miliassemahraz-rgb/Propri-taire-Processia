@@ -90,6 +90,9 @@ export type MigrationIssueCode =
   | 'STATE_DUPLICATE'
   | 'FIELD_TABLE_MISSING'
   | 'FIELD_UNKNOWN'
+  | 'COLUMN_UNKNOWN'
+  | 'TABLE_STATE_SHARED'
+  | 'MAPPING_NOT_IDEMPOTENT'
   | 'NO_WORKFLOW';
 
 export interface MigrationIssue {
@@ -267,13 +270,19 @@ export function proposeMigrationMap(
 
 // ------------------------------------------------------------------ validation
 
-/** Contrôle une correspondance modifiée contre les deux modèles ; aucune erreur : prête à être validée. */
+/**
+ * Contrôle une correspondance modifiée contre les deux modèles ; aucune erreur : prête à être validée.
+ * Avec `tables` (tables du code généré de la version N+1), la table et la colonne d'état de chaque
+ * circuit, la table et la colonne des champs sont aussi contrôlées contre le schéma réel.
+ */
 export function validateMigrationMap(
   map: MigrationMap,
   from: AppModel,
   to: AppModel,
+  tables?: readonly TableCandidate[],
 ): MigrationIssue[] {
   const issues: MigrationIssue[] = [];
+  const known = tables === undefined ? null : new Map(tables.map((t) => [t.name, t.columns]));
   const wfFrom = new Map(workflowsOf(from).map((w) => [w.id, w]));
   const wfTo = new Map(workflowsOf(to).map((w) => [w.id, w]));
   const seen = new Set<string>();
@@ -290,6 +299,22 @@ export function validateMigrationMap(
       issues.push({ code: 'WORKFLOW_REMOVED', workflowKey: w.workflowKey });
     }
     if (w.table === null) issues.push({ code: 'TABLE_MISSING', workflowKey: w.workflowKey });
+    else if (known !== null) {
+      const columns = known.get(w.table);
+      if (columns === undefined) {
+        issues.push({ code: 'TABLE_UNKNOWN', workflowKey: w.workflowKey });
+      } else if (!columns.includes(w.stateColumn)) {
+        issues.push({ code: 'COLUMN_UNKNOWN', workflowKey: w.workflowKey });
+      } else if (
+        w.decision === 'migrate' &&
+        !columns.includes(VERSION_COLUMN) &&
+        hasChain(w.states)
+      ) {
+        // Sans colonne de version, rien ne distingue un dossier déjà migré : relancer le script
+        // le ferait avancer encore (A -> B -> C).
+        issues.push({ code: 'MAPPING_NOT_IDEMPOTENT', workflowKey: w.workflowKey });
+      }
+    }
     if (w.decision !== 'migrate' || after === undefined) continue;
     const fromStates = new Set(before.states.map((s) => s.key));
     const toStates = new Set(after.states.map((s) => s.key));
@@ -331,9 +356,31 @@ export function validateMigrationMap(
       issues.push({ code: 'TABLE_SHARED_DECISIONS', workflowKey: w.workflowKey });
     }
   }
+  // Deux circuits sur la même colonne d'état d'une même table : leurs dossiers ne se distinguent
+  // pas (le code généré n'a pas de colonne de circuit), le script d'un circuit rejetterait les
+  // états de l'autre.
+  const byColumn = new Map<string, string[]>();
+  for (const w of map.workflows) {
+    if (w.table === null) continue;
+    const key = `${w.table}\u0000${w.stateColumn}`;
+    byColumn.set(key, [...(byColumn.get(key) ?? []), w.workflowKey]);
+  }
+  for (const keys of byColumn.values()) {
+    if (keys.length > 1) {
+      for (const workflowKey of keys) issues.push({ code: 'TABLE_STATE_SHARED', workflowKey });
+    }
+  }
   for (const f of map.fields) {
     if (f.table === null)
       issues.push({ code: 'FIELD_TABLE_MISSING', field: `${f.entityKey}.${f.from}` });
+    else if (known !== null) {
+      const columns = known.get(f.table);
+      if (columns === undefined) {
+        issues.push({ code: 'TABLE_UNKNOWN', field: `${f.entityKey}.${f.from}` });
+      } else if (!columns.includes(f.to)) {
+        issues.push({ code: 'COLUMN_UNKNOWN', field: `${f.entityKey}.${f.from}` });
+      }
+    }
     const entityFrom = [...Object.values(from.elements)].find(
       (e): e is AppEntity => e.kind === 'app_entity' && e.key === f.entityKey,
     );
@@ -348,6 +395,13 @@ export function validateMigrationMap(
     }
   }
   return issues;
+}
+
+/** Une chaîne (A -> B, B -> C) ou un échange (A <-> B) : une cible est aussi un état de départ remappé. */
+function hasChain(states: readonly StateMapping[]): boolean {
+  const moved = states.filter((s) => s.to !== null && s.to !== s.from);
+  const sources = new Set(moved.map((s) => s.from));
+  return moved.some((s) => s.to !== null && sources.has(s.to));
 }
 
 /** Plan de la version : migration seule, ou versions parallèles dès qu'un circuit finit sur N. */
@@ -445,11 +499,25 @@ export function generateMigrationScript(
     const column = ident(w.stateColumn);
     const changed = w.states.filter((s) => s.to !== null && s.to !== s.from);
     const known = w.states.map((s) => lit(stateKey(s.to ?? s.from)));
+    const marker = ident(VERSION_COLUMN);
     out.push(`-- Circuit ${w.workflowKey} : ${w.table}.${w.stateColumn}`);
-    out.push('DO $migration$', 'BEGIN');
+    out.push(
+      'DO $migration$',
+      'DECLARE',
+      '  marked boolean;',
+      '  unknown_state boolean;',
+      "  skip text := '';",
+      'BEGIN',
+    );
     out.push(
       `  IF to_regclass(${lit(w.table)}) IS NULL THEN`,
       `    RAISE EXCEPTION 'MIGRATION_TABLE_MISSING %', ${lit(w.table)};`,
+      '  END IF;',
+      // Les dossiers déjà passés à la version N+1 (colonne de version) ne sont jamais remappés une
+      // seconde fois : c'est ce qui rend idempotents une chaîne (A -> B, B -> C) ou un échange.
+      `  marked := EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = ${lit(w.table)} AND column_name = ${lit(VERSION_COLUMN)} AND table_schema = ANY (current_schemas(true)));`,
+      '  IF marked THEN',
+      `    skip := ' AND ${marker} IS DISTINCT FROM ' || quote_literal(${lit(options.toVersion)});`,
       '  END IF;',
     );
     if (changed.length > 0) {
@@ -459,30 +527,38 @@ export function generateMigrationScript(
       const fromList = changed.map((s) => lit(s.from)).join(', ');
       out.push(
         "  IF to_regclass('workflow_history') IS NOT NULL THEN",
-        '    EXECUTE $sql$',
-        '      INSERT INTO workflow_history (workflow_key, entity_id, from_state, to_state, transition_key, at, details)',
-        `      SELECT ${lit(w.workflowKey)}, t.id, t.${column}, CASE t.${column} ${when} END, 'migration', now(), ${lit(details)}::jsonb`,
-        `      FROM ${table} t WHERE t.${column} IN (${fromList})`,
-        '    $sql$;',
+        `    EXECUTE $sql$ INSERT INTO workflow_history (workflow_key, entity_id, from_state, to_state, transition_key, at, details) SELECT ${lit(w.workflowKey)}, t.id, t.${column}, CASE t.${column} ${when} END, 'migration', now(), ${lit(details)}::jsonb FROM ${table} t WHERE t.${column} IN (${fromList}) $sql$ || skip;`,
         '  END IF;',
-        `  EXECUTE $sql$ UPDATE ${table} SET ${column} = CASE ${column} ${when} END WHERE ${column} IN (${fromList}) $sql$;`,
+        `  EXECUTE $sql$ UPDATE ${table} SET ${column} = CASE ${column} ${when} END WHERE ${column} IN (${fromList}) $sql$ || skip;`,
       );
     }
     out.push(
-      `  IF EXISTS (SELECT 1 FROM ${table} WHERE ${column} NOT IN (${known.join(', ')})) THEN`,
+      `  EXECUTE $sql$ SELECT EXISTS (SELECT 1 FROM ${table} WHERE ${column} NOT IN (${known.join(', ')}) $sql$ || skip || ')' INTO unknown_state;`,
+      '  IF unknown_state THEN',
       `    RAISE EXCEPTION 'MIGRATION_STATE_UNKNOWN %', ${lit(w.table)};`,
       '  END IF;',
     );
-    if (!tablesDone.has(w.table)) {
-      tablesDone.add(w.table);
-      out.push(
-        `  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = ${lit(w.table)} AND column_name = ${lit(VERSION_COLUMN)} AND table_schema = ANY (current_schemas(true))) THEN`,
-        `    EXECUTE $sql$ UPDATE ${table} SET ${ident(VERSION_COLUMN)} = ${lit(options.toVersion)} WHERE ${ident(VERSION_COLUMN)} IS DISTINCT FROM ${lit(options.toVersion)} $sql$;`,
-        `    EXECUTE $sql$ ALTER TABLE ${table} ALTER COLUMN ${ident(VERSION_COLUMN)} SET DEFAULT ${lit(options.toVersion)} $sql$;`,
-        '  END IF;',
-      );
-    }
     out.push('END', '$migration$;', '');
+  }
+
+  // Version de l'application des dossiers, une fois TOUS les circuits d'une table remappés (deux
+  // circuits peuvent partager une table sur des colonnes d'état différentes).
+  for (const w of shape.migrate) {
+    if (w.table === null || tablesDone.has(w.table)) continue;
+    tablesDone.add(w.table);
+    const table = ident(w.table);
+    out.push(
+      `-- Version de l'application des dossiers de ${w.table}`,
+      'DO $migration$',
+      'BEGIN',
+      `  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = ${lit(w.table)} AND column_name = ${lit(VERSION_COLUMN)} AND table_schema = ANY (current_schemas(true))) THEN`,
+      `    EXECUTE $sql$ UPDATE ${table} SET ${ident(VERSION_COLUMN)} = ${lit(options.toVersion)} WHERE ${ident(VERSION_COLUMN)} IS DISTINCT FROM ${lit(options.toVersion)} $sql$;`,
+      `    EXECUTE $sql$ ALTER TABLE ${table} ALTER COLUMN ${ident(VERSION_COLUMN)} SET DEFAULT ${lit(options.toVersion)} $sql$;`,
+      '  END IF;',
+      'END',
+      '$migration$;',
+      '',
+    );
   }
 
   for (const f of map.fields) {

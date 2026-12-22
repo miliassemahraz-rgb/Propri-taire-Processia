@@ -29,6 +29,10 @@ export interface VersionPlanDto {
   toModelVersion: number;
   status: VersionPlanStatusDto;
   revision: number;
+  /** Une autre révision (ou un autre modèle) est approuvée depuis la lecture des tables : à rafraîchir. */
+  stale: boolean;
+  /** Révision approuvée du code N+1 dont les tables ont été lues. */
+  targetRevision: string;
   /** `parallel` dès qu'un circuit finit sur l'ancienne version. */
   mode: 'migration' | 'parallel';
   map: MigrationMap;
@@ -91,6 +95,7 @@ export const VERSION_ERROR_REASONS = [
   'PLAN_NOT_FOUND',
   'REVISION_CONFLICT',
   'PLAN_INVALID',
+  'PLAN_STALE',
   'SCRIPT_TEST_FAILED',
   'VERSION_PLAN_REQUIRED',
   'PARALLEL_UNSAFE_SCHEMA',

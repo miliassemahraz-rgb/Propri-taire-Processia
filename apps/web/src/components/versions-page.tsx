@@ -43,7 +43,12 @@ const PACKAGE_TONES: Record<AppPackageDto['status'], BadgeTone> = {
 interface Draft {
   workflows: Record<
     string,
-    { decision: Workflow['decision']; table: string | null; states: Record<string, string | null> }
+    {
+      decision: Workflow['decision'];
+      table: string | null;
+      stateColumn: string;
+      states: Record<string, string | null>;
+    }
   >;
   fields: Record<string, string | null>;
 }
@@ -59,6 +64,7 @@ function draftOf(plan: VersionPlanDto): Draft {
         {
           decision: w.decision,
           table: w.table,
+          stateColumn: w.stateColumn,
           states: Object.fromEntries(w.states.map((s) => [s.from, s.to])),
         },
       ]),
@@ -80,6 +86,7 @@ function bodyOf(plan: VersionPlanDto, draft: Draft): EditVersionPlanDto {
         workflowId: w.workflowId,
         decision: d?.decision ?? w.decision,
         table: d?.table ?? null,
+        stateColumn: d?.stateColumn ?? w.stateColumn,
         states: w.states.map((s) => ({ from: s.from, to: d?.states[s.from] ?? null })),
       };
     }),
@@ -97,6 +104,7 @@ function issueText(issue: VersionPlanDto['issues'][number]): string {
     workflow: issue.workflowKey ?? '',
     state: issue.state ?? '',
     field: issue.field ?? '',
+    subject: issue.workflowKey ?? issue.field ?? '',
   });
 }
 
@@ -383,6 +391,12 @@ export function VersionsPage() {
               )
             }
             onValidate={() => void validatePlan(plan.id)}
+            onRefresh={() =>
+              void run(
+                () => endpoints.refreshVersionPlan(missionId, plan.id),
+                t('versions.plan.refreshed'),
+              )
+            }
           />
         )}
       </section>
@@ -410,6 +424,7 @@ function PlanEditor({
   onDraft,
   onSave,
   onValidate,
+  onRefresh,
 }: {
   plan: VersionPlanDto;
   draft: Draft;
@@ -419,6 +434,7 @@ function PlanEditor({
   onDraft: (draft: Draft) => void;
   onSave: () => void;
   onValidate: () => void;
+  onRefresh: () => void;
 }) {
   const tables = plan.tables.map((table) => ({ id: table.name, label: table.name }));
   const decisions = [
@@ -459,6 +475,11 @@ function PlanEditor({
       {plan.map.workflows.map((w) => {
         const d = draft.workflows[w.workflowId];
         if (d === undefined) return null;
+        const columns = plan.tables.find((table) => table.name === d.table)?.columns ?? [];
+        const columnOptions = [...new Set([d.stateColumn, ...columns])].map((id) => ({
+          id,
+          label: id,
+        }));
         const targets = [
           ...new Set([
             ...w.states.flatMap((s) => (s.to === null ? [] : [s.to])),
@@ -498,6 +519,17 @@ function PlanEditor({
               isDisabled={!editable}
               onChange={(value) => patch(w.workflowId, { table: value })}
               placeholder={t('versions.plan.workflow.tablePlaceholder')}
+            />
+            <Select
+              label={t('versions.plan.workflow.stateColumn')}
+              description={t('versions.plan.workflow.stateColumnHint')}
+              options={columnOptions}
+              value={d.stateColumn}
+              isDisabled={!editable}
+              onChange={(value) => {
+                if (value !== null) patch(w.workflowId, { stateColumn: value });
+              }}
+              placeholder={t('versions.plan.workflow.stateColumnPlaceholder')}
             />
             {d.decision === 'migrate' && !w.removed ? (
               <>
@@ -590,6 +622,12 @@ function PlanEditor({
         )}
       </section>
 
+      {plan.stale ? (
+        <div data-testid="versions-plan-stale">
+          <Notice tone="warning">{t('versions.plan.stale')}</Notice>
+        </div>
+      ) : null}
+
       {plan.issues.length > 0 ? (
         <section
           className="stack-sm"
@@ -619,10 +657,18 @@ function PlanEditor({
           </Button>
           <Button
             data-testid="versions-plan-validate"
-            isDisabled={dirty || busy || plan.issues.length > 0}
+            isDisabled={dirty || busy || plan.stale || plan.issues.length > 0}
             onPress={onValidate}
           >
             {t('versions.plan.validate')}
+          </Button>
+          <Button
+            variant="secondary"
+            data-testid="versions-plan-refresh"
+            isDisabled={dirty || busy}
+            onPress={onRefresh}
+          >
+            {t('versions.plan.refresh')}
           </Button>
         </div>
       ) : null}

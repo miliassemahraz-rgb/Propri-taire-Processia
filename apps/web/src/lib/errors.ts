@@ -76,6 +76,7 @@ const VERSIONS_REASON_KEYS = {
   PLAN_EXISTS: 'versions.errors.PLAN_EXISTS',
   REVISION_CONFLICT: 'versions.errors.REVISION_CONFLICT',
   PLAN_INVALID: 'versions.errors.PLAN_INVALID',
+  PLAN_STALE: 'versions.errors.PLAN_STALE',
   VERSION_PLAN_REQUIRED: 'versions.errors.VERSION_PLAN_REQUIRED',
   PACKAGE_NOT_ALLOWED: 'versions.errors.PACKAGE_NOT_ALLOWED',
   PACKAGE_BUILDING: 'versions.errors.PACKAGE_BUILDING',

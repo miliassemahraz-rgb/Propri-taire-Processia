@@ -109,13 +109,22 @@ export async function decideRoute(
   if (id !== null) {
     const tag = await lookup(id);
     const found = tag === null ? null : matchVersion(tag, versions);
-    const version = found ?? config.defaultVersion;
     const current = fromCookie ?? config.defaultVersion;
+    if (found === null) {
+      // Un UUID qui n'est pas un dossier (document, utilisateur, affectation) : le registre ne répond
+      // pas. La page ouverte garde sa version (cookie) ; le cookie n'est jamais réécrit.
+      return {
+        version: current,
+        reason: fromCookie === null ? 'default' : 'cookie',
+        persist: false,
+        hardNavigate: false,
+      };
+    }
     return {
-      version,
-      reason: found === null ? 'default' : 'registry',
+      version: found,
+      reason: 'registry',
       persist: true,
-      hardNavigate: header(req, 'rsc') !== undefined && version !== current,
+      hardNavigate: header(req, 'rsc') !== undefined && found !== current,
     };
   }
   if (isNavigation(req)) {
