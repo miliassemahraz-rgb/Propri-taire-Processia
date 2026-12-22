@@ -43,6 +43,8 @@ export interface BuildPackageOptions {
   composeProject: string;
   images: ManifestImage[];
   inputs: PackageInput[];
+  /** Sort des dossiers en cours (WP-39) ; absent : `on-start`. */
+  migration?: PackageManifest['migration'];
 }
 
 /** Fichiers qui ne doivent jamais entrer dans un paquet. */
@@ -132,7 +134,7 @@ export async function buildPackage(options: BuildPackageOptions): Promise<Packag
     signer: { algorithm: 'ed25519', keyId: keyIdOf(publicKey) },
     compose: { file: options.composeFile, project: options.composeProject },
     images: options.images,
-    migration: { strategy: 'on-start' },
+    migration: options.migration ?? { strategy: 'on-start' },
     files,
   };
   const manifestBytes = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`, 'utf8');

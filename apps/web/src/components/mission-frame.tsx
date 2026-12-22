@@ -120,6 +120,7 @@ export function MissionFrame({ children }: { children: ReactNode }) {
           { href: `${base}/validation`, label: t('shell.nav.validation') },
           { href: `${base}/generation`, label: t('shell.nav.generation') },
           { href: `${base}/recette`, label: t('shell.nav.recette') },
+          { href: `${base}/versions`, label: t('shell.nav.versions') },
           { href: `${base}/exports`, label: t('shell.nav.exports') },
           { href: `${base}/equipe`, label: t('shell.nav.team') },
         ];

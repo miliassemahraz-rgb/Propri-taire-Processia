@@ -18,11 +18,11 @@ export interface BackupRef {
   createdAt: string;
   /** Version de l'application au moment de la sauvegarde. */
   version: string;
-  reason: 'install' | 'update' | 'rollback' | 'manual';
+  reason: 'install' | 'update' | 'rollback' | 'manual' | 'retire';
 }
 
 export interface OperationRecord {
-  kind: 'install' | 'update' | 'rollback' | 'backup';
+  kind: 'install' | 'update' | 'rollback' | 'backup' | 'retire';
   at: string;
   outcome: 'ok' | 'failed_restored' | 'failed';
   version?: string;
@@ -42,6 +42,13 @@ export interface AppState {
   backups: BackupRef[];
   lastOperation: OperationRecord | null;
   webPort: number;
+  /**
+   * Versions parallèles (WP-39) : l'ancienne version qui termine ses dossiers ouverts. Tant qu'elle
+   * est là, ni `update` ni `rollback` ne sont possibles ; `retire` la retire une fois ses dossiers clos.
+   */
+  legacy?: { version: string; since: string } | null;
+  /** Versions retirées (information). */
+  retired?: string[];
 }
 
 export const STATE_DIR = '.processia';

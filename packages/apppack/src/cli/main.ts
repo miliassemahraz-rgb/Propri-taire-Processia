@@ -5,6 +5,7 @@ import {
   backup,
   defaultRoot,
   install,
+  retire,
   rollback,
   status,
   update,
@@ -20,7 +21,7 @@ interface Parsed {
   options: Map<string, string | true>;
 }
 
-const FLAGS = new Set(['yes', 'json', 'no-mailpit', 'allow-downgrade', 'help']);
+const FLAGS = new Set(['yes', 'json', 'no-mailpit', 'allow-downgrade', 'allow-model-jump', 'help']);
 
 export function parseArgs(argv: string[]): Parsed {
   const [command, ...rest] = argv;
@@ -103,10 +104,15 @@ export async function run(
           packageFile: file,
           dir,
           allowDowngrade: parsed.options.has('allow-downgrade'),
+          allowModelJump: parsed.options.has('allow-model-jump'),
         });
         return 0;
       case 'rollback':
         await rollback(deps, { dir, yes: parsed.options.has('yes') });
+        return 0;
+      case 'retire':
+        if (file === undefined) throw new CliError('USAGE', 'version manquante', 64);
+        await retire(deps, { dir, version: file, yes: parsed.options.has('yes') });
         return 0;
       case 'backup':
         await backup(deps, { dir });

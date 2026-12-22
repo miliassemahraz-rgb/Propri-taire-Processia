@@ -207,7 +207,8 @@
       "generation": "Génération",
       "exports": "Exports",
       "mockups": "Maquettes",
-      "recette": "Recette"
+      "recette": "Recette",
+      "versions": "Versions"
     },
     "mode": {
       "label": "Mode d’affichage",
@@ -269,7 +270,8 @@
     "missionGeneration": "Génération de l’application de la mission",
     "missionExports": "Exports de la mission",
     "missionMockups": "Maquettes de l’application de la mission",
-    "missionRecette": "Recette de l’application"
+    "missionRecette": "Recette de l’application",
+    "missionVersions": "Versions de l’application"
   },
   "notFound": {
     "heading": "Page introuvable",
@@ -2800,6 +2802,182 @@
     "designValidated": "Conception validée : la génération est ouverte.",
     "goValidation": "Suivre la validation",
     "goGeneration": "Aller à la génération"
+  },
+  "versions": {
+    "heading": "Versions de l’application",
+    "intro": "Vous installez l’application chez le client avec un paquet signé. Quand le modèle change, vous indiquez ici ce que deviennent les dossiers en cours : ils passent à la nouvelle version (migration), ou ils se terminent sur l’ancienne. Rien n’est appliqué depuis cette page : le plan est embarqué dans le paquet et exécuté chez le client par l’outil {tool}.",
+    "loading": "Chargement des versions…",
+    "validatorNotice": "Les versions de l’application sont réservées aux consultants de la mission.",
+    "signingMissing": "La clé de signature des paquets n’est pas configurée sur la plateforme : aucun paquet ne peut être construit.",
+    "packages": {
+      "heading": "Paquets installables",
+      "caption": "Paquets installables de l’application",
+      "none": "Aucun paquet n’a encore été construit.",
+      "columns": {
+        "version": "Version",
+        "model": "Modèle",
+        "state": "État",
+        "size": "Taille",
+        "date": "Construit le",
+        "action": "Action"
+      },
+      "status": {
+        "building": "En construction",
+        "ready": "Prêt",
+        "failed": "En échec"
+      },
+      "modelValue": "Modèle {version}",
+      "build": "Construire un paquet",
+      "built": "Construction du paquet lancée.",
+      "download": "Télécharger",
+      "downloadLabel": "Télécharger le paquet {version}",
+      "tool": "Télécharger l’outil {tool}",
+      "toolHint": "L’outil {tool} vérifie la signature du paquet avec la clé de la plateforme, sauvegarde avant toute mise à jour et restaure si elle échoue.",
+      "needPlan": "Un paquet est déjà prêt pour un modèle plus ancien : validez d’abord le plan de passage ci-dessous, il est embarqué dans le nouveau paquet.",
+      "gateBlocked": "La construction d’un paquet exige un code approuvé (page Génération).",
+      "failed": "La construction a échoué : {code}.",
+      "errors": {
+        "SOURCE_UNAVAILABLE": "le code approuvé est illisible",
+        "SECRET_REFUSED": "un secret a été détecté dans le code",
+        "IMAGE_BUILD_FAILED": "les images n’ont pas pu être construites",
+        "IMAGE_EXPORT_FAILED": "les images n’ont pas pu être exportées",
+        "IMAGE_PULL_FAILED": "des images d’infrastructure n’ont pas pu être récupérées",
+        "BUILD_ABANDONED": "la construction a été interrompue",
+        "SIGNING_FAILED": "la signature a échoué",
+        "STORAGE_FAILED": "le stockage du paquet a échoué",
+        "PARALLEL_UNSAFE_SCHEMA": "le schéma de la nouvelle version retire ou renomme des éléments : les versions parallèles sont impossibles",
+        "INTERNAL": "erreur interne"
+      }
+    },
+    "plan": {
+      "heading": "Passage de la version {from} à la version du modèle {model}",
+      "intro": "La plateforme propose la correspondance des états à partir de la différence entre les deux modèles. Vous la corrigez, puis vous la validez : le script de migration est alors généré et testé.",
+      "none": "Aucun plan de passage n’existe encore pour le modèle {model}.",
+      "noBaseline": "Aucun paquet d’un modèle plus ancien n’est prêt : il n’y a pas de dossier en cours à migrer. Le premier paquet s’installe sans plan.",
+      "create": "Proposer la correspondance",
+      "created": "Correspondance proposée.",
+      "status": {
+        "draft": "Brouillon",
+        "validated": "Validé"
+      },
+      "mode": {
+        "migration": "Tous les circuits migrent : les dossiers en cours passent à la nouvelle version.",
+        "parallel": "Au moins un circuit se termine sur l’ancienne version : le paquet contient les deux applications et un aiguillage qui envoie chaque dossier vers sa version."
+      },
+      "workflow": {
+        "heading": "Circuit « {label} »",
+        "decision": "Dossiers en cours de ce circuit",
+        "migrate": "Migrer vers la nouvelle version",
+        "finishOld": "Terminer sur l’ancienne version",
+        "removed": "Ce circuit n’existe plus dans la nouvelle version : ses dossiers en cours ne peuvent que se terminer sur l’ancienne.",
+        "table": "Table des dossiers",
+        "tablePlaceholder": "Choisir la table",
+        "tableHint": "Le modèle ne donne pas le nom de la table : il vient du code généré.",
+        "states": "Correspondance des états",
+        "statesCaption": "Correspondance des états du circuit {label}",
+        "columns": {
+          "from": "État dans l’ancienne version",
+          "to": "État dans la nouvelle version"
+        },
+        "stateTarget": "Nouvel état de « {state} »",
+        "statePlaceholder": "Choisir l’état",
+        "final": "état final",
+        "added": "États nouveaux : {states}.",
+        "finishNote": "Les dossiers ouverts gardent leur version ; seuls les nouveaux dossiers s’ouvrent sur la nouvelle.",
+        "stateColumn": "Colonne de l’état",
+        "stateColumnHint": "Colonne de la table qui porte l’état du dossier (par défaut « state »).",
+        "stateColumnPlaceholder": "Choisir la colonne"
+      },
+      "fields": {
+        "heading": "Champs renommés",
+        "caption": "Champs renommés entre les deux versions",
+        "columns": {
+          "entity": "Objet",
+          "from": "Ancien champ",
+          "to": "Nouveau champ",
+          "table": "Table"
+        },
+        "none": "Aucun champ renommé détecté : les valeurs des champs restent en place.",
+        "table": "Table du champ {field}"
+      },
+      "issues": {
+        "heading": "À corriger avant de valider",
+        "TABLE_MISSING": "Circuit {workflow} : choisissez la table des dossiers.",
+        "TABLE_UNKNOWN": "{subject} : la table choisie n’existe pas dans le code généré.",
+        "STATE_UNMAPPED": "Circuit {workflow} : l’état « {state} » n’a pas d’état d’arrivée.",
+        "STATE_TARGET_UNKNOWN": "Circuit {workflow} : l’état d’arrivée de « {state} » n’existe pas dans la nouvelle version.",
+        "WORKFLOW_REMOVED": "Circuit {workflow} : il n’existe plus, ses dossiers ne peuvent pas migrer.",
+        "WORKFLOW_UNKNOWN": "Circuit {workflow} : il n’existe pas dans l’ancienne version.",
+        "WORKFLOW_MISSING": "Un circuit de l’ancienne version n’a pas de correspondance.",
+        "TABLE_SHARED_DECISIONS": "Circuit {workflow} : une même table ne peut pas migrer pour un circuit et finir sur l’ancienne version pour un autre.",
+        "STATE_DUPLICATE": "Circuit {workflow} : un état figure deux fois dans la correspondance.",
+        "FIELD_TABLE_MISSING": "Champ {field} : choisissez la table.",
+        "FIELD_UNKNOWN": "Champ {field} : il n’existe pas dans le modèle.",
+        "NO_WORKFLOW": "Aucun circuit à migrer.",
+        "COLUMN_UNKNOWN": "{subject} : la colonne choisie n’existe pas dans la table du code généré.",
+        "TABLE_STATE_SHARED": "Circuit {workflow} : un autre circuit utilise la même colonne d’état de la même table, leurs dossiers ne se distinguent pas. Choisissez une autre colonne ou une autre table.",
+        "MAPPING_NOT_IDEMPOTENT": "Circuit {workflow} : la correspondance enchaîne ou échange des états (A vers B, B vers C) et la table n’a pas de colonne de version : le script ne pourrait pas être rejoué sans risque."
+      },
+      "save": "Enregistrer les modifications",
+      "saved": "Modifications enregistrées.",
+      "dirty": "Modifications non enregistrées.",
+      "validate": "Valider la correspondance",
+      "validated": "Correspondance validée : elle sera embarquée dans le prochain paquet.",
+      "validationFailed": "Le test du script a échoué : {reason}.",
+      "revalidate": "Modifier une correspondance validée la remet en brouillon.",
+      "test": {
+        "heading": "Test du script",
+        "ok": "Script testé sur une copie ({rows} dossiers d’essai, {passes} passes) : états attendus, version mise à jour, seconde exécution sans effet.",
+        "SCRIPT_FAILED": "le script s’est arrêté sur une erreur",
+        "STATE_MISMATCH": "un dossier d’essai n’est pas dans l’état attendu",
+        "NOT_IDEMPOTENT": "la seconde exécution a modifié des dossiers (un état d’arrivée est aussi un état de départ)",
+        "PARALLEL_UNSAFE_SCHEMA": "le schéma de la nouvelle version retire ou renomme des éléments utilisés par l’ancienne : les versions parallèles sont impossibles",
+        "client": "Chez le client, l’outil refait ce test sur une copie de la vraie base avant de l’appliquer, et restaure en cas d’échec."
+      },
+      "script": {
+        "heading": "Script de migration",
+        "show": "Afficher le script SQL généré",
+        "region": "Script SQL de migration",
+        "sha": "Empreinte : {sha}"
+      },
+      "refresh": "Rafraîchir le plan",
+      "refreshed": "Tables relues depuis le code approuvé : revalidez le plan.",
+      "stale": "Le code approuvé a changé depuis la lecture des tables de ce plan. Rafraîchissez le plan, vérifiez la correspondance, puis validez-le de nouveau : un paquet ne peut pas être construit tant que ce n’est pas fait.",
+      "actions": "Actions sur le plan",
+      "alreadyValidated": "Correspondance validée",
+      "nextStep": "Étape suivante : construire un paquet",
+      "refreshDialog": {
+        "title": "Rafraîchir le plan validé ?",
+        "warning": "Le plan est validé. Le rafraîchir relit les tables du code approuvé et le remet en brouillon : vous devrez le valider de nouveau avant de construire un paquet.",
+        "cancel": "Annuler",
+        "confirm": "Rafraîchir et remettre en brouillon"
+      }
+    },
+    "cases": {
+      "heading": "Dossiers en cours et retrait de l’ancienne version",
+      "intro": "Les dossiers ouverts appartiennent au client : la plateforme ne les voit pas. Chez le client, l’outil les compte par version.",
+      "status": "{command} affiche le nombre de dossiers ouverts sur chaque version.",
+      "retire": "{command} retire l’ancienne version quand son dernier dossier est clos ; l’outil refuse tant qu’il en reste un d’ouvert, et sauvegarde avant de retirer."
+    },
+    "errors": {
+      "NO_BASELINE": "Aucun paquet d’un modèle plus ancien n’est prêt : il n’y a rien à migrer.",
+      "NO_TARGET": "La dernière génération n’est pas approuvée : le plan ne peut pas être proposé.",
+      "PLAN_EXISTS": "Un plan existe déjà pour ce modèle.",
+      "REVISION_CONFLICT": "Le plan a changé depuis votre lecture : rechargez la page.",
+      "PLAN_INVALID": "La correspondance contient des anomalies : corrigez-les avant de valider.",
+      "VERSION_PLAN_REQUIRED": "Un paquet existe déjà pour un modèle plus ancien : validez d’abord le plan de passage.",
+      "PACKAGE_NOT_ALLOWED": "Aucun paquet ne peut être construit maintenant : le code doit être terminé, relu et approuvé.",
+      "PACKAGE_BUILDING": "Un paquet est déjà en construction.",
+      "PACKAGE_UP_TO_DATE": "Un paquet est déjà prêt pour cette révision du code.",
+      "SIGNING_KEY_MISSING": "La clé de signature des paquets n’est pas configurée.",
+      "PACKAGE_NOT_READY": "Ce paquet n’est pas prêt.",
+      "PLAN_STALE": "Une autre révision du code a été approuvée depuis la lecture des tables : rafraîchissez le plan, puis validez-le de nouveau."
+    },
+    "commands": {
+      "tool": "processia-app",
+      "status": "processia-app status",
+      "retire": "processia-app retire <version> --yes"
+    }
   },
   "recette": {
     "heading": "Recette de l’application",

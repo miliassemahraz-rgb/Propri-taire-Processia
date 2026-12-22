@@ -28,6 +28,7 @@ describe('ordre de purge', () => {
       ['app_model_versions', 'app_models'],
       ['app_model_versions', 'ai_calls'],
       ['app_packages', 'app_generations'],
+      ['app_version_plans', 'app_packages'],
       ['app_generation_checks', 'app_generations'],
       ['app_generation_reviews', 'app_generations'],
       ['app_generation_reviews', 'ai_calls'],

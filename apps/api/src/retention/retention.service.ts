@@ -37,6 +37,7 @@ export const PURGE_ORDER: readonly MissionScopedTable[] = [
   'app_recette_corrections',
   'app_recette_scenarios',
   'app_recettes',
+  'app_version_plans',
   'app_packages',
   'questions',
   'source_chunks',
