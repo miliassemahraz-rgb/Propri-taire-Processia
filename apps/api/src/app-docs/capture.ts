@@ -103,7 +103,9 @@ async function openContext(browser: Browser, baseUrl: string): Promise<BrowserCo
   const origin = new URL(baseUrl).origin;
   const context = await browser.newContext({
     viewport: { width: 1280, height: 800 },
+    // Dates, nombres et heures comme chez le client : pas de « mm/dd/yyyy » dans les guides.
     locale: 'fr-FR',
+    timezoneId: 'Europe/Paris',
     reducedMotion: 'reduce',
     serviceWorkers: 'block',
   });
@@ -119,8 +121,11 @@ const SETTLE_MS = 2_000;
 /** Attente du lien d'un enregistrement, une fois sa liste affichée. */
 const RECORD_MS = 3_000;
 
-/** Indicateurs de chargement : tant qu'il en reste un de visible, l'écran n'est pas prêt. */
-const BUSY = 'main [role="status"], main [aria-busy="true"]';
+/**
+ * Indicateurs de chargement : tant qu'il en reste un de visible, l'écran n'est pas prêt. Pas de
+ * `role="status"` : un message d'information permanent le porte aussi (`Message` du squelette).
+ */
+const BUSY = 'main [data-loading], main [aria-busy="true"]';
 
 /**
  * Charge l'écran et attend son titre puis la fin de ses chargements. `PAGE_TIMEOUT` : pas de titre,
@@ -221,26 +226,34 @@ async function shoot(
   const failure = await open(page, shot, options);
   if (failure !== null) return failure;
   await mkdir(join(options.outDir, shot.role), { recursive: true });
-  // Page entière, bornée : une longue liste n'apporte rien au guide au-delà des premières lignes.
-  const height = await page.evaluate<number>('document.documentElement.scrollHeight');
-  const width = page.viewportSize()?.width ?? 1280;
+  // Fenêtre visible seulement : une longue liste en pleine page devient illisible dans le guide.
+  // L'écran de saisie montre son formulaire : s'il commence dans la moitié basse de la fenêtre
+  // (sous une liste), il est amené en haut. Texte évalué dans la page : pas de types du DOM ici.
+  if (shot.form === true) {
+    await page.evaluate(`(() => {
+      const form = document.querySelector('main form');
+      if (form !== null && form.getBoundingClientRect().top > window.innerHeight / 2) {
+        form.scrollIntoView({ block: 'start' });
+      }
+    })()`);
+  }
   await page.screenshot({
     path: join(options.outDir, shot.role, `${shot.code}.png`),
-    fullPage: true,
-    clip: { x: 0, y: 0, width, height: Math.min(height, CAPTURE_MAX_HEIGHT) },
+    fullPage: false,
     animations: 'disabled',
   });
   return null;
 }
 
-/** Hauteur maximale d'une capture, en pixels. */
-const CAPTURE_MAX_HEIGHT = 1600;
-
 export async function captureScreens(options: CaptureOptions): Promise<CaptureResult> {
   await mkdir(options.outDir, { recursive: true });
-  const browser = await chromium.launch(
-    options.executablePath === undefined ? {} : { executablePath: options.executablePath },
-  );
+  const browser = await chromium.launch({
+    ...(options.executablePath === undefined ? {} : { executablePath: options.executablePath }),
+    // Champs de date en « jj/mm/aaaa » : Chromium les dessine selon la langue de son processus,
+    // que la langue du contexte ne change pas.
+    args: ['--lang=fr-FR'],
+    env: { ...process.env, LANG: 'fr_FR.UTF-8', LANGUAGE: 'fr' },
+  });
   const sessions = new Map<string, Page | null>();
   const session = async (role: string): Promise<Page | null> => {
     const known = sessions.get(role);

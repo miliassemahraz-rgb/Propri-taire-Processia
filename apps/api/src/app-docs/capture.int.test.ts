@@ -3,6 +3,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { inflateSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { captureScreens, totpCode } from './capture.js';
 
@@ -11,6 +12,22 @@ import { captureScreens, totpCode } from './capture.js';
  * ouverte depuis sa liste, page refusée non capturée, aucune requête hors de l'application.
  * Exige Chromium (`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` ou celui de Playwright).
  */
+/** Hauteur et couleur du premier pixel d'une capture PNG (premier pixel : brut quel que soit le filtre). */
+function readPng(png: Buffer): { height: number; corner: number[] } {
+  const chunks: Buffer[] = [];
+  for (let at = 8; at < png.length;) {
+    const length = png.readUInt32BE(at);
+    if (png.subarray(at + 4, at + 8).toString() === 'IDAT') {
+      chunks.push(png.subarray(at + 8, at + 8 + length));
+    }
+    at += 12 + length;
+  }
+  return {
+    height: png.readUInt32BE(20),
+    corner: [...inflateSync(Buffer.concat(chunks)).subarray(1, 4)],
+  };
+}
+
 const SECRET = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
 let server: Server;
 let outside: Server;
@@ -18,6 +35,7 @@ let base = '';
 let out = '';
 let outsideHits = 0;
 const requested: string[] = [];
+const settings: string[] = [];
 
 const listen = (s: Server): Promise<string> =>
   new Promise((resolve) => {
@@ -46,8 +64,9 @@ beforeAll(async () => {
       };
       const path = (req.url ?? '/').split('?')[0];
       requested.push(path ?? '');
+      if (path === '/api/reglages') settings.push(new URL(req.url ?? '/', 'http://x').search);
       if (path === '/lent') return; // jamais de réponse
-      if (path === '/api/ping') {
+      if (path === '/api/ping' || path === '/api/reglages') {
         json(200, {});
       } else if (path === '/api/auth/login') {
         json(200, { stage: 'totp_verify', csrfToken: 't' }, 'session=half; Path=/');
@@ -66,10 +85,19 @@ beforeAll(async () => {
             '<script>setTimeout(() => { document.getElementById("l").innerHTML = \'<li><a href="/dossiers/1">Un</a></li>\' }, 300)</script>',
           // <main> est là dès le HTML : le titre et les données n'arrivent qu'ensuite.
           '/differe':
-            '<main id="m"></main><script>setTimeout(() => { document.getElementById("m").innerHTML = "<h1>Différé</h1><p role=status>Chargement en cours</p>" }, 1200);' +
-            'setTimeout(() => { document.getElementById("m").innerHTML = "<h1>Différé</h1><div style=height:1400px>Données</div>" }, 3500)</script>',
+            '<main id="m"></main><script>setTimeout(() => { document.getElementById("m").innerHTML = "<h1>Différé</h1><p role=status data-loading>Chargement en cours</p>" }, 1200);' +
+            'setTimeout(() => { document.getElementById("m").innerHTML = "<h1>Différé</h1><div style=height:1400px>Données</div>"; document.body.style.background = "rgb(0, 128, 0)" }, 3500)</script>',
+          // Liste longue puis formulaire : la capture du formulaire le montre.
+          '/saisie':
+            '<style>body{margin:0}</style><main><h1>Saisie</h1><div style="height:2000px">Liste</div>' +
+            '<form style="background:rgb(0,0,255);height:900px"></form></main>',
+          '/reglages':
+            '<main><h1>Réglages</h1></main><script>fetch("/api/reglages?tz=" + Intl.DateTimeFormat().resolvedOptions().timeZone + "&lang=" + navigator.language)</script>',
           '/sans-titre': '<main><p>Coquille</p></main>',
-          '/en-attente': '<main><h1>Liste</h1><p role="status">Chargement en cours</p></main>',
+          '/en-attente':
+            '<main><h1>Liste</h1><p role="status" data-loading>Chargement en cours</p></main>',
+          // Message d'information permanent (`role="status"`) : ce n'est pas un chargement.
+          '/information': '<main><h1>Dossier</h1><p role="status">Dossier enregistré</p></main>',
           '/dossiers/nouveau': '<main><h1>Nouveau dossier</h1></main>',
           '/dossiers/1/modifier': '<main><h1>Modifier</h1></main>',
           // Page qui interroge le serveur en continu : le réseau n'est jamais au repos.
@@ -115,6 +143,9 @@ describe('captures automatiques des écrans', () => {
         { code: 'SCR-9', role: 'chef', route: '/differe', reserved: [] },
         { code: 'SCR-10', role: 'chef', route: '/sans-titre', reserved: [] },
         { code: 'SCR-11', role: 'chef', route: '/en-attente', reserved: [] },
+        { code: 'SCR-12', role: 'chef', route: '/saisie', reserved: [], form: true },
+        { code: 'SCR-13', role: 'chef', route: '/reglages', reserved: [] },
+        { code: 'SCR-14', role: 'chef', route: '/information', reserved: [] },
         { code: 'SCR-1', role: 'autre', route: '/dossiers', reserved: [] },
       ],
     });
@@ -124,6 +155,9 @@ describe('captures automatiques des écrans', () => {
       'chef/SCR-6',
       'chef/SCR-7',
       'chef/SCR-9',
+      'chef/SCR-12',
+      'chef/SCR-13',
+      'chef/SCR-14',
     ]);
     expect(result.missed).toEqual([
       { key: 'chef/SCR-3', reason: 'PAGE_REFUSED' },
@@ -139,9 +173,14 @@ describe('captures automatiques des écrans', () => {
     expect(requested.indexOf('/dossiers/1/modifier')).toBeGreaterThan(
       requested.indexOf('/dossiers/1'),
     );
-    // La page différée est photographiée avec ses données (hauteur lue dans l'en-tête PNG).
-    const late = await readFile(join(out, 'chef', 'SCR-9.png'));
-    expect(late.readUInt32BE(20)).toBeGreaterThan(1_400);
+    // Une capture montre la fenêtre, pas la page entière ; la page différée, avec ses données.
+    const late = readPng(await readFile(join(out, 'chef', 'SCR-9.png')));
+    expect(late).toEqual({ height: 800, corner: [0, 128, 0] });
+    // Le formulaire, sous une longue liste, est amené dans la fenêtre.
+    const form = readPng(await readFile(join(out, 'chef', 'SCR-12.png')));
+    expect(form.corner).toEqual([0, 0, 255]);
+    // Dates et heures comme chez le client.
+    expect(settings).toEqual(['?tz=Europe/Paris&lang=fr-FR']);
     const png = await readFile(join(out, 'chef', 'SCR-2.png'));
     expect(png.subarray(1, 4).toString()).toBe('PNG');
     // L'image tierce de la fiche n'a pas été demandée.

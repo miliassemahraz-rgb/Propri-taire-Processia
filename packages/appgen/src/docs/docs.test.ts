@@ -145,6 +145,9 @@ describe('documentation du pilote', () => {
     );
     expect(fiche?.reserved).toEqual(expect.arrayContaining(['importer', 'nouveau']));
     expect(new Set(plan.map((s) => s.code)).size).toBe(26);
+    // Un écran de saisie est marqué : sa capture montre le formulaire.
+    expect(plan.find((s) => s.code === 'SCR-03')?.form).toBe(true);
+    expect(plan.find((s) => s.code === 'SCR-01')?.form).toBeUndefined();
     expect(plan.some((s) => s.role === 'client' && s.code === 'SCR-19')).toBe(false);
   });
 

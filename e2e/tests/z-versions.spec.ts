@@ -173,6 +173,9 @@ test.describe('Versions', () => {
       page.getByRole('heading', { level: 1, name: 'Versions de l’application' }),
     ).toBeVisible();
     await expect(page.getByTestId('versions-no-baseline')).toBeVisible();
+    // Sans paquet plus ancien, le titre ne parle pas d'une version « – ».
+    await expect(page.getByRole('heading', { level: 2, name: 'Premier paquet' })).toBeVisible();
+    await expect(page.getByText('version –')).toHaveCount(0);
     await expectNoSeriousViolations(page);
 
     await page.getByTestId('versions-build').click();
@@ -181,18 +184,35 @@ test.describe('Versions', () => {
     await expect(row).toContainText('1.0.0');
     await expect(row).toHaveAttribute('data-state', 'ready', { timeout: 180_000 });
     await expect(page.getByRole('button', { name: /Télécharger le paquet 1\.0\.0/ })).toBeVisible();
-    // La documentation (WP-40) : un guide par rôle du modèle de recette, les écrans réalisés, et son archive à part.
-    await expect(page.getByTestId('versions-documentation')).toContainText('guides par rôle : 2');
+    // La documentation (WP-40), dans sa colonne : un guide par rôle du modèle de recette, les écrans
+    // réalisés ; sans capture, la commande qui les ajoute. Son archive se télécharge à part.
+    await expect(page.getByRole('columnheader', { name: 'Documentation' })).toBeVisible();
+    const documentation = page.getByTestId('versions-documentation');
+    await expect(documentation).toContainText('Guides par rôle : 2');
+    await expect(documentation).toContainText('Captures : 0');
+    await expect(
+      page.getByTestId('versions-captures-hint').locator('code', { hasText: 'capture-docs' }),
+    ).toBeVisible();
     await expectNoSeriousViolations(page);
+    const docsButton = page.getByRole('button', {
+      name: 'Télécharger la documentation du paquet 1.0.0',
+      exact: true,
+    });
+    await expect(docsButton).toHaveText('Télécharger la documentation');
+    // Même style que « Télécharger » (variante secondaire).
+    const download = page.getByRole('button', { name: /Télécharger le paquet 1\.0\.0/ });
+    expect(await docsButton.getAttribute('class')).toBe(await download.getAttribute('class'));
     const answer = page.waitForResponse((response) => response.url().endsWith('/documentation'));
-    await page
-      .getByRole('button', { name: /Télécharger la documentation du paquet 1\.0\.0/ })
-      .click();
+    await docsButton.click();
     const { url } = (await (await answer).json()) as { url: string };
     const archive = await page.request.get(url);
     expect(archive.status()).toBe(200);
     expect((await archive.body()).toString('latin1')).toContain('docs/guides/');
     if (process.env['E2E_SCREENSHOT']) {
+      // Ni survol du bouton cliqué ni notification éphémère sur la capture.
+      await page.mouse.move(0, 0);
+      const toasts = page.locator('.pr-toast-close');
+      while ((await toasts.count()) > 0) await toasts.first().click();
       await page.screenshot({ path: DOCS_SCREENSHOT });
     }
     await context.close();
@@ -366,6 +386,17 @@ test.describe('Versions', () => {
     }
     const label = page.getByText('Nouvel état de « refuse »', { exact: true });
     expect((await label.boundingBox())?.width ?? 0).toBeGreaterThan(1);
+    // Paquets : « Modèle n » et la date tiennent sur une ligne (le tableau défile dans sa région).
+    const short = page.getByTestId('versions-package-row').locator('.versions-nowrap');
+    await expect(short).toHaveCount(4);
+    for (const cell of await short.all()) {
+      const lines = await cell.evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return new Set(Array.from(range.getClientRects()).map((rect) => Math.round(rect.top))).size;
+      });
+      expect(lines).toBe(1);
+    }
     await expectNoSeriousViolations(page);
     if (process.env['E2E_SCREENSHOT']) {
       await page.screenshot({ path: SMALL_SCREENSHOT, fullPage: true });

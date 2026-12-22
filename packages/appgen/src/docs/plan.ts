@@ -16,6 +16,8 @@ export interface CaptureShot {
    * non un enregistrement à ouvrir.
    */
   reserved: string[];
+  /** Écran de saisie : la capture montre son formulaire, même placé sous une liste. */
+  form?: boolean;
 }
 
 /** Identifiant d'une capture : `<clé de rôle>/<code d'écran>`. */
@@ -47,7 +49,13 @@ export function buildCapturePlan(model: AppModel, surface: AppSurface): CaptureS
     screens.flatMap((screen) => {
       const route = surface.screens.get(screen.key);
       if (route === undefined || !screen.roleIds.includes(role.id)) return [];
-      return [{ code: screen.code, role: role.key, route, reserved: reservedOf(route, surface) }];
+      const shot: CaptureShot = {
+        code: screen.code,
+        role: role.key,
+        route,
+        reserved: reservedOf(route, surface),
+      };
+      return [screen.type === 'form' ? { ...shot, form: true } : shot];
     }),
   );
 }
