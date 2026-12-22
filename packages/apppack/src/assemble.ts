@@ -138,6 +138,7 @@ Paquet signé produit par Processia. Prérequis : Docker et Docker Compose v2.
 3. Mise à jour : \`processia-app update <nouveau-paquet.tar> --dir <dossier>\` (sauvegarde, démarrage, contrôle de santé, restauration automatique en cas d'échec).
 4. Autres commandes : \`rollback --yes\`, \`backup\`, \`status\` (dossiers ouverts par version).
 5. Si ce paquet contient \`migration/plan.json\`, la mise à jour migre les dossiers en cours (script testé sur une copie de la base, restauration en cas d'échec). En versions parallèles, l'ancienne version reste active pour ses dossiers ouverts jusqu'à \`processia-app retire <version> --yes\`.
+6. Documentation : \`docs/README.md\` (un guide par rôle et la documentation technique).
 `;
 }
 

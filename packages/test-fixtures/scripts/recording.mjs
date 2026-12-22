@@ -13,6 +13,8 @@
  *   node scripts/recording.mjs copyback <profil> <dossier> recopie l'arbre modifié vers les fixtures
  *
  * Un profil dont la spec porte `"extends": "<autre profil>"` rejoue d'abord les tâches de celui-ci.
+ * Un profil `"kind": "responses"` (WP-40 : `pilot-docs`) enregistre les réponses d'un pipeline qui
+ * n'écrit pas de code : `build` et `check` seulement, sans fixture ni rejeu d'arbre.
  * Aucune dépendance autre que Prettier (déjà présent à la racine) ; aucun appel réseau.
  */
 import {
@@ -165,10 +167,30 @@ function recordingOf(profile) {
   };
 }
 
+const isResponses = (profile) => readSpec(profile).kind === 'responses';
+
+/** Profil de réponses : la spec est la source, l'enregistrement en est la forme canonique. */
+function responsesOf(profile) {
+  const { pipeline, description, responses } = readSpec(profile);
+  const texts = [];
+  const collect = (value) => {
+    if (typeof value === 'string') texts.push(value);
+    else if (value !== null && typeof value === 'object') Object.values(value).forEach(collect);
+    else throw new Error(`${profile} : réponse qui n'est ni un texte ni un objet`);
+  };
+  if (typeof pipeline !== 'string' || responses === undefined) {
+    throw new Error(`${profile} : « pipeline » et « responses » sont requis`);
+  }
+  collect(responses);
+  if (texts.some((text) => text.trim() === '')) throw new Error(`${profile} : réponse vide`);
+  return { pipeline, description, responses };
+}
+
 async function formatted(profile) {
   const file = join(dirOf(profile), 'recording.json');
   const options = (await prettier.resolveConfig(file)) ?? {};
-  return prettier.format(JSON.stringify(recordingOf(profile), null, 2), {
+  const recording = isResponses(profile) ? responsesOf(profile) : recordingOf(profile);
+  return prettier.format(JSON.stringify(recording, null, 2), {
     ...options,
     parser: 'json',
   });
@@ -205,15 +227,21 @@ async function main() {
     console.error('usage : recording.mjs build|check|replay|copyback <profil> [dossier]');
     process.exit(2);
   }
+  if (isResponses(profile) && command !== 'build' && command !== 'check') {
+    console.error(`${profile} : profil de réponses, seules « build » et « check » s'appliquent`);
+    process.exit(2);
+  }
   if (command === 'build' || command === 'check') {
-    const { orphans: extra, missing } = orphans(profile);
+    const { orphans: extra, missing } = isResponses(profile)
+      ? { orphans: [], missing: [] }
+      : orphans(profile);
     if (missing.length > 0 || extra.length > 0) {
       console.error(
         `fixtures manquants : ${missing.join(', ') || 'aucun'} ; orphelins : ${extra.join(', ') || 'aucun'}`,
       );
       process.exit(1);
     }
-    verify(profile);
+    if (!isResponses(profile)) verify(profile);
     const next = await formatted(profile);
     const file = join(dirOf(profile), 'recording.json');
     if (command === 'build') {

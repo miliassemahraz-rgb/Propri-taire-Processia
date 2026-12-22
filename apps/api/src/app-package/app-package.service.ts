@@ -16,12 +16,21 @@ import {
   loadPrivateKey,
   publicKeyPemOf,
   realExec,
+  TarWriter,
   type SourceFile,
   type VersionPlan,
 } from '@processia/apppack';
+import {
+  DocumentationError,
+  generateDocumentation,
+  type Documentation,
+  type DocumentationSummary,
+} from '@processia/appgen';
+import { AiError, docsPipeline, type FakeScenario } from '@processia/ai';
 import type { Env } from '@processia/config/env';
 import {
   PRESIGNED_URL_TTL_SECONDS,
+  type AppDocumentationDownloadDto,
   type AppPackageDownloadDto,
   type AppPackageDto,
   type AppPackageErrorCodeDto,
@@ -43,9 +52,14 @@ import {
   generateMigrationScript,
   mockupBranding,
   versionPlanShape,
+  type AppModel,
 } from '@processia/model';
+import { PILOT_DOCS_SCENARIOS } from '@processia/test-fixtures';
 import { and, desc, eq, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { AiProviderRegistry } from '../ai/ai-provider.registry.js';
+import { AiService } from '../ai/ai.service.js';
+import { readCaptures } from '../app-docs/captures.js';
 import { AppModelService } from '../application/app-model.service.js';
 import { AuthError } from '../auth/errors.js';
 import { AuditService, CLOCK, type Clock } from '../auth/services.js';
@@ -94,6 +108,7 @@ export function toPackageDto(row: PackageRow): AppPackageDto {
     sha256: row.sha256,
     signerKeyId: row.signerKeyId,
     errorCode: row.errorCode as AppPackageErrorCodeDto | null,
+    documentation: (row.documentation as DocumentationSummary | null) ?? null,
     createdAt: row.createdAt.toISOString(),
     completedAt: row.completedAt?.toISOString() ?? null,
   };
@@ -106,6 +121,9 @@ export function errorCodeOf(error: unknown): AppPackageErrorCodeDto {
     return error.message.includes('PARALLEL_UNSAFE_SCHEMA') ? 'PARALLEL_UNSAFE_SCHEMA' : 'INTERNAL';
   }
   if (error instanceof ImagesError) return error.code;
+  if (error instanceof DocumentationError) return 'DOCUMENTATION_INVALID';
+  // Fournisseur, budget ou réponse de l'IA : la prose des guides n'a pas pu être rédigée.
+  if (error instanceof AiError) return 'DOCUMENTATION_AI_FAILED';
   if (error instanceof SignatureError) return 'SIGNING_FAILED';
   if (error instanceof TarError) return 'SOURCE_UNAVAILABLE';
   return 'INTERNAL';
@@ -146,11 +164,16 @@ export class AppPackageService implements OnModuleInit {
     @Inject(AppModelService) private readonly apps: AppModelService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(CLOCK) private readonly clock: Clock,
+    @Inject(AiService) private readonly ai: AiService,
+    @Inject(AiProviderRegistry) private readonly registry: AiProviderRegistry,
   ) {
     this.signer = this.deriveSigner();
   }
 
   onModuleInit(): void {
+    for (const [pipeline, scenario] of Object.entries(PILOT_DOCS_SCENARIOS)) {
+      this.registry.registerFakeScenario(pipeline, scenario as FakeScenario);
+    }
     this.jobs.addConsumer(JOB_QUEUES.appPackage, (data) => this.process(data));
   }
 
@@ -310,13 +333,16 @@ export class AppPackageService implements OnModuleInit {
         throw new AuthError('CONFLICT', { reason: 'PACKAGE_BUILDING' });
       }
       const revision = latest.gate.revision;
+      // Même code, même modèle : rien à reconstruire, sauf si des captures d'écran sont arrivées
+      // depuis (la documentation du paquet prêt en compte moins).
+      const captures = await readCaptures(this.env.APP_DOCS_CAPTURES_DIR, ctx.missionId, revision);
+      const current = rows.filter(
+        (r) =>
+          r.status === 'ready' && r.revision === revision && r.modelVersion === latest.modelVersion,
+      );
       if (
-        rows.some(
-          (r) =>
-            r.status === 'ready' &&
-            r.revision === revision &&
-            r.modelVersion === latest.modelVersion,
-        )
+        current.length > 0 &&
+        current.every((r) => captures.size <= (toPackageDto(r).documentation?.captures ?? 0))
       ) {
         throw new AuthError('CONFLICT', { reason: 'PACKAGE_UP_TO_DATE' });
       }
@@ -465,6 +491,81 @@ export class AppPackageService implements OnModuleInit {
     return { plan: versionPlan, script, legacy: { sourceFiles: legacyFiles } };
   }
 
+  /**
+   * Documentation de l'application (WP-40, ADR 0058) : projection du modèle et du code approuvé,
+   * prose du pipeline `docs` (journal et budget du client), captures déposées pour cette révision,
+   * vérification avant inclusion. Rien n'est écrit dans le modèle.
+   */
+  private async documentationFor(
+    row: PackageRow,
+    model: AppModel,
+    appName: string,
+    sourceFiles: SourceFile[],
+  ): Promise<Documentation> {
+    const captures = await readCaptures(
+      this.env.APP_DOCS_CAPTURES_DIR,
+      row.missionId,
+      row.revision,
+    );
+    return generateDocumentation({
+      model,
+      appName,
+      version: row.version,
+      revision: row.revision,
+      files: new Map(
+        sourceFiles
+          .filter((file) => /\.tsx?$/.test(file.path))
+          .map((file) => [file.path, file.data.toString('utf8')]),
+      ),
+      captures,
+      writeProse: async (input) => {
+        const run = await this.ai.run(docsPipeline, input, {
+          missionId: row.missionId,
+          userId: row.createdBy,
+        });
+        return run.output;
+      },
+    });
+  }
+
+  private async writeDocumentationArchive(file: string, documentation: Documentation) {
+    const writer = await TarWriter.create(file, Math.floor(this.clock.now().getTime() / 1000));
+    try {
+      for (const entry of documentation.files) {
+        await writer.addBuffer(`docs/${entry.path}`, entry.data);
+      }
+      await writer.finish();
+    } catch (error) {
+      await writer.abort();
+      throw error;
+    }
+  }
+
+  /** URL présignée de la documentation d'un paquet prêt. */
+  async documentation(
+    ctx: MissionContext,
+    userId: string,
+    packageId: string,
+  ): Promise<AppDocumentationDownloadDto> {
+    const row = await ctx.run((tx) => this.load(tx, packageId));
+    if (row.status !== 'ready' || row.documentationKey === null) {
+      throw new AuthError('CONFLICT', { reason: 'DOCUMENTATION_NOT_AVAILABLE' });
+    }
+    const filename = row.documentationKey.split('/').pop() ?? 'documentation.tar';
+    const url = await this.storage.presignArtifactDownload(
+      row.documentationKey,
+      filename,
+      'application/x-tar',
+    );
+    await this.audit.record({
+      actorId: userId,
+      action: 'app_documentation.downloaded',
+      target: ctx.missionId,
+      payload: { packageId: row.id, version: row.version },
+    });
+    return { url, expiresInSeconds: PRESIGNED_URL_TTL_SECONDS, filename };
+  }
+
   /** Consommateur de `app.package` : assemble, signe, envoie, marque prêt. */
   async process(data: unknown): Promise<void> {
     const { missionId, packageId } = jobDataSchema.parse(data);
@@ -502,6 +603,7 @@ export class AppPackageService implements OnModuleInit {
         row.revision,
       );
       const versioned = await this.versionPlanFor(missionId, row, sourceFiles);
+      const documentation = await this.documentationFor(row, appModel, appName, sourceFiles);
 
       const slug = slugify(appName);
       const outFile = join(work, packageFilename(slug, row.version));
@@ -524,6 +626,7 @@ export class AppPackageService implements OnModuleInit {
             path: 'model/app-model.json',
             data: Buffer.from(`${JSON.stringify(appModel, null, 2)}\n`),
           },
+          ...documentation.files.map((file) => ({ path: `docs/${file.path}`, data: file.data })),
         ],
         images: buildImages
           ? {
@@ -543,8 +646,18 @@ export class AppPackageService implements OnModuleInit {
       const info = await stat(outFile);
       const sha256 = await sha256OfFile(outFile);
       const storageKey = `missions/${missionId}/packages/${packageId}/${packageFilename(slug, row.version)}`;
+      // Copie de la documentation, consultable sans télécharger le paquet entier.
+      const docsFile = join(work, `${slug}-${row.version}-documentation.tar`);
+      await this.writeDocumentationArchive(docsFile, documentation);
+      const documentationKey = `missions/${missionId}/packages/${packageId}/${slug}-${row.version}-documentation.tar`;
       try {
         await this.storage.putArtifactFile(storageKey, outFile, info.size, 'application/x-tar');
+        await this.storage.putArtifactFile(
+          documentationKey,
+          docsFile,
+          (await stat(docsFile)).size,
+          'application/x-tar',
+        );
       } catch {
         await this.fail(missionId, packageId, 'STORAGE_FAILED');
         return;
@@ -557,6 +670,8 @@ export class AppPackageService implements OnModuleInit {
             sha256,
             sizeBytes: info.size,
             storageKey,
+            documentationKey,
+            documentation: documentation.summary as unknown as Record<string, never>,
             signerKeyId: manifest.signer.keyId,
             imagesIncluded: manifest.images.length > 0,
             completedAt: this.clock.now(),

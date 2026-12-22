@@ -82,6 +82,7 @@ const VERSIONS_REASON_KEYS = {
   PACKAGE_BUILDING: 'versions.errors.PACKAGE_BUILDING',
   PACKAGE_UP_TO_DATE: 'versions.errors.PACKAGE_UP_TO_DATE',
   SIGNING_KEY_MISSING: 'versions.errors.SIGNING_KEY_MISSING',
+  DOCUMENTATION_NOT_AVAILABLE: 'versions.errors.DOCUMENTATION_NOT_AVAILABLE',
   PACKAGE_NOT_READY: 'versions.errors.PACKAGE_NOT_READY',
 } as const satisfies Record<string, MessageKey>;
 

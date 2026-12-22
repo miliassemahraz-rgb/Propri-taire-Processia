@@ -932,6 +932,9 @@ export const appPackages = pgTable(
     /** Empreinte de la clé publique qui a signé (information, jamais la clé privée). */
     signerKeyId: text('signer_key_id'),
     errorCode: text('error_code'),
+    /** Documentation incluse (WP-40) : chiffres de vérification et archive consultable. */
+    documentation: jsonb('documentation'),
+    documentationKey: text('documentation_key'),
     createdBy: uuid('created_by').references(() => users.id),
     createdAt: createdAt(),
     completedAt: tstz('completed_at'),

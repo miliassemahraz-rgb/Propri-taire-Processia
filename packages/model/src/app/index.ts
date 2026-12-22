@@ -13,3 +13,4 @@ export * from './testing/index.js';
 export * from './mockup.js';
 export * from './recette.js';
 export * from './versions.js';
+export * from './docs.js';

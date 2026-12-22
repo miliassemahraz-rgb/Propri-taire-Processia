@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
+  AppDocumentationDto,
   AppPackageDto,
   EditVersionPlanDto,
   VersionPlanDto,
@@ -98,6 +99,18 @@ function bodyOf(plan: VersionPlanDto, draft: Draft): EditVersionPlanDto {
       to: f.to,
     })),
   };
+}
+
+/** Résumé de la documentation d'un paquet : guides, écrans, captures, écrans non retrouvés. */
+function documentationText(summary: AppDocumentationDto): string {
+  const text = t('versions.packages.documented', {
+    guides: summary.guides,
+    screens: summary.screens,
+    captures: summary.captures,
+  });
+  return summary.screensMissing.length === 0
+    ? text
+    : `${text} ${t('versions.packages.screensMissing', { codes: summary.screensMissing.join(', ') })}`;
 }
 
 function issueText(issue: VersionPlanDto['issues'][number]): string {
@@ -274,9 +287,11 @@ export function VersionsPage() {
     }
   }
 
-  async function download(item: AppPackageDto): Promise<void> {
+  async function download(item: AppPackageDto, documentationOnly = false): Promise<void> {
     try {
-      const link = await endpoints.appPackageDownload(missionId, item.id);
+      const link = documentationOnly
+        ? await endpoints.appPackageDocumentation(missionId, item.id)
+        : await endpoints.appPackageDownload(missionId, item.id);
       window.location.assign(link.url);
     } catch (error) {
       showToast({ tone: 'error', title: errorMessage(error) });
@@ -332,17 +347,38 @@ export function VersionsPage() {
                         })}
                       </span>
                     )}
+                    {item.documentation === null ? null : (
+                      <span className="muted small" data-testid="versions-documentation">
+                        {' '}
+                        {documentationText(item.documentation)}
+                      </span>
+                    )}
                   </td>
                   <td>{formatDateTime(item.createdAt)}</td>
                   <td>
                     {item.status === 'ready' ? (
-                      <Button
-                        variant="secondary"
-                        aria-label={t('versions.packages.downloadLabel', { version: item.version })}
-                        onPress={() => void download(item)}
-                      >
-                        {t('versions.packages.download')}
-                      </Button>
+                      <div className="row">
+                        <Button
+                          variant="secondary"
+                          aria-label={t('versions.packages.downloadLabel', {
+                            version: item.version,
+                          })}
+                          onPress={() => void download(item)}
+                        >
+                          {t('versions.packages.download')}
+                        </Button>
+                        {item.documentation === null ? null : (
+                          <Button
+                            variant="quiet"
+                            aria-label={t('versions.packages.documentationLabel', {
+                              version: item.version,
+                            })}
+                            onPress={() => void download(item, true)}
+                          >
+                            {t('versions.packages.documentation')}
+                          </Button>
+                        )}
+                      </div>
                     ) : null}
                   </td>
                 </tr>

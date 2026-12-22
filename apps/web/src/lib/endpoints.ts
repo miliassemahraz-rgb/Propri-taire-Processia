@@ -45,6 +45,7 @@ import {
   type DiagnosticOverviewDto,
   type GenerationDetailDto,
   type GenerationDiffDto,
+  type AppDocumentationDownloadDto,
   type AppPackageDownloadDto,
   type AppPackageDto,
   type EditVersionPlanDto,
@@ -512,6 +513,10 @@ export const endpoints = {
       method: 'POST',
       body: {},
       schema: typed<AppPackageDto>(),
+    }),
+  appPackageDocumentation: (id: string, packageId: string) =>
+    apiRequest(`/missions/${id}/application/packages/${packageId}/documentation`, {
+      schema: typed<AppDocumentationDownloadDto>(),
     }),
   appPackageDownload: (id: string, packageId: string) =>
     apiRequest(`/missions/${id}/application/packages/${packageId}/download`, {

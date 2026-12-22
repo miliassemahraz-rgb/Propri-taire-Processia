@@ -1,5 +1,6 @@
 import { Controller, Get, Inject, Param, Post, StreamableFile } from '@nestjs/common';
 import type {
+  AppDocumentationDownloadDto,
   AppPackageDownloadDto,
   AppPackageDto,
   AppPackageTrustDto,
@@ -82,5 +83,17 @@ export class AppPackageController {
     @Param('packageId', idParam) packageId: string,
   ): Promise<AppPackageDownloadDto> {
     return this.packages.download(ctx, auth.user.id, packageId);
+  }
+
+  /** Documentation incluse dans le paquet (WP-40) : URL présignée de l'archive. */
+  @Can('mission.read_workspace')
+  @RequiresPhase('generation')
+  @Get(':packageId/documentation')
+  documentation(
+    @CurrentMission() ctx: MissionContext,
+    @CurrentAuth() auth: AuthContext,
+    @Param('packageId', idParam) packageId: string,
+  ): Promise<AppDocumentationDownloadDto> {
+    return this.packages.documentation(ctx, auth.user.id, packageId);
   }
 }

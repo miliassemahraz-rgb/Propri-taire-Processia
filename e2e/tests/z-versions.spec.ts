@@ -5,6 +5,7 @@ import pg from 'pg';
 import { ACCOUNTS, expectNoSeriousViolations, loginAnyState } from './support.js';
 
 const SCREENSHOT = fileURLToPath(new URL('../../docs/wp/WP-39-versions.png', import.meta.url));
+const DOCS_SCREENSHOT = fileURLToPath(new URL('../../docs/wp/WP-40-versions.png', import.meta.url));
 const SMALL_SCREENSHOT = fileURLToPath(
   new URL('../test-results/versions-390.png', import.meta.url),
 );
@@ -180,7 +181,20 @@ test.describe('Versions', () => {
     await expect(row).toContainText('1.0.0');
     await expect(row).toHaveAttribute('data-state', 'ready', { timeout: 180_000 });
     await expect(page.getByRole('button', { name: /Télécharger le paquet 1\.0\.0/ })).toBeVisible();
+    // La documentation (WP-40) : un guide par rôle du modèle de recette, les écrans réalisés, et son archive à part.
+    await expect(page.getByTestId('versions-documentation')).toContainText('guides par rôle : 2');
     await expectNoSeriousViolations(page);
+    const answer = page.waitForResponse((response) => response.url().endsWith('/documentation'));
+    await page
+      .getByRole('button', { name: /Télécharger la documentation du paquet 1\.0\.0/ })
+      .click();
+    const { url } = (await (await answer).json()) as { url: string };
+    const archive = await page.request.get(url);
+    expect(archive.status()).toBe(200);
+    expect((await archive.body()).toString('latin1')).toContain('docs/guides/');
+    if (process.env['E2E_SCREENSHOT']) {
+      await page.screenshot({ path: DOCS_SCREENSHOT });
+    }
     await context.close();
   });
 

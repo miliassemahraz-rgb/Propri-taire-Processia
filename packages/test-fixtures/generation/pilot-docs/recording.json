@@ -1,0 +1,42 @@
+{
+  "pipeline": "docs",
+  "description": "Prose des guides du pilote (pipeline docs, WP-40) : une introduction par rôle et un mode d'emploi par écran, rejoués par le fournisseur factice.",
+  "responses": {
+    "roles": {
+      "expert_comptable": "Vous supervisez l'activité du cabinet. L'application vous permet de suivre les dossiers clients, de consulter les travaux de production et de révision, de valider les contrôles qualité et de lire les indicateurs du cabinet.",
+      "chef_de_mission": "Vous pilotez les dossiers qui vous sont confiés. L'application vous permet d'affecter le travail, de suivre la collecte des pièces et les relances, de traiter les anomalies et de réaliser le contrôle qualité avant de clore un dossier.",
+      "collaborateur_comptable": "Vous tenez et révisez la comptabilité de vos dossiers. L'application vous permet de suivre les pièces reçues, de contrôler les écritures, de signaler et traiter les anomalies et de suivre vos tâches.",
+      "assistant_administratif": "Vous assurez la collecte des documents auprès des clients. L'application vous permet d'enregistrer les pièces, de préparer et suivre les relances et de voir les tâches en retard.",
+      "client": "Vous êtes client du cabinet. L'application vous permet de déposer les pièces demandées, de consulter l'avancement de vos dossiers et de lire les relances qui vous sont adressées. Vous ne voyez que vos propres informations.",
+      "administrateur": "Vous administrez l'application. Vous créez les comptes, attribuez les rôles, consultez le journal des actions et réglez la conservation des données. Vous n'intervenez pas sur les dossiers eux-mêmes."
+    },
+    "screens": {
+      "client_cabinet_liste": "Cet écran présente les clients du cabinet auxquels vous avez accès. Utilisez la recherche pour retrouver un élément, puis ouvrez sa fiche.",
+      "client_cabinet_fiche": "Cet écran rassemble les informations d'un client du cabinet. Vérifiez les données affichées et utilisez les actions proposées selon l'état du dossier.",
+      "client_cabinet_formulaire": "Ce formulaire sert à créer ou à corriger un client du cabinet. Renseignez les champs obligatoires avant d'enregistrer : les erreurs sont signalées près du champ concerné.",
+      "dossier_liste": "Cet écran présente les dossiers clients auxquels vous avez accès. Utilisez la recherche pour retrouver un élément, puis ouvrez sa fiche.",
+      "dossier_fiche": "Cet écran rassemble les informations d'un dossier client. Vérifiez les données affichées et utilisez les actions proposées selon l'état du dossier.",
+      "dossier_formulaire": "Ce formulaire sert à créer ou à corriger un dossier client. Renseignez les champs obligatoires avant d'enregistrer : les erreurs sont signalées près du champ concerné.",
+      "piece_liste": "Cet écran présente les pièces comptables auxquels vous avez accès. Utilisez la recherche pour retrouver un élément, puis ouvrez sa fiche.",
+      "piece_fiche": "Cet écran rassemble les informations d'une pièce comptable. Vérifiez les données affichées et utilisez les actions proposées selon l'état du dossier.",
+      "piece_formulaire": "Ce formulaire sert à créer ou à corriger une pièce comptable. Renseignez les champs obligatoires avant d'enregistrer : les erreurs sont signalées près du champ concerné.",
+      "relance_liste": "Cet écran présente les relances clients auxquels vous avez accès. Utilisez la recherche pour retrouver un élément, puis ouvrez sa fiche.",
+      "relance_fiche": "Cet écran rassemble les informations d'une relance client. Vérifiez les données affichées et utilisez les actions proposées selon l'état du dossier.",
+      "relance_formulaire": "Ce formulaire sert à créer ou à corriger une relance client. Renseignez les champs obligatoires avant d'enregistrer : les erreurs sont signalées près du champ concerné.",
+      "ecriture_liste": "Cet écran présente les écritures à contrôler auxquels vous avez accès. Utilisez la recherche pour retrouver un élément, puis ouvrez sa fiche.",
+      "ecriture_fiche": "Cet écran rassemble les informations d'une écriture à contrôler. Vérifiez les données affichées et utilisez les actions proposées selon l'état du dossier.",
+      "ecriture_formulaire": "Ce formulaire sert à créer ou à corriger une écriture à contrôler. Renseignez les champs obligatoires avant d'enregistrer : les erreurs sont signalées près du champ concerné.",
+      "anomalie_liste": "Cet écran présente les anomalies auxquels vous avez accès. Utilisez la recherche pour retrouver un élément, puis ouvrez sa fiche.",
+      "anomalie_fiche": "Cet écran rassemble les informations d'une anomalie. Vérifiez les données affichées et utilisez les actions proposées selon l'état du dossier.",
+      "anomalie_formulaire": "Ce formulaire sert à créer ou à corriger une anomalie. Renseignez les champs obligatoires avant d'enregistrer : les erreurs sont signalées près du champ concerné.",
+      "controle_qualite_liste": "Cet écran présente les contrôles qualité auxquels vous avez accès. Utilisez la recherche pour retrouver un élément, puis ouvrez sa fiche.",
+      "controle_qualite_fiche": "Cet écran rassemble les informations d'un contrôle qualité. Vérifiez les données affichées et utilisez les actions proposées selon l'état du dossier.",
+      "controle_qualite_formulaire": "Ce formulaire sert à créer ou à corriger un contrôle qualité. Renseignez les champs obligatoires avant d'enregistrer : les erreurs sont signalées près du champ concerné.",
+      "taches_dossiers": "Cet écran liste les dossiers qui attendent une action de votre part, avec leur échéance. Traitez en priorité les tâches en retard.",
+      "taches_relances": "Cet écran liste les relances à préparer ou à suivre. Ouvrez une relance pour la traiter.",
+      "taches_anomalies": "Cet écran liste les anomalies à traiter. Ouvrez une anomalie pour l'analyser et la faire avancer.",
+      "tableau_de_bord_cabinet": "Ce tableau de bord résume l'activité du cabinet. Les indicateurs signalés par un niveau d'alerte demandent votre attention.",
+      "tableau_de_bord_relances": "Ce tableau de bord résume le suivi des relances et des pièces attendues. Servez-vous en pour repérer les retards."
+    }
+  }
+}

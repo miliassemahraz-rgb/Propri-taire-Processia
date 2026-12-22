@@ -9,3 +9,4 @@ export * from './engine.js';
 export * from './memory-store.js';
 export * from './pilot-scenario.js';
 export * from './estimate.js';
+export * from './docs/index.js';
