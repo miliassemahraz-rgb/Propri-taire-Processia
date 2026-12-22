@@ -1447,3 +1447,38 @@ p {
 .versions-actions-refresh {
   margin-left: auto;
 }
+@media (max-width: 640px) {
+  .versions-states .pr-table {
+    display: block;
+    min-width: 0;
+  }
+  .versions-states thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+  }
+  .versions-states tbody,
+  .versions-states tr,
+  .versions-states tbody th,
+  .versions-states .pr-table td {
+    display: block;
+  }
+  .versions-states .pr-table tbody th {
+    padding: 12px 16px 4px;
+    border-bottom: 0;
+  }
+  .versions-states .pr-table td {
+    padding: 0 16px 12px;
+  }
+  .versions-states .versions-state-label {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    clip: auto;
+    white-space: normal;
+  }
+}

@@ -340,6 +340,18 @@ test.describe('Versions', () => {
     await page.goto(`/missions/${missionId}/versions`);
     await expect(page.getByTestId('versions-workflow')).toBeVisible();
     await noHorizontalScroll(page);
+    // Le tableau des états passe en pile : chaque liste est entière dans la fenêtre, avec son
+    // libellé affiché puisque l'en-tête de colonne ne l'est plus.
+    const lists = page.getByTestId('versions-state-row').getByRole('button');
+    await expect(lists).toHaveCount(3);
+    for (const list of await lists.all()) {
+      const box = await list.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
+      expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
+    }
+    const label = page.getByText('Nouvel état de « refuse »', { exact: true });
+    expect((await label.boundingBox())?.width ?? 0).toBeGreaterThan(1);
     await expectNoSeriousViolations(page);
     if (process.env['E2E_SCREENSHOT']) {
       await page.screenshot({ path: SMALL_SCREENSHOT, fullPage: true });

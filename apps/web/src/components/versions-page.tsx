@@ -579,48 +579,51 @@ function PlanEditor({
             />
             {d.decision === 'migrate' && !w.removed ? (
               <>
-                <DataTable
-                  caption={t('versions.plan.workflow.statesCaption', { label: w.workflowLabel })}
-                >
-                  <thead>
-                    <tr>
-                      <th scope="col">{t('versions.plan.workflow.columns.from')}</th>
-                      <th scope="col">{t('versions.plan.workflow.columns.to')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {w.states.map((s) => (
-                      <tr key={s.from} data-testid="versions-state-row">
-                        <th scope="row">
-                          {s.from}
-                          {w.finalStates.includes(s.from) ? (
-                            <span className="muted small">
-                              {' '}
-                              ({t('versions.plan.workflow.final')})
-                            </span>
-                          ) : null}
-                        </th>
-                        <td>
-                          <Select
-                            // Visible dans l'en-tête de colonne : lu par les lecteurs d'écran seuls.
-                            label={
-                              <span className="pr-visually-hidden">
-                                {t('versions.plan.workflow.stateTarget', { state: s.from })}
-                              </span>
-                            }
-                            options={targets}
-                            value={d.states[s.from] ?? null}
-                            isDisabled={!editable}
-                            onChange={(value) =>
-                              patch(w.workflowId, { states: { ...d.states, [s.from]: value } })
-                            }
-                            placeholder={t('versions.plan.workflow.statePlaceholder')}
-                          />
-                        </td>
+                {/* Sur petit écran, chaque état passe en pile (globals.css). */}
+                <div className="versions-states">
+                  <DataTable
+                    caption={t('versions.plan.workflow.statesCaption', { label: w.workflowLabel })}
+                  >
+                    <thead>
+                      <tr>
+                        <th scope="col">{t('versions.plan.workflow.columns.from')}</th>
+                        <th scope="col">{t('versions.plan.workflow.columns.to')}</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </DataTable>
+                    </thead>
+                    <tbody>
+                      {w.states.map((s) => (
+                        <tr key={s.from} data-testid="versions-state-row">
+                          <th scope="row">
+                            {s.from}
+                            {w.finalStates.includes(s.from) ? (
+                              <span className="muted small">
+                                {' '}
+                                ({t('versions.plan.workflow.final')})
+                              </span>
+                            ) : null}
+                          </th>
+                          <td>
+                            <Select
+                              // Masqué quand l'en-tête de colonne le dit ; affiché quand le tableau est en pile.
+                              label={
+                                <span className="pr-visually-hidden versions-state-label">
+                                  {t('versions.plan.workflow.stateTarget', { state: s.from })}
+                                </span>
+                              }
+                              options={targets}
+                              value={d.states[s.from] ?? null}
+                              isDisabled={!editable}
+                              onChange={(value) =>
+                                patch(w.workflowId, { states: { ...d.states, [s.from]: value } })
+                              }
+                              placeholder={t('versions.plan.workflow.statePlaceholder')}
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </DataTable>
+                </div>
                 {w.addedStates.length > 0 ? (
                   <p className="muted small">
                     {t('versions.plan.workflow.added', { states: w.addedStates.join(', ') })}
