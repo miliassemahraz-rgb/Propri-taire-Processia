@@ -7,10 +7,11 @@ import type {
   VersionPlanDto,
   VersionsOverviewDto,
 } from '@processia/contracts';
-import { t } from '@processia/i18n';
+import { t, type MessageKey } from '@processia/i18n';
 import {
   Button,
   DataTable,
+  Dialog,
   Notice,
   Select,
   StatusBadge,
@@ -108,6 +109,43 @@ function issueText(issue: VersionPlanDto['issues'][number]): string {
   });
 }
 
+/** Un message dont les emplacements `{tool}`, `{command}` sont des commandes, rendues en `<code>`. */
+function withCode(key: MessageKey, commands: Record<string, MessageKey>) {
+  return t(key)
+    .split(/(\{\w+\})/)
+    .map((part, index) => {
+      const command = commands[part.slice(1, -1)];
+      return part.startsWith('{') && command !== undefined ? (
+        <code key={index}>{t(command)}</code>
+      ) : (
+        part
+      );
+    });
+}
+
+const TOOL = { tool: 'versions.commands.tool' } as const;
+const STATUS_COMMAND = { command: 'versions.commands.status' } as const;
+const RETIRE_COMMAND = { command: 'versions.commands.retire' } as const;
+// Les clés sont nommées hors du JSX (règle i18next/no-literal-string).
+const intro = () => withCode('versions.intro', TOOL);
+const toolLabel = () => withCode('versions.packages.tool', TOOL);
+const toolHint = () => withCode('versions.packages.toolHint', TOOL);
+const statusHint = () => withCode('versions.cases.status', STATUS_COMMAND);
+const retireHint = () => withCode('versions.cases.retire', RETIRE_COMMAND);
+const BUILD_BUTTON = 'versions-build-button';
+const PACKAGES_HEADING = 'versions-packages';
+
+/** Mène à l'étape suivante : le bouton de construction, sinon le titre de la section Paquets. */
+function goToBuild(): void {
+  const button = document.getElementById(BUILD_BUTTON);
+  const target =
+    button === null || button.hasAttribute('disabled')
+      ? document.getElementById(PACKAGES_HEADING)
+      : button;
+  target?.scrollIntoView({ block: 'center' });
+  target?.focus();
+}
+
 /**
  * Page « Versions » (WP-39, spécification increment-2 5.1 à 5.3) : paquets signés de l'application,
  * correspondance des états entre la version N et la version N+1, choix par circuit entre migration
@@ -196,7 +234,7 @@ export function VersionsPage() {
     return (
       <div className="stack-lg" data-testid="versions-locked">
         <h1>{t('versions.heading')}</h1>
-        <p className="muted">{t('versions.intro')}</p>
+        <p className="muted">{intro()}</p>
         <Notice tone="info">{t('errors.PHASE_LOCKED')}</Notice>
       </div>
     );
@@ -249,11 +287,11 @@ export function VersionsPage() {
     <div className="stack-lg" data-testid="versions-page">
       <header className="stack-sm">
         <h1>{t('versions.heading')}</h1>
-        <p className="muted">{t('versions.intro')}</p>
+        <p className="muted">{intro()}</p>
       </header>
 
       <section className="stack-sm" aria-labelledby="versions-packages">
-        <h2 id="versions-packages" className="h3">
+        <h2 id={PACKAGES_HEADING} className="h3" tabIndex={-1}>
           {t('versions.packages.heading')}
         </h2>
         {!overview.signingConfigured ? (
@@ -315,6 +353,7 @@ export function VersionsPage() {
         <div className="row">
           {canEdit ? (
             <Button
+              id={BUILD_BUTTON}
               data-testid="versions-build"
               isDisabled={!canBuild}
               onPress={() =>
@@ -329,11 +368,11 @@ export function VersionsPage() {
               className="pr-button pr-button--secondary"
               href={endpoints.appPackageToolPath(missionId)}
             >
-              {t('versions.packages.tool')}
+              {toolLabel()}
             </a>
           ) : null}
         </div>
-        <p className="muted small">{t('versions.packages.toolHint')}</p>
+        <p className="muted small">{toolHint()}</p>
       </section>
 
       <section className="stack" aria-labelledby="versions-plan" data-testid="versions-plan">
@@ -342,10 +381,7 @@ export function VersionsPage() {
             <h2 id="versions-plan" className="h3">
               {t('versions.plan.heading', {
                 from: overview.baseline?.version ?? '–',
-                to:
-                  overview.targetModelVersion === null
-                    ? '–'
-                    : `${String(overview.targetModelVersion)}.x`,
+                model: overview.targetModelVersion ?? '–',
               })}
             </h2>
             {overview.baseline === null ? (
@@ -383,6 +419,11 @@ export function VersionsPage() {
             dirty={dirty}
             busy={busy}
             canEdit={canEdit}
+            buildPending={
+              !overview.packages.some(
+                (p) => p.modelVersion === plan.toModelVersion && p.status !== 'failed',
+              )
+            }
             onDraft={setDraft}
             onSave={() =>
               void run(
@@ -407,8 +448,8 @@ export function VersionsPage() {
         </h2>
         <p className="muted">{t('versions.cases.intro')}</p>
         <ul>
-          <li>{t('versions.cases.status')}</li>
-          <li>{t('versions.cases.retire')}</li>
+          <li>{statusHint()}</li>
+          <li>{retireHint()}</li>
         </ul>
       </section>
     </div>
@@ -421,6 +462,7 @@ function PlanEditor({
   dirty,
   busy,
   canEdit,
+  buildPending,
   onDraft,
   onSave,
   onValidate,
@@ -431,6 +473,8 @@ function PlanEditor({
   dirty: boolean;
   busy: boolean;
   canEdit: boolean;
+  /** Aucun paquet du modèle cible n'est prêt ni en construction. */
+  buildPending: boolean;
   onDraft: (draft: Draft) => void;
   onSave: () => void;
   onValidate: () => void;
@@ -442,6 +486,8 @@ function PlanEditor({
     { id: 'finish_old', label: t('versions.plan.workflow.finishOld') },
   ];
   const editable = canEdit && !busy;
+  const [confirmRefresh, setConfirmRefresh] = useState(false);
+  const validated = plan.status === 'validated' && !dirty && !plan.stale;
 
   function patch(workflowId: string, change: Partial<Draft['workflows'][string]>): void {
     const current = draft.workflows[workflowId];
@@ -458,7 +504,7 @@ function PlanEditor({
         <h2 id="versions-plan" className="h3">
           {t('versions.plan.heading', {
             from: plan.fromVersion,
-            to: `${String(plan.toModelVersion)}.x`,
+            model: plan.toModelVersion,
           })}
         </h2>
         <p className="muted">{t('versions.plan.intro')}</p>
@@ -556,7 +602,12 @@ function PlanEditor({
                         </th>
                         <td>
                           <Select
-                            label={t('versions.plan.workflow.stateTarget', { state: s.from })}
+                            // Visible dans l'en-tête de colonne : lu par les lecteurs d'écran seuls.
+                            label={
+                              <span className="pr-visually-hidden">
+                                {t('versions.plan.workflow.stateTarget', { state: s.from })}
+                              </span>
+                            }
                             options={targets}
                             value={d.states[s.from] ?? null}
                             isDisabled={!editable}
@@ -646,35 +697,76 @@ function PlanEditor({
       ) : null}
 
       {canEdit ? (
-        <div className="row">
-          <Button
-            variant="secondary"
-            data-testid="versions-plan-save"
-            isDisabled={!dirty || busy}
-            onPress={onSave}
+        <section
+          className="stack-sm versions-actions"
+          aria-labelledby="versions-actions"
+          data-testid="versions-actions"
+        >
+          <h3 id="versions-actions" className="pr-visually-hidden">
+            {t('versions.plan.actions')}
+          </h3>
+          <div className="row">
+            <Button
+              variant="secondary"
+              data-testid="versions-plan-save"
+              isDisabled={!dirty || busy}
+              onPress={onSave}
+            >
+              {t('versions.plan.save')}
+            </Button>
+            <Button
+              variant={validated ? 'secondary' : 'primary'}
+              data-testid="versions-plan-validate"
+              isDisabled={validated || dirty || busy || plan.stale || plan.issues.length > 0}
+              onPress={onValidate}
+            >
+              {validated ? t('versions.plan.alreadyValidated') : t('versions.plan.validate')}
+            </Button>
+            {validated && buildPending ? (
+              <Button variant="quiet" data-testid="versions-next-step" onPress={goToBuild}>
+                {t('versions.plan.nextStep')}
+              </Button>
+            ) : null}
+            <Button
+              variant="quiet"
+              className="versions-actions-refresh"
+              data-testid="versions-plan-refresh"
+              isDisabled={dirty || busy}
+              onPress={() => {
+                if (plan.status === 'validated') setConfirmRefresh(true);
+                else onRefresh();
+              }}
+            >
+              {t('versions.plan.refresh')}
+            </Button>
+          </div>
+          {dirty ? <p className="muted small">{t('versions.plan.dirty')}</p> : null}
+          {plan.status === 'validated' ? (
+            <p className="muted small">{t('versions.plan.revalidate')}</p>
+          ) : null}
+          <Dialog
+            title={t('versions.plan.refreshDialog.title')}
+            isOpen={confirmRefresh}
+            onOpenChange={setConfirmRefresh}
           >
-            {t('versions.plan.save')}
-          </Button>
-          <Button
-            data-testid="versions-plan-validate"
-            isDisabled={dirty || busy || plan.stale || plan.issues.length > 0}
-            onPress={onValidate}
-          >
-            {t('versions.plan.validate')}
-          </Button>
-          <Button
-            variant="secondary"
-            data-testid="versions-plan-refresh"
-            isDisabled={dirty || busy}
-            onPress={onRefresh}
-          >
-            {t('versions.plan.refresh')}
-          </Button>
-        </div>
-      ) : null}
-      {dirty ? <p className="muted small">{t('versions.plan.dirty')}</p> : null}
-      {plan.status === 'validated' ? (
-        <p className="muted small">{t('versions.plan.revalidate')}</p>
+            <div className="stack">
+              <Notice tone="warning">{t('versions.plan.refreshDialog.warning')}</Notice>
+              <div className="row">
+                <Button variant="secondary" onPress={() => setConfirmRefresh(false)}>
+                  {t('versions.plan.refreshDialog.cancel')}
+                </Button>
+                <Button
+                  onPress={() => {
+                    setConfirmRefresh(false);
+                    onRefresh();
+                  }}
+                >
+                  {t('versions.plan.refreshDialog.confirm')}
+                </Button>
+              </div>
+            </div>
+          </Dialog>
+        </section>
       ) : null}
 
       {plan.test === null ? null : (

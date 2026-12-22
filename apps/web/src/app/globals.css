@@ -1438,3 +1438,12 @@ p {
   display: flex;
   align-items: center;
 }
+
+/* Versions (WP-39) : barre d'actions du plan, séparée de la sous-section qui la précède. */
+.versions-actions {
+  border-top: 1px solid var(--pr-border);
+  padding-top: 16px;
+}
+.versions-actions-refresh {
+  margin-left: auto;
+}

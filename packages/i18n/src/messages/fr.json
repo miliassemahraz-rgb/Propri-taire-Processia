@@ -2805,7 +2805,7 @@
   },
   "versions": {
     "heading": "Versions de l’application",
-    "intro": "Vous installez l’application chez le client avec un paquet signé. Quand le modèle change, vous indiquez ici ce que deviennent les dossiers en cours : ils passent à la nouvelle version (migration), ou ils se terminent sur l’ancienne. Rien n’est appliqué depuis cette page : le plan est embarqué dans le paquet et exécuté chez le client par l’outil « processia-app ».",
+    "intro": "Vous installez l’application chez le client avec un paquet signé. Quand le modèle change, vous indiquez ici ce que deviennent les dossiers en cours : ils passent à la nouvelle version (migration), ou ils se terminent sur l’ancienne. Rien n’est appliqué depuis cette page : le plan est embarqué dans le paquet et exécuté chez le client par l’outil {tool}.",
     "loading": "Chargement des versions…",
     "validatorNotice": "Les versions de l’application sont réservées aux consultants de la mission.",
     "signingMissing": "La clé de signature des paquets n’est pas configurée sur la plateforme : aucun paquet ne peut être construit.",
@@ -2831,8 +2831,8 @@
       "built": "Construction du paquet lancée.",
       "download": "Télécharger",
       "downloadLabel": "Télécharger le paquet {version}",
-      "tool": "Télécharger l’outil processia-app",
-      "toolHint": "L’outil vérifie la signature du paquet avec la clé de la plateforme, sauvegarde avant toute mise à jour et restaure si elle échoue.",
+      "tool": "Télécharger l’outil {tool}",
+      "toolHint": "L’outil {tool} vérifie la signature du paquet avec la clé de la plateforme, sauvegarde avant toute mise à jour et restaure si elle échoue.",
       "needPlan": "Un paquet est déjà prêt pour un modèle plus ancien : validez d’abord le plan de passage ci-dessous, il est embarqué dans le nouveau paquet.",
       "gateBlocked": "La construction d’un paquet exige un code approuvé (page Génération).",
       "failed": "La construction a échoué : {code}.",
@@ -2850,7 +2850,7 @@
       }
     },
     "plan": {
-      "heading": "Passage de la version {from} à la version {to}",
+      "heading": "Passage de la version {from} à la version du modèle {model}",
       "intro": "La plateforme propose la correspondance des états à partir de la différence entre les deux modèles. Vous la corrigez, puis vous la validez : le script de migration est alors généré et testé.",
       "none": "Aucun plan de passage n’existe encore pour le modèle {model}.",
       "noBaseline": "Aucun paquet d’un modèle plus ancien n’est prêt : il n’y a pas de dossier en cours à migrer. Le premier paquet s’installe sans plan.",
@@ -2942,13 +2942,22 @@
       },
       "refresh": "Rafraîchir le plan",
       "refreshed": "Tables relues depuis le code approuvé : revalidez le plan.",
-      "stale": "Le code approuvé a changé depuis la lecture des tables de ce plan. Rafraîchissez le plan, vérifiez la correspondance, puis validez-le de nouveau : un paquet ne peut pas être construit tant que ce n’est pas fait."
+      "stale": "Le code approuvé a changé depuis la lecture des tables de ce plan. Rafraîchissez le plan, vérifiez la correspondance, puis validez-le de nouveau : un paquet ne peut pas être construit tant que ce n’est pas fait.",
+      "actions": "Actions sur le plan",
+      "alreadyValidated": "Correspondance validée",
+      "nextStep": "Étape suivante : construire un paquet",
+      "refreshDialog": {
+        "title": "Rafraîchir le plan validé ?",
+        "warning": "Le plan est validé. Le rafraîchir relit les tables du code approuvé et le remet en brouillon : vous devrez le valider de nouveau avant de construire un paquet.",
+        "cancel": "Annuler",
+        "confirm": "Rafraîchir et remettre en brouillon"
+      }
     },
     "cases": {
       "heading": "Dossiers en cours et retrait de l’ancienne version",
       "intro": "Les dossiers ouverts appartiennent au client : la plateforme ne les voit pas. Chez le client, l’outil les compte par version.",
-      "status": "« processia-app status » affiche le nombre de dossiers ouverts sur chaque version.",
-      "retire": "« processia-app retire <version> --yes » retire l’ancienne version quand son dernier dossier est clos ; l’outil refuse tant qu’il en reste un d’ouvert, et sauvegarde avant de retirer."
+      "status": "{command} affiche le nombre de dossiers ouverts sur chaque version.",
+      "retire": "{command} retire l’ancienne version quand son dernier dossier est clos ; l’outil refuse tant qu’il en reste un d’ouvert, et sauvegarde avant de retirer."
     },
     "errors": {
       "NO_BASELINE": "Aucun paquet d’un modèle plus ancien n’est prêt : il n’y a rien à migrer.",
@@ -2963,6 +2972,11 @@
       "SIGNING_KEY_MISSING": "La clé de signature des paquets n’est pas configurée.",
       "PACKAGE_NOT_READY": "Ce paquet n’est pas prêt.",
       "PLAN_STALE": "Une autre révision du code a été approuvée depuis la lecture des tables : rafraîchissez le plan, puis validez-le de nouveau."
+    },
+    "commands": {
+      "tool": "processia-app",
+      "status": "processia-app status",
+      "retire": "processia-app retire <version> --yes"
     }
   },
   "recette": {

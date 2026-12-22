@@ -5,6 +5,9 @@ import pg from 'pg';
 import { ACCOUNTS, expectNoSeriousViolations, loginAnyState } from './support.js';
 
 const SCREENSHOT = fileURLToPath(new URL('../../docs/wp/WP-39-versions.png', import.meta.url));
+const SMALL_SCREENSHOT = fileURLToPath(
+  new URL('../test-results/versions-390.png', import.meta.url),
+);
 const MISSION_NAME = 'Versions E2E du pilote';
 const ADMIN_URL =
   process.env['DATABASE_TEST_URL'] ??
@@ -255,6 +258,26 @@ test.describe('Versions', () => {
     await expect(page.getByTestId('versions-script')).toContainText('MIGRATION_STATE_UNKNOWN');
     await expectNoSeriousViolations(page);
 
+    // Plan validé et non modifié : « Valider » n'est plus une action, l'étape suivante est proposée.
+    await expect(page.getByTestId('versions-plan-validate')).toBeDisabled();
+    await expect(page.getByTestId('versions-plan-validate')).toHaveText('Correspondance validée');
+    await page.getByTestId('versions-next-step').click();
+    await expect(page.getByTestId('versions-build')).toBeFocused();
+
+    // Rafraîchir un plan validé demande confirmation ; annuler le laisse validé.
+    await page.getByTestId('versions-plan-refresh').click();
+    const dialog = page.getByRole('dialog', { name: 'Rafraîchir le plan validé ?' });
+    await expect(dialog).toContainText('remet en brouillon');
+    await expectNoSeriousViolations(page);
+    await dialog.getByRole('button', { name: 'Annuler' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByTestId('versions-plan-status')).toHaveText('Validé');
+
+    // Le libellé des listes d'états reste le nom accessible, sans être affiché.
+    const stateLabel = page.getByText('Nouvel état de « refuse »', { exact: true });
+    await expect(page.getByRole('button', { name: /Nouvel état de « refuse »/ })).toBeVisible();
+    expect((await stateLabel.boundingBox())?.width ?? 0).toBeLessThanOrEqual(1);
+
     // Le choix « fin sur l'ancienne version » bascule en versions parallèles.
     await workflow.getByRole('button', { name: /Dossiers en cours de ce circuit/ }).click();
     await page.getByRole('option', { name: 'Terminer sur l’ancienne version' }).click();
@@ -270,6 +293,8 @@ test.describe('Versions', () => {
     await expect(page.getByTestId('versions-plan-mode')).toContainText('Tous les circuits migrent');
     // Rafraîchir le plan relit les tables du code approuvé : il repasse en brouillon.
     await page.getByTestId('versions-plan-refresh').click();
+    // Brouillon : pas de confirmation à ce stade, le plan vient d'être modifié.
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByText('Tables relues depuis le code approuvé')).toBeVisible();
     await expect(page.getByTestId('versions-plan-status')).toHaveText('Brouillon');
     await expectNoSeriousViolations(page);
@@ -285,9 +310,24 @@ test.describe('Versions', () => {
     await expect(
       page.getByTestId('versions-package-row').filter({ hasText: '2.0.0' }),
     ).toHaveAttribute('data-state', 'ready', { timeout: 180_000 });
-    await expect(page.getByTestId('versions-page')).toContainText('processia-app retire');
+    await expect(
+      page.getByTestId('versions-page').locator('code', { hasText: 'processia-app retire' }),
+    ).toBeVisible();
+    // Le paquet du modèle 2 existe : plus d'étape suivante à proposer.
+    await expect(page.getByTestId('versions-next-step')).toHaveCount(0);
+    // Confirmer le rafraîchissement d'un plan validé le remet en brouillon.
+    await page.getByTestId('versions-plan-refresh').click();
+    await page.getByRole('button', { name: 'Rafraîchir et remettre en brouillon' }).click();
+    await expect(page.getByTestId('versions-plan-status')).toHaveText('Brouillon');
+    await page.getByTestId('versions-plan-validate').click();
+    await expect(page.getByTestId('versions-plan-status')).toHaveText('Validé', {
+      timeout: 60_000,
+    });
     await expectNoSeriousViolations(page);
     if (process.env['E2E_SCREENSHOT']) {
+      // Les notifications éphémères masqueraient la page sur la capture.
+      const toasts = page.locator('.pr-toast-close');
+      while ((await toasts.count()) > 0) await toasts.first().click();
       await page.screenshot({ path: SCREENSHOT, fullPage: true });
     }
     await context.close();
@@ -301,6 +341,9 @@ test.describe('Versions', () => {
     await expect(page.getByTestId('versions-workflow')).toBeVisible();
     await noHorizontalScroll(page);
     await expectNoSeriousViolations(page);
+    if (process.env['E2E_SCREENSHOT']) {
+      await page.screenshot({ path: SMALL_SCREENSHOT, fullPage: true });
+    }
     await context.close();
   });
 });
