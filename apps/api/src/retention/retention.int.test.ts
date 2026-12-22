@@ -14,7 +14,8 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { purgeCaptures } from '../app-docs/captures.js';
 import { AppModule } from '../app.module.js';
 import { RATE_LIMIT_OPTIONS } from '../auth/guards.js';
 import { ENV } from '../env.js';
@@ -25,6 +26,12 @@ import { PURGE_ORDER } from './retention.service.js';
 // Intégration WP-25 (critère 2) : exige `pnpm services:up` (PostgreSQL, MinIO). La purge d'une
 // mission ne laisse aucune ligne cloisonnée ni aucun objet S3 sous son préfixe, ne touche pas une
 // autre mission, et ne laisse qu'une trace minimale dans `audit_log`.
+
+// Le vrai comportement, sauf panne demandée par un test.
+vi.mock('../app-docs/captures.js', async (original) => {
+  const real = await original<typeof import('../app-docs/captures.js')>();
+  return { ...real, purgeCaptures: vi.fn(real.purgeCaptures) };
+});
 
 const urls = resolveDbUrls(process.env, { test: true });
 // Identifiants propres au test : MinIO est partagé entre sessions, jamais le préfixe de la mission du seed.
@@ -360,6 +367,27 @@ describe('conservation et purge (WP-25)', () => {
     expect(
       (await adminClient.call('POST', `/missions/${MISSION}/purge`, { confirmName: name })).status,
     ).toBe(404);
+  });
+
+  it('des captures impossibles à supprimer n’empêchent pas la purge, et la trace le dit', async () => {
+    const mission = randomUUID();
+    await pool.query(
+      `insert into missions (id, client_id, name, phase) values ($1, $2, 'Mission verrouillée', 'analysis')`,
+      [mission, SEED_IDS.client],
+    );
+    vi.mocked(purgeCaptures).mockRejectedValueOnce(
+      Object.assign(new Error('EBUSY: resource busy'), { code: 'EBUSY' }),
+    );
+    const res = await adminClient.call('POST', `/missions/${mission}/purge`, {
+      confirmName: 'Mission verrouillée',
+    });
+    expect(res.status, JSON.stringify(res.body)).toBeLessThan(300);
+    expect((await pool.query(`select 1 from missions where id = $1`, [mission])).rowCount).toBe(0);
+    const trace = await pool.query(
+      `select payload from audit_log where mission_id = $1 and action = 'mission.purged'`,
+      [mission],
+    );
+    expect(trace.rows[0].payload).toMatchObject({ capturesPurged: false, captures: null });
   });
 
   it('une purge dont la base a échoué se rejoue sans objet restant', async () => {

@@ -119,8 +119,12 @@ const SETTLE_MS = 2_000;
 /** Attente du lien d'un enregistrement, une fois sa liste affichée. */
 const RECORD_MS = 3_000;
 
+/** Indicateurs de chargement : tant qu'il en reste un de visible, l'écran n'est pas prêt. */
+const BUSY = 'main [role="status"], main [aria-busy="true"]';
+
 /**
- * Charge l'écran. `PAGE_TIMEOUT` : ni page ni titre dans le délai ; `PAGE_REFUSED` : la connexion est
+ * Charge l'écran et attend son titre puis la fin de ses chargements. `PAGE_TIMEOUT` : pas de titre,
+ * ou chargement toujours affiché, à l'échéance du délai ; `PAGE_REFUSED` : la connexion est
  * redemandée ou l'API refuse les données.
  */
 async function visit(page: Page, url: string, timeout: number): Promise<CaptureFailure | null> {
@@ -134,10 +138,18 @@ async function visit(page: Page, url: string, timeout: number): Promise<CaptureF
   try {
     const response = await page.goto(url, { waitUntil: 'load', timeout });
     if (response !== null && response.status() >= 400) return 'PAGE_REFUSED';
-    await page.locator('h1, main').first().waitFor({ timeout });
+    // `<main>` est souvent dans le HTML initial : seul le titre dit que l'écran est rendu.
+    await page.locator('main h1').first().waitFor({ state: 'visible', timeout });
     await page
       .waitForLoadState('networkidle', { timeout: Math.min(SETTLE_MS, timeout) })
       .catch(() => undefined);
+    // Une erreur affichée à la place des données n'a pas à attendre.
+    if (!refused) {
+      await page.locator(BUSY).filter({ visible: true }).first().waitFor({
+        state: 'hidden',
+        timeout,
+      });
+    }
     return refused || new URL(page.url()).pathname.startsWith('/connexion') ? 'PAGE_REFUSED' : null;
   } catch (error) {
     return !refused && error instanceof errors.TimeoutError ? 'PAGE_TIMEOUT' : 'PAGE_REFUSED';

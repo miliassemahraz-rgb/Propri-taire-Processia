@@ -64,6 +64,12 @@ beforeAll(async () => {
           '/dossiers':
             '<main><h1>Liste</h1><a href="/dossiers/nouveau">Nouveau</a><a href="/dossiers/export/csv">Export</a><ul id="l"></ul></main>' +
             '<script>setTimeout(() => { document.getElementById("l").innerHTML = \'<li><a href="/dossiers/1">Un</a></li>\' }, 300)</script>',
+          // <main> est là dès le HTML : le titre et les données n'arrivent qu'ensuite.
+          '/differe':
+            '<main id="m"></main><script>setTimeout(() => { document.getElementById("m").innerHTML = "<h1>Différé</h1><p role=status>Chargement en cours</p>" }, 1200);' +
+            'setTimeout(() => { document.getElementById("m").innerHTML = "<h1>Différé</h1><div style=height:1400px>Données</div>" }, 3500)</script>',
+          '/sans-titre': '<main><p>Coquille</p></main>',
+          '/en-attente': '<main><h1>Liste</h1><p role="status">Chargement en cours</p></main>',
           '/dossiers/nouveau': '<main><h1>Nouveau dossier</h1></main>',
           '/dossiers/1/modifier': '<main><h1>Modifier</h1></main>',
           // Page qui interroge le serveur en continu : le réseau n'est jamais au repos.
@@ -106,14 +112,25 @@ describe('captures automatiques des écrans', () => {
         { code: 'SCR-3', role: 'chef', route: '/interdit', reserved: [] },
         { code: 'SCR-4', role: 'chef', route: '/vide/[id]', reserved: [] },
         { code: 'SCR-8', role: 'chef', route: '/lent', reserved: [] },
+        { code: 'SCR-9', role: 'chef', route: '/differe', reserved: [] },
+        { code: 'SCR-10', role: 'chef', route: '/sans-titre', reserved: [] },
+        { code: 'SCR-11', role: 'chef', route: '/en-attente', reserved: [] },
         { code: 'SCR-1', role: 'autre', route: '/dossiers', reserved: [] },
       ],
     });
-    expect(result.captured).toEqual(['chef/SCR-1', 'chef/SCR-2', 'chef/SCR-6', 'chef/SCR-7']);
+    expect(result.captured).toEqual([
+      'chef/SCR-1',
+      'chef/SCR-2',
+      'chef/SCR-6',
+      'chef/SCR-7',
+      'chef/SCR-9',
+    ]);
     expect(result.missed).toEqual([
       { key: 'chef/SCR-3', reason: 'PAGE_REFUSED' },
       { key: 'chef/SCR-4', reason: 'NO_RECORD' },
       { key: 'chef/SCR-8', reason: 'PAGE_TIMEOUT' },
+      { key: 'chef/SCR-10', reason: 'PAGE_TIMEOUT' },
+      { key: 'chef/SCR-11', reason: 'PAGE_TIMEOUT' },
       { key: 'autre/SCR-1', reason: 'NO_ACCOUNT' },
     ]);
     // L'enregistrement ouvert est bien une fiche, jamais le formulaire de création ; la fiche est
@@ -122,9 +139,12 @@ describe('captures automatiques des écrans', () => {
     expect(requested.indexOf('/dossiers/1/modifier')).toBeGreaterThan(
       requested.indexOf('/dossiers/1'),
     );
+    // La page différée est photographiée avec ses données (hauteur lue dans l'en-tête PNG).
+    const late = await readFile(join(out, 'chef', 'SCR-9.png'));
+    expect(late.readUInt32BE(20)).toBeGreaterThan(1_400);
     const png = await readFile(join(out, 'chef', 'SCR-2.png'));
     expect(png.subarray(1, 4).toString()).toBe('PNG');
     // L'image tierce de la fiche n'a pas été demandée.
     expect(outsideHits).toBe(0);
-  }, 60_000);
+  }, 90_000);
 });

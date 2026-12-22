@@ -37,7 +37,7 @@ d'environnement de recette ([PO-451]).
    code (version 1.1.0, [PO-461]) est permise quand, pour un couple rôle/écran que la documentation
    peut montrer, une image est arrivée ou a été remplacée (taille ou date) depuis le **dernier**
    paquet prêt. La vérification ne lit que taille, date et signature ; le contenu est lu par le
-   worker. La purge d'une mission (ADR 0033) supprime son dossier de captures.
+   worker. La purge d'une mission (ADR 0033) supprime son dossier de captures ; un échec de suppression est journalisé et noté dans la trace d'audit (`capturesPurged: false`) sans faire échouer la purge.
 6. Colonnes `app_packages.documentation` (résumé) et `documentation_key` (migration 0017) : aucune
    table nouvelle.
 

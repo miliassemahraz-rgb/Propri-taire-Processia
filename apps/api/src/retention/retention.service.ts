@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { PurgeReport, RetentionItem, SetRetentionRequest } from '@processia/contracts';
 import {
   analysisRuns,
@@ -71,6 +71,8 @@ export const PURGE_ORDER: readonly MissionScopedTable[] = [
  */
 @Injectable()
 export class RetentionService {
+  private readonly logger = new Logger(RetentionService.name);
+
   constructor(
     @Inject(DB) private readonly db: Database,
     @Inject(CLOCK) private readonly clock: Clock,
@@ -170,8 +172,9 @@ export class RetentionService {
     if (busy) throw new AuthError('CONFLICT', { reason: 'RUNS_IN_PROGRESS' });
 
     const objects = await this.storage.deleteMissionObjects(missionId);
-    // Captures d'écran de la documentation (WP-40) : hors base et hors S3, idempotent aussi.
-    const captures = await purgeCaptures(this.env.APP_DOCS_CAPTURES_DIR, missionId);
+    // Captures d'écran de la documentation (WP-40) : hors base et hors S3. Un dossier impossible à
+    // supprimer (droits, occupé) ne laisse pas la mission à moitié purgée : journal et trace.
+    const captures = await this.purgeMissionCaptures(missionId);
 
     const rows = await withMission(this.db, missionId, async (tx) => {
       const counts: Record<string, number> = {};
@@ -207,6 +210,7 @@ export class RetentionService {
           retentionUntil: mission.retentionUntil?.toISOString() ?? null,
           objects,
           captures,
+          capturesPurged: captures !== null,
           rows: counts,
         },
         ip,
@@ -214,6 +218,20 @@ export class RetentionService {
       return counts;
     });
     return { missionId, rows, objects };
+  }
+
+  /** Nombre d'images supprimées ; `null` si la suppression a échoué (à reprendre à la main). */
+  private async purgeMissionCaptures(missionId: string): Promise<number | null> {
+    try {
+      return await purgeCaptures(this.env.APP_DOCS_CAPTURES_DIR, missionId);
+    } catch (error) {
+      // Le code système seulement : le message cite un chemin.
+      const code = (error as { code?: unknown }).code;
+      this.logger.error(
+        `Captures de la mission ${missionId} non supprimées : ${typeof code === 'string' ? code : 'INTERNAL'}`,
+      );
+      return null;
+    }
   }
 
   /** Vérification de la purge (tests) : lignes restantes de la mission, toutes tables confondues. */
