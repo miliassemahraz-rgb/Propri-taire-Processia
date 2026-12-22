@@ -461,6 +461,15 @@ export interface MigrationScriptOptions {
   toVersion: string;
 }
 
+/**
+ * Formes sous lesquelles l'aiguillage reconnaît une version (`matchVersion` : exacte, majeur,
+ * majeur.mineur) : une ligne marquée « 2 » ou « 2.0 » est déjà sur la version 2.0.0.
+ */
+export function versionForms(version: string): string[] {
+  const [major = '', minor = ''] = version.split('.');
+  return [major, `${major}.${minor}`, version];
+}
+
 /** Colonne portant la version de l'application sur chaque dossier (registre de l'aiguillage). */
 export const VERSION_COLUMN = 'app_version';
 
@@ -517,7 +526,7 @@ export function generateMigrationScript(
       // seconde fois : c'est ce qui rend idempotents une chaîne (A -> B, B -> C) ou un échange.
       `  marked := EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = ${lit(w.table)} AND column_name = ${lit(VERSION_COLUMN)} AND table_schema = ANY (current_schemas(true)));`,
       '  IF marked THEN',
-      `    skip := ' AND ${marker} IS DISTINCT FROM ' || quote_literal(${lit(options.toVersion)});`,
+      `    skip := ${lit(` AND (${marker} IS NULL OR ${marker} NOT IN (${versionForms(options.toVersion).map(lit).join(', ')}))`)};`,
       '  END IF;',
     );
     if (changed.length > 0) {

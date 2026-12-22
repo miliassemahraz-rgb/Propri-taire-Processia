@@ -373,7 +373,7 @@ describe('generateMigrationScript', () => {
     };
     const script = generateMigrationScript(swap, { fromVersion: '1.0.0', toVersion: '2.0.0' });
     // Le remappage et la trace ne touchent que les dossiers pas encore passés à N+1.
-    expect(script).toContain('IS DISTINCT FROM');
+    expect(script).toContain(`NOT IN (''2'', ''2.0'', ''2.0.0'')`);
     expect(script).toMatch(/UPDATE "dossiers" SET "state" = CASE "state" .* \$sql\$ \|\| skip;/);
     expect(script).toMatch(/INSERT INTO workflow_history .* \$sql\$ \|\| skip;/);
     // La version est posée après tous les circuits de la table, pas entre deux circuits.

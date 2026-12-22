@@ -122,6 +122,8 @@ class FakeDocker {
   restoredVersions: string[] = [];
   /** Échec de la requête de comptage du registre (stderr), `null` si elle réussit. */
   registryError: string | null = null;
+  /** Réponse de la sonde (`table existe|colonne app_version existe`) ; `null` : la sonde échoue. */
+  probe: string | null = 't|t';
   /** Conteneurs `legacy-*` présents ; `rm` les supprime sauf si `rmFails` / `rmKeeps`. */
   legacyContainers: string[] = [];
   rmFails = false;
@@ -211,6 +213,10 @@ class FakeDocker {
       return ok();
     }
     if (statement.startsWith('CREATE DATABASE app OWNER')) return ok();
+    if (statement.startsWith('SELECT to_regclass')) {
+      if (this.probe === null) return { code: 1, stdout: '', stderr: 'connexion perdue' };
+      return ok(this.probe);
+    }
     if (statement.startsWith('SELECT')) {
       if (this.registryError !== null) return { code: 1, stdout: '', stderr: this.registryError };
       const rows = Object.entries(this.registry).flatMap(([v, [open, closed]]) => [
@@ -436,11 +442,39 @@ describe('versions parallèles', () => {
     expect((await readState()).legacy).toMatchObject({ version: '1.0.0' });
   });
 
-  it('retire tolère seulement une table du registre absente', async () => {
+  it('retire tolère une table absente ou sans colonne de version, quelle que soit la langue de Postgres', async () => {
+    for (const probe of ['f|f', 't|f']) {
+      docker.probe = 't|t';
+      await cli(['update', await makePackage('2.0.0', parallel())]);
+      // Message localisé : le comptage ne dépend jamais du texte de l'erreur.
+      docker.registryError = 'ERREUR:  la relation « dossiers » n’existe pas';
+      docker.probe = probe;
+      logs = [];
+      expect(await cli(['retire', '1.0.0', '--yes']), `${probe} ${logs.join('\n')}`).toBe(0);
+      // Réinitialise l'installation pour le tour suivant.
+      dir = join(base, `inst-${Math.random().toString(16).slice(2)}`);
+      docker = new FakeDocker();
+      await cli(['install', await makePackage('1.0.0', null), '--public-key', keyFile]);
+    }
+  });
+
+  it('une erreur du comptage (même « n’existe pas » localisé) ou de la sonde refuse le retrait', async () => {
     await cli(['update', await makePackage('2.0.0', parallel())]);
-    docker.registryError = 'ERROR:  relation "dossiers" does not exist';
+    docker.registryError = 'ERREUR:  la relation « dossiers » n’existe pas';
     logs = [];
-    expect(await cli(['retire', '1.0.0', '--yes']), logs.join('\n')).toBe(0);
+    expect(await cli(['retire', '1.0.0', '--yes'])).toBe(1);
+    expect(logs.join('\n')).toMatch(/REGISTRY_UNREADABLE/);
+    docker.registryError = null;
+    docker.probe = null;
+    logs = [];
+    expect(await cli(['retire', '1.0.0', '--yes'])).toBe(1);
+    expect(logs.join('\n')).toMatch(/REGISTRY_UNREADABLE/);
+  });
+
+  it('une table sans colonne de version ne bloque pas la mise à jour avec migration', async () => {
+    docker.probe = 't|f';
+    logs = [];
+    expect(await cli(['update', await makePackage('2.0.0', planOf())]), logs.join('\n')).toBe(0);
   });
 
   it('le test du script échoue si le comptage des dossiers échoue', async () => {

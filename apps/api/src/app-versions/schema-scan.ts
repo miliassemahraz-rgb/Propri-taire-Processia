@@ -54,13 +54,49 @@ function bodyOf(text: string, open: number): string | null {
   return null;
 }
 
-/** Tables et colonnes déclarées par les migrations (`CREATE TABLE`, `ADD COLUMN`). */
+/** Retire les commentaires `-- …` et `/* … *\/` (hors guillemets) : leurs virgules et parenthèses fausseraient la lecture. */
+export function stripSqlComments(text: string): string {
+  let out = '';
+  let quote: string | null = null;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i] ?? '';
+    const next = text[i + 1];
+    if (quote !== null) {
+      out += ch;
+      if (ch === quote) quote = null;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+      out += ch;
+    } else if (ch === '-' && next === '-') {
+      while (i < text.length && text[i] !== '\n') i += 1;
+      out += '\n';
+    } else if (ch === '/' && next === '*') {
+      const end = text.indexOf('*/', i + 2);
+      i = end === -1 ? text.length : end + 1;
+      out += ' ';
+    } else out += ch;
+  }
+  return out;
+}
+
+const IDENT = '(?:"?[a-z][a-z0-9_]*"?)';
+const ADD_CLAUSE = new RegExp(
+  `^add\\s+(?:column\\s+)?(?:if\\s+not\\s+exists\\s+)?("?)([a-z][a-z0-9_]*)\\1(?=\\s|$)`,
+  'i',
+);
+const ADD_CONSTRAINT = /^add\s+(constraint|primary|foreign|unique|check|exclude)\b/i;
+
+/** Tables et colonnes déclarées par les migrations (`CREATE TABLE`, `ALTER TABLE … ADD [COLUMN]`). */
 export function scanTables(sources: readonly SourceText[]): TableCandidate[] {
   const tables = new Map<string, Set<string>>();
-  for (const { text } of sources) {
-    const create = /create\s+table\s+(?:if\s+not\s+exists\s+)?"?([a-z][a-z0-9_]*)"?\s*\(/gi;
+  for (const source of sources) {
+    const text = stripSqlComments(source.text);
+    const create = new RegExp(
+      `create\\s+(?:unlogged\\s+)?table\\s+(?:if\\s+not\\s+exists\\s+)?(?:"?public"?\\.)?"?([a-z][a-z0-9_]*)"?\\s*\\(`,
+      'gi',
+    );
     for (let m = create.exec(text); m !== null; m = create.exec(text)) {
-      const name = m[1] ?? '';
+      const name = (m[1] ?? '').toLowerCase();
       const body = bodyOf(text, m.index + m[0].length - 1);
       if (body === null) continue;
       const columns = tables.get(name) ?? new Set<string>();
@@ -71,12 +107,28 @@ export function scanTables(sources: readonly SourceText[]): TableCandidate[] {
       }
       tables.set(name, columns);
     }
-    const alter =
-      /alter\s+table\s+(?:if\s+exists\s+)?"?([a-z][a-z0-9_]*)"?\s+add\s+column\s+(?:if\s+not\s+exists\s+)?"?([a-z][a-z0-9_]*)"?/gi;
+    const alter = new RegExp(
+      `alter\\s+table\\s+(?:if\\s+exists\\s+)?(?:only\\s+)?(?:"?public"?\\.)?(${IDENT})\\s+`,
+      'gi',
+    );
     for (let m = alter.exec(text); m !== null; m = alter.exec(text)) {
-      const columns = tables.get(m[1] ?? '') ?? new Set<string>();
-      columns.add((m[2] ?? '').toLowerCase());
-      tables.set(m[1] ?? '', columns);
+      const name = (m[1] ?? '').replace(/"/g, '').toLowerCase();
+      let end = alter.lastIndex;
+      let depth = 0;
+      for (; end < text.length; end += 1) {
+        const ch = text[end];
+        if (ch === '(') depth += 1;
+        if (ch === ')') depth -= 1;
+        if (depth <= 0 && (ch === ';' || ch === '`')) break;
+      }
+      const columns = tables.get(name) ?? new Set<string>();
+      for (const clause of splitTopLevel(text.slice(alter.lastIndex, end))) {
+        const c = clause.trim().replace(/\s+/g, ' ');
+        if (ADD_CONSTRAINT.test(c)) continue;
+        const added = ADD_CLAUSE.exec(c);
+        if (added?.[2] !== undefined) columns.add(added[2].toLowerCase());
+      }
+      tables.set(name, columns);
     }
   }
   return [...tables.entries()]

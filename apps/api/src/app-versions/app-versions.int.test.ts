@@ -31,6 +31,7 @@ import {
 } from '@processia/db';
 import { generateMigrationScript, type MigrationMap } from '@processia/model';
 import { pilotRecetteModelSnapshot } from '@processia/test-fixtures';
+import { sql } from 'drizzle-orm';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../app.module.js';
@@ -417,6 +418,66 @@ describe('versions de l’application et plan de migration (WP-39)', () => {
       }
       expect(result, label).toMatchObject({ ok: true, passes: 2, errorCode: null });
     }
+  }, 60_000);
+
+  it('les dossiers marqués « 2 » ou « 2.0 » (formes courtes) ne sont pas remappés de nouveau', async () => {
+    const db = app.get<Database>(DB);
+    const map = structuredClone(plan.map);
+    const wf = map.workflows[0];
+    if (wf === undefined) throw new Error('circuit');
+    wf.table = 'dossiers';
+    wf.stateColumn = 'state';
+    map.fields = [];
+    wf.states = wf.states.map((st) =>
+      st.from === 'ouvert'
+        ? { ...st, to: 'refuse' }
+        : st.from === 'refuse'
+          ? { ...st, to: 'ouvert' }
+          : st,
+    );
+    const script = generateMigrationScript(map, { fromVersion: '1.0.0', toVersion: '2.0.0' });
+    let rows: { state: string; app_version: string }[] = [];
+    let history = -1;
+    try {
+      await withMission(db, MISSION, async (tx) => {
+        await tx.execute(
+          sql.raw(
+            `CREATE TEMP TABLE dossiers (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), state text, app_version text) ON COMMIT DROP`,
+          ),
+        );
+        await tx.execute(
+          sql.raw(
+            `CREATE TEMP TABLE workflow_history (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), workflow_key text, entity_id uuid, from_state text, to_state text, transition_key text, at timestamptz, details jsonb) ON COMMIT DROP`,
+          ),
+        );
+        await tx.execute(
+          sql.raw(
+            `INSERT INTO dossiers (state, app_version) VALUES ('ouvert', '2'), ('refuse', '2.0'), ('ouvert', '2.0.0'), ('ouvert', '1.0.0'), ('refuse', NULL)`,
+          ),
+        );
+        await tx.execute(sql.raw(script));
+        await tx.execute(sql.raw(script));
+        rows = (await tx.execute(sql.raw(`SELECT state, app_version FROM dossiers ORDER BY 1, 2`)))
+          .rows as typeof rows;
+        history = (
+          (await tx
+            .execute(sql.raw(`SELECT count(*)::int AS n FROM workflow_history`))
+            .then((r) => r.rows)) as { n: number }[]
+        )[0]?.n as number;
+        throw new Error('annulé');
+      });
+    } catch {
+      // la transaction est annulée à dessein
+    }
+    // Seules les lignes de la version 1.0.0 (et sans marque) bougent, une seule fois.
+    expect(rows).toEqual([
+      { state: 'ouvert', app_version: '2.0.0' },
+      { state: 'ouvert', app_version: '2.0.0' },
+      { state: 'ouvert', app_version: '2.0.0' },
+      { state: 'refuse', app_version: '2.0.0' },
+      { state: 'refuse', app_version: '2.0.0' },
+    ]);
+    expect(history).toBe(2);
   }, 60_000);
 
   it('une table ou une colonne d’état absente du code généré est signalée', async () => {

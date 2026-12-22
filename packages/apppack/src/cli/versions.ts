@@ -76,14 +76,22 @@ export async function registryCounts(
       t.finalStates.length === 0
         ? 'false'
         : `"${t.stateColumn}" IN (${t.finalStates.map((s) => `'${s}'`).join(', ')})`;
+    // Sonde d'abord (jamais le texte d'une erreur, qui dépend de la langue de Postgres) : table
+    // absente, ou sans colonne de version, signifie « aucun dossier à compter ».
+    const probe = await compose.run(
+      psql(database, [
+        '-At',
+        '-F',
+        '|',
+        '-c',
+        `SELECT to_regclass('"${t.table}"') IS NOT NULL, EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = '${t.table}' AND column_name = '${col}' AND table_schema = ANY (current_schemas(true)))`,
+      ]),
+    );
+    if (probe.code !== 0) throw new CliError('REGISTRY_UNREADABLE', tail(probe.stderr));
+    if (probe.stdout.trim() !== 't|t') continue;
     const sql = `SELECT "${col}"::text, (${closed}), count(*) FROM "${t.table}" GROUP BY 1, 2`;
     const result = await compose.run(psql(database, ['-At', '-F', '|', '-c', sql]));
-    if (result.code !== 0) {
-      // Seule une table absente (jamais créée) signifie « aucun dossier » ; toute autre erreur est
-      // une erreur : ne jamais conclure à tort qu'il n'y a aucun dossier ouvert.
-      if (/relation ".*" does not exist/.test(result.stderr)) continue;
-      throw new CliError('REGISTRY_UNREADABLE', tail(result.stderr));
-    }
+    if (result.code !== 0) throw new CliError('REGISTRY_UNREADABLE', tail(result.stderr));
     for (const line of result.stdout.split('\n')) {
       const [tag, isClosed, count] = line.split('|');
       if (tag === undefined || count === undefined || !/^\d+$/.test(count)) continue;
