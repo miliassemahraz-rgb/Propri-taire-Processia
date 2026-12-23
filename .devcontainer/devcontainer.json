@@ -1,0 +1,21 @@
+{
+  // Processia dans GitHub Codespaces (essai) : voir docs/dev/RUNBOOK.md, « Lanceur local ».
+  // Démarrage : `bash scripts/local/processia-local.sh` dans le terminal du Codespace.
+  "name": "Processia",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {},
+    "ghcr.io/devcontainers/features/node:1": { "version": "22" },
+    "ghcr.io/devcontainers/features/github-cli:1": {}
+  },
+  "hostRequirements": { "cpus": 4, "memory": "16gb", "storage": "32gb" },
+  "forwardPorts": [3000, 3002, 9000, 8025],
+  "portsAttributes": {
+    "3000": { "label": "Processia", "onAutoForward": "openBrowser" },
+    "3002": { "label": "Coédition", "onAutoForward": "silent" },
+    "9000": { "label": "Stockage (téléchargements)", "onAutoForward": "silent" },
+    "8025": { "label": "Courriels (Mailpit)", "onAutoForward": "silent" }
+  },
+  "otherPortsAttributes": { "onAutoForward": "ignore" },
+  "postAttachCommand": "echo 'Pour démarrer Processia : bash scripts/local/processia-local.sh'"
+}

@@ -13,6 +13,14 @@ STATE="$ROOT/.processia-local"
 LOGS="$STATE/logs"
 ACTION="${1:-start}"
 WEB_URL="http://localhost:3000"
+# GitHub Codespaces : la plateforme est jointe par les adresses HTTPS que transfère GitHub.
+CODESPACE=0
+if [ "${CODESPACES:-}" = "true" ] && [ -n "${CODESPACE_NAME:-}" ]; then
+  CODESPACE=1
+  FWD="${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-app.github.dev}"
+  url_of() { printf 'https://%s-%s.%s' "$CODESPACE_NAME" "$1" "$FWD"; }
+  WEB_URL="$(url_of 3000)"
+fi
 
 say() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33m%s\033[0m\n' "$*"; }
@@ -97,6 +105,14 @@ if [ ! -f .env ]; then
   warn "Garder ce fichier .env : MASTER_KEY chiffre la clé de l'IA enregistrée dans l'application."
 fi
 mkdir -p "$STATE/captures"
+set_env() { # clé, valeur : remplace ou ajoute la ligne dans .env
+  if grep -q "^$1=" .env; then sed -i "s|^$1=.*|$1=$2|" .env; else printf '%s=%s\n' "$1" "$2" >> .env; fi
+}
+if [ "$CODESPACE" = 1 ]; then
+  set_env WEB_ORIGIN "$WEB_URL"
+  set_env COLLAB_PUBLIC_URL "wss://$(url_of 3002 | sed 's|^https://||')"
+  set_env S3_PUBLIC_ENDPOINT "$(url_of 9000)"
+fi
 
 # --- 5. Services, base, build -------------------------------------------------
 say "Démarrage des services Docker (postgres, minio, mailpit)"
@@ -107,6 +123,12 @@ if [ ! -f "$STATE/seeded" ]; then
   say "Données de démonstration (comptes de développement)"
   pnpm db:seed >"$LOGS/seed.log" 2>&1 || { tail -20 "$LOGS/seed.log"; die "seed en échec"; }
   touch "$STATE/seeded"
+fi
+if [ "$CODESPACE" = 1 ] && [ ! -f "$STATE/comptes.txt" ]; then
+  say "Mots de passe propres à cette instance (l'adresse est joignable depuis Internet)"
+  ( set -a; . ./.env; set +a; umask 077; node scripts/local/instance-passwords.mjs > "$STATE/comptes.txt.tmp" ) \
+    || die "remplacement des mots de passe en échec"
+  mv "$STATE/comptes.txt.tmp" "$STATE/comptes.txt"
 fi
 say "Construction de la plateforme (plusieurs minutes la première fois)"
 pnpm build >"$LOGS/build.log" 2>&1 || { tail -30 "$LOGS/build.log"; die "build en échec (journal : $LOGS/build.log)"; }
@@ -136,7 +158,7 @@ stop_all() {
   say "Arrêt de la plateforme"
   for p in "${PIDS[@]}"; do kill -- "-$p" 2>/dev/null || kill "$p" 2>/dev/null || true; done
   wait 2>/dev/null || true
-  echo "Plateforme arrêtée. Les services Docker restent démarrés (processia.cmd stop pour les arrêter)."
+  echo "Plateforme arrêtée. Les services Docker restent démarrés (action « stop » du lanceur pour les arrêter)."
   exit 0
 }
 trap stop_all INT TERM HUP EXIT
@@ -163,7 +185,7 @@ wait_url() { # url, nom, secondes
   die "$2 ne répond pas (journal : $LOGS/$2.log)"
 }
 wait_url http://localhost:3001/health api 120
-wait_url "$WEB_URL" web 120
+wait_url http://localhost:3000 web 120
 sleep 3
 for n in worker collab runner; do
   i=0
@@ -171,6 +193,27 @@ for n in worker collab runner; do
   kill -0 "${PIDS[$i]}" 2>/dev/null || { tail -30 "$LOGS/$n.log"; die "$n s'est arrêté (journal : $LOGS/$n.log)"; }
 done
 
+if [ "$CODESPACE" = 1 ]; then
+  # Le web reste privé (connexion GitHub exigée) ; la coédition et les téléchargements sont appelés
+  # par le navigateur depuis la page : ils doivent être publics (jeton et URL signée les protègent).
+  gh codespace ports visibility 3002:public 9000:public -c "$CODESPACE_NAME" >/dev/null 2>&1 \
+    || warn "Rendre publics les ports 3002 et 9000 : onglet Ports, clic droit, Port Visibility, Public."
+  cat <<MSG
+
+$(printf '\033[1;32m')Processia est prêt : $WEB_URL$(printf '\033[0m')
+  (onglet Ports, ligne « Processia », icône du globe ; adresse réservée à ton compte GitHub)
+
+  Comptes     mots de passe propres à cette instance, dans $STATE/comptes.txt :
+$(sed 's/^/              /' "$STATE/comptes.txt")
+              double authentification à la première connexion
+  IA réelle   Administration > Fournisseur IA : saisir la clé Anthropic et les modèles, accepter la politique de données
+  Courriels   onglet Ports, ligne « Courriels (Mailpit) »
+  Journaux    $LOGS
+
+  Ctrl+C arrête la plateforme. Le Codespace se met en veille après une période d'inactivité :
+  relancer alors cette commande. Données fictives uniquement.
+MSG
+else
 cat <<MSG
 
 $(printf '\033[1;32m')Processia est prêt : $WEB_URL$(printf '\033[0m')
@@ -184,8 +227,11 @@ $(printf '\033[1;32m')Processia est prêt : $WEB_URL$(printf '\033[0m')
   Ctrl+C ou fermer cette fenêtre arrête la plateforme.
   Mot de passe public : ne jamais exposer cette installation sur un réseau.
 MSG
+fi
 
-if command -v cmd.exe >/dev/null 2>&1; then
+if [ "$CODESPACE" = 1 ]; then
+  : # GitHub ouvre l'adresse du port 3000 (devcontainer.json)
+elif command -v cmd.exe >/dev/null 2>&1; then
   cmd.exe /c start "" "$WEB_URL" >/dev/null 2>&1 || true
 elif command -v xdg-open >/dev/null 2>&1; then
   xdg-open "$WEB_URL" >/dev/null 2>&1 || true

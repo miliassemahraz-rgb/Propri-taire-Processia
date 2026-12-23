@@ -26,6 +26,12 @@ Pour essayer la plateforme sur un poste sans suivre les étapes une à une :
 - **IA réelle** : la clé n'est ni dans le script ni dans `.env` ; la saisir dans Administration > Fournisseur IA (clé, modèles, politique de données acceptée). Le budget de génération reste `APPGEN_BUDGET_EUR` (20 € par défaut).
 - Réservé à un essai local : mot de passe public des comptes de développement, pas de TLS. Ne jamais exposer cette installation sur un réseau.
 
+### Dans GitHub Codespaces (essai dans le cloud, gratuit dans le quota de GitHub)
+
+- Sur la page du dépôt : **Code > Codespaces > Create codespace on main** (machine 4 cœurs et 16 Go, imposée par `.devcontainer/devcontainer.json` : Docker, Node 22, `gh`). Dans le terminal du Codespace : `bash scripts/local/processia-local.sh`.
+- Le lanceur détecte Codespaces (`CODESPACES`, `CODESPACE_NAME`) : il écrit dans `.env` `WEB_ORIGIN`, `COLLAB_PUBLIC_URL` et `S3_PUBLIC_ENDPOINT` vers les adresses `https://<codespace>-<port>.app.github.dev`, remplace le mot de passe public des comptes de démonstration par des mots de passe aléatoires (`scripts/local/instance-passwords.mjs`, une fois ; liste dans `.processia-local/comptes.txt`, lecture réservée), puis rend publics les ports 3002 (coédition, protégée par jeton) et 9000 (téléchargements par URL signée). Le port 3000 (web et API) reste **privé** : seul le propriétaire du Codespace, connecté à GitHub, l'ouvre.
+- Le Codespace se met en veille après une période d'inactivité (réglable dans les paramètres GitHub, Codespaces) : relancer la commande ; base et fichiers sont conservés tant que le Codespace existe. Le quota gratuit mensuel est celui du compte GitHub. Données fictives uniquement.
+
 ## Services (docker compose)
 
 | Service       | Port                          | Rôle                                                                                |
