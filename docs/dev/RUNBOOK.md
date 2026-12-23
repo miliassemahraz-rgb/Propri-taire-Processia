@@ -16,6 +16,16 @@ pnpm dev                    # web :3000, API :3001, collab :3002
 curl localhost:3001/health  # {"db":"ok","s3":"ok"}
 ```
 
+## Lanceur local (essai sur un poste, Windows ou Linux)
+
+Pour essayer la plateforme sur un poste sans suivre les étapes une à une :
+
+- **Windows** : WSL 2 avec Ubuntu (`wsl --install -d Ubuntu`), Docker Desktop avec l'intégration WSL activée pour Ubuntu (Settings > Resources > WSL integration). Double-cliquer sur `scripts/local/processia.cmd` (le fichier seul suffit) : il clone le dépôt dans `~/processia` côté Ubuntu s'il n'y est pas, puis lance `scripts/local/processia-local.sh`. `processia.cmd stop` arrête les services Docker, `processia.cmd status` affiche leur état.
+- **Linux** : `bash scripts/local/processia-local.sh` (`stop`, `status`).
+- Le script installe ce qui manque (git, xmllint, polices, Node 22 par nvm, pnpm par corepack, Chromium des exports PDF ; `sudo` demandé au besoin), met le code à jour (`git pull` si l'arbre est propre), crée `.env` à partir de `.env.example` avec des secrets aléatoires (`SESSION_SECRET`, `COLLAB_JWT_SECRET`, `MASTER_KEY` : garder ce fichier, `MASTER_KEY` chiffre les clés IA enregistrées), démarre les services, migre, charge les comptes de développement (une fois), construit, construit l'image du runner (une fois), puis lance API, worker, coédition, runner et web (en mode production) et ouvre http://localhost:3000. État et journaux : `.processia-local/` (ignoré par git). Ctrl+C ou la fermeture de la fenêtre arrête les processus ; les services Docker restent démarrés.
+- **IA réelle** : la clé n'est ni dans le script ni dans `.env` ; la saisir dans Administration > Fournisseur IA (clé, modèles, politique de données acceptée). Le budget de génération reste `APPGEN_BUDGET_EUR` (20 € par défaut).
+- Réservé à un essai local : mot de passe public des comptes de développement, pas de TLS. Ne jamais exposer cette installation sur un réseau.
+
 ## Services (docker compose)
 
 | Service       | Port                          | Rôle                                                                                |

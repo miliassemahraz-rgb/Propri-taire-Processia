@@ -16,3 +16,5 @@ blob-report/
 *.log
 
 .claude/worktrees/
+
+.processia-local/
