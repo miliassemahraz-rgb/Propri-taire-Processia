@@ -288,38 +288,61 @@ test.describe('Acceptation de l’incrément 1 (CDC 11.2)', () => {
 
       // En même temps, en fin de texte : A colle le dernier paragraphe, B ajoute une précision.
       // (Les ajouts restent en queue : ils ne déplacent pas les morceaux lus par l'extraction.)
+      //
+      // Chaque curseur est placé avant la course, sur le texte stable et identique chez A et B, et
+      // B écrit sa précision dans un paragraphe à lui (Entrée, puis la phrase). Sans cela, la course
+      // dépend de l'ordre d'arrivée des frappes (échec intermittent en CI, « …complète. Préci ») :
+      // « Ctrl+Fin » vise la fin du document, qui bouge avec l'édition de l'autre ; or une
+      // insertion distante à la position d'un curseur ne déplace pas ce curseur (positions relatives
+      // Yjs), et le collage de A coupe le paragraphe là où est son curseur. Selon le moment, la
+      // coupure emportait les premières lettres de B dans le paragraphe collé, ou le collage
+      // tombait dans le paragraphe que B venait de créer. Le texte convergeait, mais la phrase de B
+      // était coupée en deux. Ici, les deux curseurs sont en fin du même paragraphe : le collage
+      // de A et le paragraphe de B s'insèrent après lui, dans un ordre quelconque, sans se couper.
       const complement = 'Précision de B : le cabinet emploie douze personnes.';
+      await expect
+        .poll(async () => (await editorB.innerText()) === (await editorA.innerText()))
+        .toBe(true);
+      await editorA.click();
+      await pageA.keyboard.press('Control+End');
+      await editorB.click();
+      await pageB.keyboard.press('Control+End');
       await Promise.all([
+        editorA.evaluate((node, value) => {
+          const data = new DataTransfer();
+          data.setData('text/plain', value);
+          node.dispatchEvent(
+            new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+          );
+        }, `\n\n${last}`),
         (async () => {
-          await editorA.click();
-          await pageA.keyboard.press('Control+End');
-          await editorA.evaluate((node, value) => {
-            const data = new DataTransfer();
-            data.setData('text/plain', value);
-            node.dispatchEvent(
-              new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
-            );
-          }, `\n\n${last}`);
-        })(),
-        (async () => {
-          await editorB.click();
-          await pageB.keyboard.press('Control+End');
-          await pageB.keyboard.type(` ${complement}`);
+          await pageB.keyboard.press('Enter');
+          await pageB.keyboard.type(complement);
         })(),
       ]);
 
       // Le texte converge : mêmes contenus chez A et chez B, avec les deux contributions.
+      // En cas d'échec, le message dit quelle condition manque et, si A et B diffèrent, montre
+      // l'endroit du premier écart (et non la fin des textes, qui peut être identique).
       const normalized = async (editor: Locator): Promise<string> =>
         (await editor.innerText()).replace(/\s+/g, ' ').trim();
       await expect
         .poll(
           async () => {
             const [textA, textB] = await Promise.all([normalized(editorA), normalized(editorB)]);
-            return textA === textB &&
-              textA.includes(complement) &&
-              textA.includes('Objectifs de digitalisation')
-              ? 'convergé'
-              : `A : …${textA.slice(-260)} | B : …${textB.slice(-260)}`;
+            const equal = textA === textB;
+            const hasComplement = textA.includes(complement);
+            const hasLast = textA.includes('Objectifs de digitalisation');
+            if (equal && hasComplement && hasLast) return 'convergé';
+            let diff = 0;
+            while (diff < textA.length && textA[diff] === textB[diff]) diff += 1;
+            const around = (text: string): string => text.slice(Math.max(0, diff - 80), diff + 80);
+            return [
+              `identiques : ${equal}, précision de B entière : ${hasComplement}, dernier paragraphe : ${hasLast}`,
+              equal
+                ? `fin : …${textA.slice(-200)}`
+                : `premier écart (${diff}) A : …${around(textA)}… | B : …${around(textB)}…`,
+            ].join(' ; ');
           },
           { timeout: 20_000, intervals: [250, 500, 1000] },
         )
